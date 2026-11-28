@@ -717,6 +717,45 @@ describe('history filters', () => {
   });
 });
 
+describe('history: pick up again and the subject select', () => {
+  test('a paused game stays in "Pick up again" whatever the filters and the view', async () => {
+    const { games, game } = started();
+    games.ensurePosition(game, 1);
+    games.grade(game, 1, games.plays(game, 1)[0]!.card_uuid!, false, 'correct');
+    await render(wrap(<HistoryScreen />));
+    await fireEvent.press(screen.getByTestId('fch-filters'));
+    await fireEvent.press(screen.getByTestId('fch-f-kind-1')); // nessuna partita in elenco…
+    await fireEvent.press(screen.getByTestId('fch-filters-done'));
+    expect(screen.queryByTestId(`fch-game-${game}`)).toBeNull();
+    expect(screen.getByTestId(`fch-resume-card-${game}`)).toBeTruthy(); // …ma resta da riprendere
+    await fireEvent.press(screen.getByTestId('fch-view-subjects'));
+    expect(screen.getByTestId(`fch-resume-card-${game}`)).toBeTruthy();
+  });
+
+  test('the subject filter is a select that opens the deck tree', async () => {
+    const { games, game, deck, flashcards } = started();
+    const other = flashcards.createDeck({ name: 'Other' })!;
+    games.ensurePosition(game, 1);
+    games.grade(game, 1, games.plays(game, 1)[0]!.card_uuid!, false, 'correct');
+    games.conclude(game);
+    await render(wrap(<HistoryScreen />));
+    await fireEvent.press(screen.getByTestId('fch-filters'));
+    expect(screen.getByTestId('fch-f-subject-text')).toHaveTextContent('All subjects');
+    expect(screen.queryByTestId('fch-f-subject-list')).toBeNull();
+    await fireEvent.press(screen.getByTestId('fch-f-subject'));
+    await fireEvent.press(screen.getByTestId(`deck-pick-${other}`));
+    expect(screen.queryByTestId('fch-f-subject-list')).toBeNull();
+    expect(screen.getByTestId('fch-f-subject-text')).toHaveTextContent('Other');
+    expect(screen.queryByTestId(`fch-game-${game}`)).toBeNull();
+    await fireEvent.press(screen.getByTestId('fch-f-subject'));
+    await fireEvent.press(screen.getByTestId(`deck-pick-${deck}`));
+    expect(screen.getByTestId(`fch-game-${game}`)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('fch-f-subject'));
+    await fireEvent.press(screen.getByTestId('deck-pick-root'));
+    expect(screen.getByTestId('fch-f-subject-text')).toHaveTextContent('All subjects');
+  });
+});
+
 describe('history: activity and subjects', () => {
   test('the activity chart shows today; the Subjects view lists played and untouched subjects', async () => {
     const { games, game, flashcards } = started();
@@ -733,9 +772,11 @@ describe('history: activity and subjects', () => {
     expect(screen.getByTestId('fch-filters')).toBeTruthy();
     // Maths was played; Other has cards but no answers; "Untouched" has no cards, so it is hidden
     expect(screen.getByTestId('fch-subjects-summary')).toHaveTextContent(/^1 of 2 subjects/);
-    expect(screen.getByText('Maths')).toBeTruthy();
-    expect(screen.getByText('Other')).toBeTruthy();
-    expect(screen.queryByText('Untouched')).toBeNull();
+    // (la partita a metà resta anche qui, in «Da riprendere»: si guarda solo l'elenco delle materie)
+    const list = within(screen.getByTestId('fch-subjects'));
+    expect(list.getByText('Maths')).toBeTruthy();
+    expect(list.getByText('Other')).toBeTruthy();
+    expect(list.queryByText('Untouched')).toBeNull();
   });
 
   test('tapping a played subject goes to its games; Play on an untouched one opens the game setup', async () => {

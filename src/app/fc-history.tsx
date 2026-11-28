@@ -16,14 +16,16 @@ import {
   historyEntries,
   summarize,
   type HistoryKind,
+  type HistoryPart,
   type HistorySort,
   type HistoryState,
 } from '@/features/flashcards/history';
 import { HistoryRoad, MiniClimb } from '@/features/flashcards/HistoryRoad';
+import { DeckPicker } from '@/features/flashcards/DeckPicker';
 import { Icon } from '@/features/flashcards/game/GameUi';
 import { SwipeDeleteRow } from '@/features/flashcards/SwipeDeleteRow';
 import { duration, HistorySubjects } from '@/features/flashcards/HistorySubjects';
-import { deckBranch, flattenDecks } from '@/features/flashcards/logic';
+import { deckBranch } from '@/features/flashcards/logic';
 import { buildSubjects, groupActivity } from '@/features/flashcards/subjects';
 import { localToday } from '@/features/tasks/groups';
 import { DateTimeField } from '@/ui/DateTimeField';
@@ -260,6 +262,7 @@ export default function HistoryScreen() {
   const [kind, setKind] = useState<HistoryKind>('any');
   const [sort, setSort] = useState<HistorySort>('recent');
   const [subject, setSubject] = useState<string | null>(null);
+  const [pickingSubject, setPickingSubject] = useState(false);
   const [view, setView] = useState<'games' | 'subjects'>('games');
   const [detailed, setDetailed] = useState(false);
   const [openIds, setOpenIds] = useState<string[]>([]);
@@ -314,6 +317,7 @@ export default function HistoryScreen() {
     { v: 0, label: t('fc.sfc_per_tutto') },
   ];
   const deckOf = (id: string) => decks.find((d) => d.uuid === id);
+  const subjectColor = (subject ? deckOf(subject)?.color : null) || th.brand;
   const nameOf = (e: { decks: string[] }) =>
     e.decks.length
       ? e.decks
@@ -376,9 +380,15 @@ export default function HistoryScreen() {
     period === 'custom'
       ? `${customLow || '…'} – ${customHigh || '…'}`
       : t(`fc.sfc_per_${period === 0 ? 'tutto' : period}_lungo`);
-  const toResume = rows.filter(
-    (e) => e.resume !== null || e.retries.some((r) => r.resume !== null),
-  );
+  // da riprendere (ajax=sospese del sito): da tutto lo storico, non solo dal periodo o dai filtri;
+  // ogni partita o ripasso lasciato a metà è una carta, i più recenti prima, al massimo 20
+  const pausedAll = (entries ?? [])
+    .flatMap((e) => {
+      const parts: HistoryPart[] = [e, ...e.retries];
+      return parts.filter((p) => p.resume !== null).map((p) => ({ e, part: p, retry: p !== e }));
+    })
+    .sort((a, b) => (b.part.game.game_date ?? '').localeCompare(a.part.game.game_date ?? ''));
+  const toResume = pausedAll.slice(0, 20);
 
   // i filtri accesi diventano pastiglie sotto il titolo (si tolgono col tondino)
   const chips: { k: string; label: string; clear: () => void }[] = [
@@ -606,7 +616,7 @@ export default function HistoryScreen() {
 
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 60 }}>
         {/* da riprendere (.sfc-riprendi): le partite lasciate a metà, una per pagina */}
-        {view === 'games' && toResume.length ? (
+        {toResume.length ? (
           <View>
             <View
               style={{
@@ -621,7 +631,7 @@ export default function HistoryScreen() {
                 {t('fc.sfc_da_riprendere')}
               </Text>
               <Text style={{ color: th.text2, fontSize: 13, fontWeight: '700' }}>
-                {toResume.length}
+                {pausedAll.length}
               </Text>
             </View>
             <ScrollView
@@ -631,16 +641,13 @@ export default function HistoryScreen() {
               style={{ paddingHorizontal: 16 }}
               contentContainerStyle={{ gap: 0 }}
             >
-              {toResume.map((e) => {
-                const retry =
-                  e.resume === null ? e.retries.find((r) => r.resume !== null) : undefined;
-                const part = retry ?? e;
+              {toResume.map(({ e, part, retry }) => {
                 const col = colorOf(e);
                 const pct = part.total > 0 ? Math.round((part.closed / part.total) * 100) : 0;
                 return (
                   <Pressable
-                    key={e.game.uuid}
-                    testID={`fch-resume-card-${e.game.uuid}`}
+                    key={part.game.uuid}
+                    testID={`fch-resume-card-${part.game.uuid}`}
                     accessibilityRole="button"
                     onPress={() => go(part.game.uuid, part.resume)}
                     style={({ pressed }) => ({
@@ -1614,20 +1621,88 @@ export default function HistoryScreen() {
               ],
               [
                 'fc.sfc_f_materia',
-                <Seg
-                  key="m"
-                  id="f-subject"
-                  wrap
-                  tone={th.surface2}
-                  value={subject ?? ''}
-                  onChange={(v) => setSubject(v || null)}
-                  options={[
-                    { v: '', label: t('fc.sfc_f_tipo_tutti') },
-                    ...[...flattenDecks(decks, 'active'), ...flattenDecks(decks, 'archived')].map(
-                      (r) => ({ v: r.deck.uuid, label: `${'· '.repeat(r.depth)}${r.deck.name}` }),
-                    ),
-                  ]}
-                />,
+                <View key="m" style={{ flex: 1, gap: 6 }}>
+                  {/* il selettore della materia (.cs-trigger del sito): una pastiglia che apre l'albero dei mazzi */}
+                  <Pressable
+                    testID="fch-f-subject"
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: pickingSubject }}
+                    onPress={() => setPickingSubject(!pickingSubject)}
+                    style={({ pressed }) => ({
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 10,
+                      paddingVertical: 10,
+                      paddingHorizontal: 12,
+                      borderRadius: 999,
+                      backgroundColor: subject ? subjectColor : th.surface2,
+                      borderWidth: subject ? 0 : 0.5,
+                      borderColor: th.hairline,
+                      transform: [{ scale: pressed ? 0.985 : 1 }],
+                    })}
+                  >
+                    <View
+                      style={{
+                        width: 26,
+                        height: 26,
+                        borderRadius: 8,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: subject ? 'rgba(255,255,255,0.22)' : th.brandSoft,
+                      }}
+                    >
+                      <Icon
+                        d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"
+                        size={14}
+                        color={subject ? '#fff' : th.brand}
+                        width={2}
+                      />
+                    </View>
+                    <Text
+                      testID="fch-f-subject-text"
+                      numberOfLines={1}
+                      style={{
+                        flex: 1,
+                        fontSize: 15,
+                        fontWeight: subject ? '700' : '600',
+                        color: subject ? '#fff' : th.text3,
+                      }}
+                    >
+                      {subject ? (deckOf(subject)?.name ?? '') : t('fc.cs_tutte_materie')}
+                    </Text>
+                    <View style={{ transform: [{ rotate: pickingSubject ? '180deg' : '0deg' }] }}>
+                      <Icon
+                        d="m6 9 6 6 6-6"
+                        size={14}
+                        color={subject ? 'rgba(255,255,255,0.85)' : th.text3}
+                        width={2.5}
+                      />
+                    </View>
+                  </Pressable>
+                  {pickingSubject ? (
+                    <View
+                      testID="fch-f-subject-list"
+                      style={{
+                        borderRadius: 16,
+                        overflow: 'hidden',
+                        backgroundColor: th.surface2,
+                        paddingVertical: 4,
+                      }}
+                    >
+                      <DeckPicker
+                        decks={decks}
+                        value={subject}
+                        allowRoot
+                        withArchived
+                        rootLabel={t('fc.cs_tutte_materie')}
+                        onPick={(id) => {
+                          setSubject(id);
+                          setPickingSubject(false);
+                        }}
+                      />
+                    </View>
+                  ) : null}
+                </View>,
               ],
             ] as const
           ).map(([k, node]) => (

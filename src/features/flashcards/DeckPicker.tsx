@@ -18,6 +18,7 @@ export function DeckPicker({
   allowRoot,
   rootLabel,
   onCreate,
+  withArchived,
 }: {
   decks: Deck[];
   value: string | null;
@@ -27,6 +28,8 @@ export function DeckPicker({
   rootLabel?: string;
   /** Se c'è, si può creare un mazzo al volo (come il «+» del selettore del sito): ritorna l'id del nuovo mazzo, che viene scelto. */
   onCreate?: (name: string, parent: string | null) => string | null;
+  /** anche i mazzi archiviati, in fondo (il filtro della cronologia: lì ci sono partite vecchie) */
+  withArchived?: boolean;
 }) {
   const { t } = useTranslation();
   const th = useTheme();
@@ -35,7 +38,9 @@ export function DeckPicker({
   const [name, setName] = useState('');
   const [under, setUnder] = useState(false);
   const [error, setError] = useState(false);
-  const all = flattenDecks(decks, 'active');
+  const all = withArchived
+    ? [...flattenDecks(decks, 'active'), ...flattenDecks(decks, 'archived')]
+    : flattenDecks(decks, 'active');
   const needle = q.trim().toLowerCase();
   // con una ricerca l'albero diventa un elenco piatto dei mazzi che combaciano
   const rows = needle
