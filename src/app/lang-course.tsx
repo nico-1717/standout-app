@@ -236,7 +236,7 @@ export default function LangCourseScreen() {
         play={{
           testID: 'lcourse-play',
           label: t('fc.cg_gioca'),
-          onPress: () => router.push({ pathname: '/fc-setup', params: { course: course.uuid } }),
+          onPress: () => router.push({ pathname: '/fc-history', params: { course: course.uuid } }),
           colors: [ho.pink, ho.orange],
           disabled: totalWords === 0,
         }}

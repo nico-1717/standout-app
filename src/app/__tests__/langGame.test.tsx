@@ -76,12 +76,12 @@ function setup() {
 const wrap = (el: React.ReactElement) => <ThemeProvider>{el}</ThemeProvider>;
 
 describe('language game screens', () => {
-  test('the course page has Play and History for that course', async () => {
+  test('on the course page, Play and History both open the course history', async () => {
     const { course } = setup();
     mockParams = { id: course };
     await render(wrap(<LangCourseScreen />));
     await fireEvent.press(screen.getByTestId('lcourse-play'));
-    expect(mockPush).toHaveBeenCalledWith({ pathname: '/fc-setup', params: { course } });
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/fc-history', params: { course } });
     await fireEvent.press(screen.getByTestId('lcourse-history'));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/fc-history', params: { course } });
   });

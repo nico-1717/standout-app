@@ -305,7 +305,7 @@ export default function ResultScreen() {
     </Pressable>
   );
   const tiles = [
-    tile('fcr-again', t('fc.res_gioca_ancora'), th.blue, ICON.play, () =>
+    tile('fcr-again', t('fc.res_gioca_ancora'), th.brand, ICON.play, () =>
       router.replace(
         kit.course ? { pathname: '/fc-setup', params: { course: kit.course } } : '/fc-setup',
       ),
@@ -417,7 +417,7 @@ export default function ResultScreen() {
             transform: [{ scale: pressed ? 0.92 : 1 }],
           })}
         >
-          <Icon d={ICON.back} size={20} color={th.blue} width={2.6} />
+          <Icon d={ICON.back} size={20} color={th.brand} width={2.6} />
         </Pressable>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text
@@ -613,7 +613,7 @@ export default function ResultScreen() {
                 <Text style={{ color: th.text3, fontSize: 11, fontWeight: '500' }}> / {total}</Text>
               </>,
               t('fc.res_pagine'),
-              th.blue,
+              th.brand,
             )}
             {sep('d')}
             {stat(
@@ -948,14 +948,14 @@ export default function ResultScreen() {
                   paddingVertical: 6,
                   paddingHorizontal: 11,
                   borderRadius: 99,
-                  backgroundColor: th.blueSoft,
+                  backgroundColor: th.brandSoft,
                   transform: [{ scale: pressed ? 0.92 : 1 }],
                 })}
               >
-                <Text style={{ color: th.blue, fontSize: 12, fontWeight: '800' }}>
+                <Text style={{ color: th.brand, fontSize: 12, fontWeight: '800' }}>
                   {t('fc.res_rivedi')}
                 </Text>
-                <Icon d={ICON.fwd} size={12} width={2.6} color={th.blue} />
+                <Icon d={ICON.fwd} size={12} width={2.6} color={th.brand} />
               </Pressable>
             </View>
             {pg.items.map((p, k) => {
@@ -996,12 +996,12 @@ export default function ResultScreen() {
                         borderRadius: 9,
                         alignItems: 'center',
                         justifyContent: 'center',
-                        backgroundColor: isChild ? '#FF95002E' : th.blueSoft,
+                        backgroundColor: isChild ? '#FF95002E' : th.brandSoft,
                       }}
                     >
                       <Text
                         style={{
-                          color: isChild ? th.orange : th.blue,
+                          color: isChild ? th.orange : th.brand,
                           fontSize: 11.5,
                           fontWeight: '800',
                         }}
@@ -1028,7 +1028,7 @@ export default function ResultScreen() {
                           lang={v.questionVoice.lang}
                           once={v.questionVoice.once}
                           look="round"
-                          accent={th.blue}
+                          accent={th.brand}
                         />
                       ) : null}
                     </View>
@@ -1098,7 +1098,7 @@ export default function ResultScreen() {
                       paddingHorizontal: 12,
                       paddingBottom: 10,
                       borderRadius: 14,
-                      backgroundColor: th.blueSoft,
+                      backgroundColor: th.brandSoft,
                     }}
                   >
                     <View
@@ -1111,7 +1111,7 @@ export default function ResultScreen() {
                     >
                       <Text
                         style={{
-                          color: th.blue,
+                          color: th.brand,
                           fontSize: 10,
                           fontWeight: '800',
                           letterSpacing: 1.3,
@@ -1133,7 +1133,7 @@ export default function ResultScreen() {
                           lang={v.answerVoice.lang}
                           once={v.answerVoice.once}
                           look="round"
-                          accent={th.blue}
+                          accent={th.brand}
                         />
                       ) : null}
                     </View>
@@ -1234,8 +1234,8 @@ export default function ResultScreen() {
               flexDirection: 'row',
               alignItems: 'center',
               gap: 7,
-              backgroundColor: th.blue,
-              boxShadow: `0 6px 16px -8px ${th.blue}`,
+              backgroundColor: th.brand,
+              boxShadow: `0 6px 16px -8px ${th.brand}`,
               transform: [{ scale: pressed ? 0.97 : 1 }],
             })}
           >

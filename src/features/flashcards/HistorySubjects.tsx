@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
+import { Icon } from './game/GameUi';
 
 import {
   accuracyPct,
@@ -18,11 +19,17 @@ import {
 } from './subjects';
 
 /** «under 1 min», «12 min», «1h 5m» (sfc_dur_*). */
-function duration(t: (k: string, o?: Record<string, unknown>) => string, seconds: number): string {
-  const m = Math.round(seconds / 60);
-  if (m < 1) return t('fc.sfc_dur_s');
+export function duration(
+  t: (k: string, o?: Record<string, unknown>) => string,
+  seconds: number,
+): string {
+  const sec = Math.max(0, Math.round(seconds || 0));
+  // zero vuol dire «non si è giocato», non «meno di un minuto» (durata() del sito)
+  if (sec === 0) return '0';
+  if (sec < 60) return t('fc.sfc_dur_s');
+  const m = Math.round(sec / 60);
   if (m < 60) return t('fc.sfc_dur_m', { m });
-  return t('fc.sfc_dur_h', { h: Math.floor(m / 60), m: m % 60 });
+  return t('fc.sfc_dur_h', { h: Math.floor(m / 60), m: String(m % 60).padStart(2, '0') });
 }
 
 /** «oggi», «ieri», «3 giorni fa» dall'ultima volta. */
@@ -73,7 +80,17 @@ export function HistorySubjects({
   const cycle = <T extends string>(all: T[], cur: T): T =>
     all[(all.indexOf(cur) + 1) % all.length]!;
 
-  const row = (id: string, level: number): React.ReactNode => {
+  const tone = (p: number | null) =>
+    p === null
+      ? { fg: th.text2, bg: th.surface2 }
+      : p >= 80
+        ? { fg: th.green, bg: th.greenSoft }
+        : p >= 50
+          ? { fg: th.orange, bg: th.orangeSoft }
+          : { fg: th.red, bg: th.redSoft };
+
+  /** Una riga (.sfc-mat-riga): la freccia per i sotto-mazzi, il nome col pallino, la barra o l'ultima volta, a destra la precisione o «Gioca». */
+  const row = (id: string, level: number, first: boolean): React.ReactNode => {
     const node = tree.nodes.get(id)!;
     const tot = node.total;
     const touched = isTouched(node);
@@ -81,17 +98,19 @@ export function HistorySubjects({
     const isOpen = open.has(id);
     const color = node.row.color || th.brand;
     const pct = accuracyPct(tot.ok, tot.ko);
+    const tn = tone(pct);
     const toLearn = tot.cards - tot.learnt;
     return (
-      <View key={id}>
+      <View key={id} style={{ borderTopWidth: first ? 0 : 0.5, borderTopColor: th.hairline }}>
         <View
           testID={`fch-subject-${id}`}
           style={{
             flexDirection: 'row',
             alignItems: 'center',
-            gap: 8,
-            paddingVertical: 8,
-            paddingLeft: level * 16,
+            gap: 10,
+            paddingVertical: 10,
+            paddingRight: 12,
+            paddingLeft: 12 + level * 18,
           }}
         >
           {kids.length ? (
@@ -106,44 +125,65 @@ export function HistorySubjects({
                 else next.add(id);
                 setOpen(next);
               }}
+              style={{ width: 22, height: 22, alignItems: 'center', justifyContent: 'center' }}
             >
-              <Text style={{ color: th.text2, width: 16 }}>{isOpen ? '▾' : '▸'}</Text>
+              <View style={{ transform: [{ rotate: isOpen ? '90deg' : '0deg' }] }}>
+                <Icon d="M9 6l6 6-6 6" size={13} color={th.text3} width={2.4} />
+              </View>
             </Pressable>
           ) : (
-            <View style={{ width: 16 }} />
+            <View style={{ width: 22 }} />
           )}
           <Pressable
             testID={`fch-subject-main-${id}`}
             accessibilityRole="button"
             disabled={!touched}
             onPress={() => onFilter(id, node.row.name)}
-            style={{ flex: 1, gap: 4 }}
+            style={{ flex: 1, minWidth: 0 }}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: color }} />
-              <Text style={{ color: th.text, fontWeight: '600', flexShrink: 1 }} numberOfLines={1}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+              <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />
+              <Text
+                style={{ color: th.text, fontSize: 15, fontWeight: '700', flexShrink: 1 }}
+                numberOfLines={1}
+              >
                 {node.row.name}
               </Text>
             </View>
             {touched ? (
               <>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 5 }}>
                   <View
-                    style={{ flex: 1, height: 5, borderRadius: 3, backgroundColor: th.surface2 }}
+                    style={{
+                      flex: 1,
+                      height: 5,
+                      borderRadius: 99,
+                      overflow: 'hidden',
+                      backgroundColor: th.hairline,
+                    }}
                   >
                     <View
                       style={{
                         height: 5,
-                        borderRadius: 3,
+                        borderRadius: 99,
                         backgroundColor: color,
                         width: `${Math.round(tot.completion * 100)}%`,
                       }}
                     />
                   </View>
-                  <Text style={{ color: th.text2, fontSize: 12 }}>{duration(t, tot.seconds)}</Text>
+                  <Text
+                    style={{
+                      color: th.text2,
+                      fontSize: 12,
+                      fontWeight: '700',
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {duration(t, tot.seconds)}
+                  </Text>
                 </View>
                 {tot.untouched > 0 ? (
-                  <Text style={{ color: th.text3, fontSize: 12 }}>
+                  <Text numberOfLines={1} style={{ color: th.text2, fontSize: 12.5, marginTop: 3 }}>
                     {t(tot.untouched === 1 ? 'fc.sfc_mat_sub_non_1' : 'fc.sfc_mat_sub_non', {
                       n: tot.untouched,
                     })}
@@ -151,7 +191,7 @@ export function HistorySubjects({
                 ) : null}
               </>
             ) : (
-              <Text style={{ color: th.text3, fontSize: 12 }}>
+              <Text numberOfLines={1} style={{ color: th.text2, fontSize: 12.5, marginTop: 1 }}>
                 {tot.last
                   ? `${t('fc.sfc_mat_ultima', { rel: relative(t, tot.last, today) })} · ${t(
                       toLearn === 1 ? 'fc.sfc_mat_da_imparare_1' : 'fc.sfc_mat_da_imparare',
@@ -167,13 +207,20 @@ export function HistorySubjects({
           {touched ? (
             <View
               style={{
-                paddingHorizontal: 8,
+                paddingHorizontal: 9,
                 paddingVertical: 3,
-                borderRadius: 10,
-                backgroundColor: th.surface2,
+                borderRadius: 99,
+                backgroundColor: tn.bg,
               }}
             >
-              <Text style={{ color: th.text, fontWeight: '700', fontSize: 12 }}>
+              <Text
+                style={{
+                  color: tn.fg,
+                  fontWeight: '700',
+                  fontSize: 12,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
                 {pct === null ? '–' : `${pct}%`}
               </Text>
             </View>
@@ -181,15 +228,40 @@ export function HistorySubjects({
             <Pressable
               testID={`fch-subject-play-${id}`}
               accessibilityRole="button"
-              hitSlop={8}
+              hitSlop={6}
               onPress={() => onPlay(id)}
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                paddingVertical: 7,
+                paddingLeft: 11,
+                paddingRight: 13,
+                borderRadius: 99,
+                backgroundColor: th.brandSoft,
+                transform: [{ scale: pressed ? 0.94 : 1 }],
+              })}
             >
-              <Text style={{ color: th.brand, fontWeight: '600' }}>{t('fc.sfc_gioca')}</Text>
+              <Icon
+                d="M7 4.6v14.8a1 1 0 0 0 1.5.86l12-7.4a1 1 0 0 0 0-1.72l-12-7.4A1 1 0 0 0 7 4.6Z"
+                size={13}
+                color={th.brand}
+                width={2.2}
+              />
+              <Text style={{ color: th.brand, fontSize: 13, fontWeight: '700' }}>
+                {t('fc.sfc_gioca')}
+              </Text>
             </Pressable>
           )}
         </View>
         {isOpen ? (
-          <View>
+          <View
+            style={{
+              borderTopWidth: 0.5,
+              borderTopColor: th.hairline,
+              backgroundColor: th.surface2,
+            }}
+          >
             {[
               ...sortPlayed(
                 tree,
@@ -201,16 +273,64 @@ export function HistorySubjects({
                 kids.filter((k) => !isTouched(tree.nodes.get(k)!)),
                 untouchedOrder,
               ),
-            ].map((k) => row(k, level + 1))}
+            ].map((k, i) => row(k, level + 1, i === 0))}
           </View>
         ) : null}
       </View>
     );
   };
 
+  /** Il titolo di una sezione (.sfc-sezione-tit) con l'ordine a destra (.sfc-ordina). */
+  const head = (label: string, n: number, order: ReactNode) => (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+        marginTop: 18,
+        marginBottom: 6,
+        marginHorizontal: 4,
+      }}
+    >
+      <Text style={{ color: th.text2, fontSize: 13, fontWeight: '700' }}>
+        {label} · {n}
+      </Text>
+      {order}
+    </View>
+  );
+  const orderBtn = (testID: string, label: string, onPress: () => void) => (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      onPress={onPress}
+      hitSlop={8}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}
+    >
+      <Text style={{ color: th.brand, fontSize: 12.5, fontWeight: '700' }}>{label}</Text>
+      <Icon d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4" size={11} color={th.brand} width={2.4} />
+    </Pressable>
+  );
+  const group = (ids: string[]) => (
+    <View
+      style={{
+        borderRadius: 16,
+        overflow: 'hidden',
+        backgroundColor: th.surface,
+        borderWidth: 0.5,
+        borderColor: th.hairline,
+      }}
+    >
+      {ids.map((id, i) => row(id, 0, i === 0))}
+    </View>
+  );
+
   return (
-    <View testID="fch-subjects" style={{ gap: 10 }}>
-      <Text testID="fch-subjects-summary" style={{ color: th.text2 }}>
+    <View testID="fch-subjects">
+      <Text
+        testID="fch-subjects-summary"
+        style={{ color: th.text2, fontSize: 13, marginTop: 14, marginHorizontal: 4 }}
+      >
         {t(played.length === 1 ? 'fc.sfc_mat_riepilogo_1' : 'fc.sfc_mat_riepilogo', {
           n: played.length,
           tot: roots.length,
@@ -218,42 +338,36 @@ export function HistorySubjects({
       </Text>
       {played.length ? (
         <View>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-            <Text style={{ color: th.text, fontWeight: '700' }}>
-              {t('fc.sfc_mat_giocate')} · {played.length}
-            </Text>
-            {played.length > 1 ? (
-              <Pressable
-                testID="fch-order-played"
-                accessibilityRole="button"
-                onPress={() => setPlayedOrder(cycle(PLAYED_ORDERS, playedOrder))}
-              >
-                <Text style={{ color: th.brand }}>{t(`fc.sfc_ms_${playedOrder}`)} ⇅</Text>
-              </Pressable>
-            ) : null}
-          </View>
-          {sortPlayed(tree, played, playedOrder).map((id) => row(id, 0))}
+          {head(
+            t('fc.sfc_mat_giocate'),
+            played.length,
+            played.length > 1
+              ? orderBtn('fch-order-played', t(`fc.sfc_ms_${playedOrder}`), () =>
+                  setPlayedOrder(cycle(PLAYED_ORDERS, playedOrder)),
+                )
+              : null,
+          )}
+          {group(sortPlayed(tree, played, playedOrder))}
         </View>
       ) : null}
       <View>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={{ color: th.text, fontWeight: '700' }}>
-            {t('fc.sfc_mat_non_toccate')} · {untouched.length}
-          </Text>
-          {untouched.length > 1 ? (
-            <Pressable
-              testID="fch-order-untouched"
-              accessibilityRole="button"
-              onPress={() => setUntouchedOrder(cycle(UNTOUCHED_ORDERS, untouchedOrder))}
-            >
-              <Text style={{ color: th.brand }}>{t(`fc.sfc_ms_${untouchedOrder}`)} ⇅</Text>
-            </Pressable>
-          ) : null}
-        </View>
+        {head(
+          t('fc.sfc_mat_non_toccate'),
+          untouched.length,
+          untouched.length > 1
+            ? orderBtn('fch-order-untouched', t(`fc.sfc_ms_${untouchedOrder}`), () =>
+                setUntouchedOrder(cycle(UNTOUCHED_ORDERS, untouchedOrder)),
+              )
+            : null,
+        )}
         {untouched.length ? (
-          sortUntouched(tree, untouched, untouchedOrder).map((id) => row(id, 0))
+          group(sortUntouched(tree, untouched, untouchedOrder))
         ) : (
-          <Text style={{ color: th.text3, fontSize: 13 }}>{t('fc.sfc_tutte_toccate')}</Text>
+          <Text
+            style={{ color: th.text2, fontSize: 13, paddingVertical: 10, paddingHorizontal: 4 }}
+          >
+            {t('fc.sfc_tutte_toccate')}
+          </Text>
         )}
       </View>
     </View>

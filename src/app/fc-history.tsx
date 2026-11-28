@@ -22,7 +22,7 @@ import {
 import { HistoryRoad, MiniClimb } from '@/features/flashcards/HistoryRoad';
 import { Icon } from '@/features/flashcards/game/GameUi';
 import { SwipeDeleteRow } from '@/features/flashcards/SwipeDeleteRow';
-import { HistorySubjects } from '@/features/flashcards/HistorySubjects';
+import { duration, HistorySubjects } from '@/features/flashcards/HistorySubjects';
 import { deckBranch, flattenDecks } from '@/features/flashcards/logic';
 import { buildSubjects, groupActivity } from '@/features/flashcards/subjects';
 import { localToday } from '@/features/tasks/groups';
@@ -125,13 +125,13 @@ function RoundBtn(p: {
         borderRadius: size / 2,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: p.on ? th.blueSoft : th.surface,
+        backgroundColor: p.on ? th.brandSoft : th.surface,
         borderWidth: 0.5,
         borderColor: th.hairline,
         transform: [{ scale: pressed ? 0.88 : 1 }],
       })}
     >
-      <Icon d={p.icon} size={p.small ? 16 : 18} color={p.on ? th.blue : th.text} width={2} />
+      <Icon d={p.icon} size={p.small ? 16 : 18} color={p.on ? th.brand : th.text} width={2} />
       {p.badge ? (
         <View
           style={{
@@ -428,7 +428,7 @@ export default function HistoryScreen() {
         borderRadius: 99,
         overflow: 'hidden',
         marginLeft: tone === 'danger' ? 'auto' : 0,
-        backgroundColor: tone === 'primary' ? th.blue : tone === 'fix' ? '#FF9F0A' : th.surface2,
+        backgroundColor: tone === 'primary' ? th.brand : tone === 'fix' ? '#FF9F0A' : th.surface2,
         transform: [{ scale: pressed ? 0.95 : 1 }],
       })}
     >
@@ -525,16 +525,14 @@ export default function HistoryScreen() {
               })}
             </Text>
           </View>
-          {view === 'games' ? (
-            <RoundBtn
-              testID="fch-filters"
-              label={t('fc.sfc_filtri')}
-              icon={IC.filter}
-              on={showFilters}
-              badge={activeFilters}
-              onPress={() => setShowFilters(true)}
-            />
-          ) : null}
+          <RoundBtn
+            testID="fch-filters"
+            label={t('fc.sfc_filtri')}
+            icon={IC.filter}
+            on={showFilters}
+            badge={activeFilters}
+            onPress={() => setShowFilters(true)}
+          />
           <Pressable
             testID="fch-play"
             accessibilityRole="button"
@@ -549,12 +547,12 @@ export default function HistoryScreen() {
               overflow: 'hidden',
               alignItems: 'center',
               justifyContent: 'center',
-              boxShadow: `0 6px 18px -6px ${th.blue}`,
+              boxShadow: `0 6px 18px -6px ${th.brand}`,
               transform: [{ scale: pressed ? 0.9 : 1 }],
             })}
           >
             <LinearGradient
-              colors={[th.indigo, th.blue]}
+              colors={[th.indigo, th.brand]}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
@@ -577,10 +575,12 @@ export default function HistoryScreen() {
                   paddingLeft: 11,
                   paddingRight: 5,
                   borderRadius: 99,
-                  backgroundColor: th.blueSoft,
+                  backgroundColor: th.brandSoft,
                 }}
               >
-                <Text style={{ color: th.blue, fontSize: 12.5, fontWeight: '700' }}>{c.label}</Text>
+                <Text style={{ color: th.brand, fontSize: 12.5, fontWeight: '700' }}>
+                  {c.label}
+                </Text>
                 <Pressable
                   testID={`fch-chip-${c.k}`}
                   accessibilityRole="button"
@@ -593,10 +593,10 @@ export default function HistoryScreen() {
                     borderRadius: 9,
                     alignItems: 'center',
                     justifyContent: 'center',
-                    backgroundColor: `${th.blue}2E`,
+                    backgroundColor: `${th.brand}2E`,
                   }}
                 >
-                  <Icon d={IC.x} size={9} color={th.blue} width={3} />
+                  <Icon d={IC.x} size={9} color={th.brand} width={3} />
                 </Pressable>
               </View>
             ))}
@@ -725,7 +725,7 @@ export default function HistoryScreen() {
                           paddingVertical: 5,
                           paddingHorizontal: 10,
                           borderRadius: 99,
-                          backgroundColor: th.blue,
+                          backgroundColor: th.brand,
                         }}
                       >
                         <Icon d={IC.play} size={10} color="#fff" fill />
@@ -816,7 +816,7 @@ export default function HistoryScreen() {
           <View testID="fch-summary" style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
             {[
               [t('fc.sfc_m_partite'), String(summary.games)],
-              [t('fc.sfc_m_tempo'), formatDuration(summary.seconds)],
+              [t('fc.sfc_m_tempo'), duration(t, summary.seconds)],
               [t('fc.sfc_m_precisione'), accuracy === null ? '–' : `${accuracy}%`],
             ].map(([l, v]) => (
               <View
@@ -874,7 +874,7 @@ export default function HistoryScreen() {
                       minWidth: 1,
                       borderRadius: 2,
                       height: b.n > 0 ? Math.max(4, (b.n / max) * 32) : 3,
-                      backgroundColor: b.n > 0 ? th.blue : th.hairline,
+                      backgroundColor: b.n > 0 ? th.brand : th.hairline,
                     }}
                   />
                 );
@@ -975,10 +975,10 @@ export default function HistoryScreen() {
                       paddingVertical: 10,
                       paddingHorizontal: 18,
                       borderRadius: 99,
-                      backgroundColor: th.blueSoft,
+                      backgroundColor: th.brandSoft,
                     }}
                   >
-                    <Text style={{ color: th.blue, fontSize: 14, fontWeight: '700' }}>
+                    <Text style={{ color: th.brand, fontSize: 14, fontWeight: '700' }}>
                       {t('fc.sfc_reimposta')}
                     </Text>
                   </Pressable>
@@ -1210,10 +1210,10 @@ export default function HistoryScreen() {
                                 paddingVertical: 3,
                                 paddingHorizontal: 9,
                                 borderRadius: 99,
-                                backgroundColor: th.blueSoft,
+                                backgroundColor: th.brandSoft,
                               }}
                             >
-                              <Text style={{ color: th.blue, fontSize: 12, fontWeight: '700' }}>
+                              <Text style={{ color: th.brand, fontSize: 12, fontWeight: '700' }}>
                                 {t('fc.sfc_in_sospeso')}
                               </Text>
                             </View>
@@ -1392,12 +1392,12 @@ export default function HistoryScreen() {
                                           paddingVertical: 3,
                                           paddingHorizontal: 9,
                                           borderRadius: 99,
-                                          backgroundColor: r.resume !== null ? th.blueSoft : rt.bg,
+                                          backgroundColor: r.resume !== null ? th.brandSoft : rt.bg,
                                         }}
                                       >
                                         <Text
                                           style={{
-                                            color: r.resume !== null ? th.blue : rt.fg,
+                                            color: r.resume !== null ? th.brand : rt.fg,
                                             fontSize: 12,
                                             fontWeight: '700',
                                           }}
@@ -1536,7 +1536,7 @@ export default function HistoryScreen() {
                 borderRadius: 14,
                 alignItems: 'center',
                 justifyContent: 'center',
-                backgroundColor: th.blue,
+                backgroundColor: th.brand,
               }}
             >
               <Text style={{ color: '#fff', fontSize: 16, fontWeight: '700' }}>
@@ -1694,7 +1694,7 @@ export default function HistoryScreen() {
                 onPress={() => setAsking(null)}
                 style={{ flex: 1, padding: 14, alignItems: 'center' }}
               >
-                <Text style={{ color: th.blue, fontSize: 16 }}>{t('comune.annulla')}</Text>
+                <Text style={{ color: th.brand, fontSize: 16 }}>{t('comune.annulla')}</Text>
               </Pressable>
               <Pressable
                 testID={asking ? `fch-del-yes-${asking}` : undefined}

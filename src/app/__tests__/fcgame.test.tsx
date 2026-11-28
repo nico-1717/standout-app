@@ -730,7 +730,7 @@ describe('history: activity and subjects', () => {
     expect(screen.getByTestId('fch-activity-bar-0')).toBeTruthy();
 
     await fireEvent.press(screen.getByTestId('fch-view-subjects'));
-    expect(screen.queryByTestId('fch-filters')).toBeNull();
+    expect(screen.getByTestId('fch-filters')).toBeTruthy();
     // Maths was played; Other has cards but no answers; "Untouched" has no cards, so it is hidden
     expect(screen.getByTestId('fch-subjects-summary')).toHaveTextContent(/^1 of 2 subjects/);
     expect(screen.getByText('Maths')).toBeTruthy();
