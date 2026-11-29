@@ -116,6 +116,37 @@ export function brandFor(scheme: SchemeName, accent: AccentId = DEFAULT_ACCENT) 
   return { brand: hex, brandSoft: hexToRgba(hex, scheme === 'dark' ? 0.16 : 0.09) };
 }
 
+/** Mescola due #RRGGBB: `w` è il peso del primo (color-mix del CSS). */
+export function mixHex(a: string, b: string, w: number): string {
+  const ch = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
+  return (
+    '#' +
+    [0, 1, 2]
+      .map((i) =>
+        Math.round(ch(a, i) * w + ch(b, i) * (1 - w))
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')
+      .toUpperCase()
+  );
+}
+
+/**
+ * I token del blu ridefiniti col colore dell'account (accento_css() di lib/accent.php): niente se è il blu di partenza.
+ */
+export function accentAsBlue(
+  scheme: SchemeName,
+  accent: AccentId = DEFAULT_ACCENT,
+): Partial<Pick<Palette, 'blue' | 'blueSoft'>> {
+  if (accent === DEFAULT_ACCENT) return {};
+  const hex = scheme === 'dark' ? accents[accent].d : accents[accent].l;
+  return {
+    blue: hex,
+    blueSoft: hexToRgba(hex, scheme === 'dark' ? 0.16 : 0.09),
+  };
+}
+
 /** Forme (base.css: --r-card, --r-btn, --r-pill, --r-chip). */
 export const radius = { card: 22, button: 15, pill: 999, chip: 100 } as const;
 

@@ -25,16 +25,57 @@ const TABLES = {
   },
 } as const;
 
-/** [AAAA-MM-GG → quante carte imparate quel giorno], in ordine di data. */
-export function learnedDays(db: SqlDb, kind: LearnedKind): Map<string, number> {
+/** Una carta che conta: il suo mazzo e corso, il giorno in cui è stata imparata e se la sai adesso. */
+interface LearnedUnit {
+  deck: string;
+  course: string;
+  when: string | undefined;
+  now: boolean;
+}
+
+const DECKS = { study: 'fc_study_decks', vocab: 'fc_vocab_decks' } as const;
+
+function learnedUnits(db: SqlDb, kind: LearnedKind): Map<string, LearnedUnit> {
   const T = TABLES[kind];
-  const units = new Set<string>();
-  const cardsSql =
-    kind === 'study'
-      ? `SELECT uuid FROM ${T.cards} WHERE is_father = 0`
-      : `SELECT uuid FROM ${T.cards}`;
-  for (const r of db.all<{ uuid: string }>(cardsSql)) units.add(`p${r.uuid}`);
-  for (const r of db.all<{ uuid: string }>(`SELECT uuid FROM ${T.subs}`)) units.add(`c${r.uuid}`);
+  const D = DECKS[kind];
+  const course = kind === 'vocab' ? 'd.course_uuid' : "''";
+  const units = new Map<string, { deck: string; course: string }>();
+  for (const r of db.all<{ uuid: string; deck: string; course: string }>(
+    `SELECT c.uuid, c.category_uuid AS deck, ${course} AS course FROM ${T.cards} c
+       JOIN ${D} d ON d.uuid = c.category_uuid${kind === 'study' ? ' WHERE c.is_father = 0' : ''}`,
+  ))
+    units.set(`p${r.uuid}`, { deck: r.deck, course: r.course });
+  for (const r of db.all<{ uuid: string; deck: string; course: string }>(
+    `SELECT s.uuid, c.category_uuid AS deck, ${course} AS course FROM ${T.subs} s
+       JOIN ${T.cards} c ON c.uuid = s.parent_uuid JOIN ${D} d ON d.uuid = c.category_uuid`,
+  ))
+    units.set(`c${r.uuid}`, { deck: r.deck, course: r.course });
+
+  // i mazzi con padre e archivio: una carta in un ramo archiviato la sai (come sul sito)
+  const decks = new Map<string, { p: string | null; a: boolean }>();
+  for (const r of db.all<{ uuid: string; parent_uuid: string | null; archived: number }>(
+    `SELECT uuid, parent_uuid, archived FROM ${D}`,
+  ))
+    decks.set(r.uuid, { p: r.parent_uuid, a: !!r.archived });
+  const archCache = new Map<string, boolean>();
+  const inArchive = (id: string): boolean => {
+    const hit = archCache.get(id);
+    if (hit !== undefined) return hit;
+    let x: string | null = id;
+    let res = false;
+    // 50 salti bastano per qualunque albero vero: il limite protegge da un ciclo nei dati
+    for (let i = 0; x && i < 50; i++) {
+      const d = decks.get(x);
+      if (!d) break;
+      if (d.a) {
+        res = true;
+        break;
+      }
+      x = d.p;
+    }
+    archCache.set(id, res);
+    return res;
+  };
 
   // il tastino: la data più vecchia per ogni carta
   const tap = new Map<string, string>();
@@ -67,14 +108,50 @@ export function learnedDays(db: SqlDb, kind: LearnedKind): Map<string, number> {
     if (isKnown(st.liv, st.n) && !first.has(k)) first.set(k, r.d);
   }
 
-  const days = new Map<string, number>();
-  for (const k of units) {
+  const out = new Map<string, LearnedUnit>();
+  for (const [k, u] of units) {
     const a = tap.get(k);
     const b = first.get(k);
-    const when = a !== undefined && b !== undefined ? (a < b ? a : b) : (a ?? b);
-    if (when !== undefined) days.set(when, (days.get(when) ?? 0) + 1);
+    const st = step.get(k);
+    out.set(k, {
+      ...u,
+      when: a !== undefined && b !== undefined ? (a < b ? a : b) : (a ?? b),
+      now: a !== undefined || (st ? isKnown(st.liv, st.n) : false) || inArchive(u.deck),
+    });
+  }
+  return out;
+}
+
+/** [AAAA-MM-GG → quante carte imparate quel giorno], in ordine di data. */
+export function learnedDays(db: SqlDb, kind: LearnedKind): Map<string, number> {
+  const days = new Map<string, number>();
+  for (const u of learnedUnits(db, kind).values()) {
+    if (u.when !== undefined) days.set(u.when, (days.get(u.when) ?? 0) + 1);
   }
   return new Map([...days].sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)));
+}
+
+/**
+ * Le carte che contano e quelle che sai adesso (`fcv_conosciute` del sito: col tastino, al livello «la sai» o in un ramo
+ * archiviato), in tutto e per corso. Sono i numeri della pagina principale delle flashcard.
+ */
+export function learnedTotals(
+  db: SqlDb,
+  kind: LearnedKind,
+): { units: number; known: number; perCourse: Map<string, { units: number; known: number }> } {
+  let known = 0;
+  const perCourse = new Map<string, { units: number; known: number }>();
+  const all = learnedUnits(db, kind);
+  for (const u of all.values()) {
+    const c = perCourse.get(u.course) ?? { units: 0, known: 0 };
+    c.units++;
+    if (u.now) {
+      c.known++;
+      known++;
+    }
+    perCourse.set(u.course, c);
+  }
+  return { units: all.size, known, perCourse };
 }
 
 /** Un'asse del grafico: il valore, l'etichetta e se è il periodo di adesso. */

@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 
 import type { Theme } from '@/core/theme/ThemeProvider';
+import { mixHex } from '@/core/theme/tokens';
 import { Avatar } from '@/ui/Avatar';
 import { Text } from '@/ui/CappedText';
 
@@ -85,9 +86,9 @@ function glassTheme(th: Theme): Ho {
         text3: '#636366',
         hair: 'rgba(84,84,88,.42)',
         hair2: 'rgba(84,84,88,.62)',
-        blue: '#0A84FF',
-        blueInk: '#4DA3FF',
-        blueSoft: 'rgba(10,132,255,.18)',
+        blue: th.blue,
+        blueInk: th.blue === '#0A84FF' ? '#4DA3FF' : mixHex(th.blue, '#FFFFFF', 0.72),
+        blueSoft: th.blue === '#0A84FF' ? 'rgba(10,132,255,.18)' : th.blueSoft,
         green: '#30D158',
         greenInk: '#5FDB82',
         greenSoft: 'rgba(52,199,89,.17)',
@@ -114,9 +115,9 @@ function glassTheme(th: Theme): Ho {
         text3: '#AEAEB2',
         hair: 'rgba(60,60,67,.12)',
         hair2: 'rgba(60,60,67,.22)',
-        blue: '#007AFF',
-        blueInk: '#0062D6',
-        blueSoft: 'rgba(0,122,255,.10)',
+        blue: th.blue,
+        blueInk: th.blue === '#007AFF' ? '#0062D6' : mixHex(th.blue, '#000000', 0.78),
+        blueSoft: th.blue === '#007AFF' ? 'rgba(0,122,255,.10)' : th.blueSoft,
         green: '#34C759',
         greenInk: '#1E8E3E',
         greenSoft: 'rgba(52,199,89,.14)',

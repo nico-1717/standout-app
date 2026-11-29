@@ -90,6 +90,34 @@ describe('Flashcards hub', () => {
 });
 
 describe('cards you know chart', () => {
+  test('like the website: course menu, new word, add a language, daily goal sheet', async () => {
+    const { languages, flashcards, study } = setup();
+    const course = languages.addCourse('en', 'de') as string;
+    const deck = languages.createDeck(course, { name: 'Food' })!;
+    languages.addWord(deck, { word: 'Brot' });
+    // conta i mazzi come il sito: anche i sotto-mazzi, non gli archiviati
+    const top = flashcards.createDeck({ name: 'Maths' })!;
+    flashcards.createDeck({ name: 'Algebra', parent: top });
+    flashcards.addCard(top, 'Q', 'A');
+    await render(wrap(<FlashcardsHub />));
+    expect(screen.getByTestId('hub-study')).toHaveTextContent(/2 decks/);
+    expect(screen.getByTestId('hub-study')).toHaveTextContent(/1 card/);
+    await fireEvent.press(screen.getByTestId(`hub-course-more-${course}`));
+    expect(mockPush).toHaveBeenLastCalledWith({
+      pathname: '/languages',
+      params: { options: course },
+    });
+    await fireEvent.press(screen.getByTestId(`hub-course-new-${course}`));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: '/lang-course', params: { id: course } });
+    await fireEvent.press(screen.getByTestId('hub-add-language'));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: '/languages', params: { add: '1' } });
+    await fireEvent.press(screen.getByTestId('hub-goal'));
+    await fireEvent.press(screen.getByTestId('hub-goal-50'));
+    await fireEvent.press(screen.getByTestId('hub-goal-step-up'));
+    await fireEvent.press(screen.getByTestId('hub-goal-save'));
+    expect(study.goal()).toBe(55);
+  });
+
   test('shows the tapped cards on their day, with the +N chips and the type tiles', async () => {
     const { db, flashcards, study, languages } = setup();
     const deck = flashcards.createDeck({ name: 'D' })!;

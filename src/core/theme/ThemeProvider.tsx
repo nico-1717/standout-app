@@ -3,6 +3,7 @@ import { useColorScheme } from 'react-native';
 
 import { shapeFor, surfacesFor, type Shape, type UiStyle } from './skin';
 import {
+  accentAsBlue,
   brandFor,
   DEFAULT_ACCENT,
   palettes,
@@ -42,6 +43,8 @@ export function ThemeProvider({
       ...surfacesFor(uiStyle, scheme, highContrast),
       ...shapeFor(uiStyle, scheme),
       ...brandFor(scheme, accent),
+      // come lib/accent.php del sito: il colore dell'account prende il posto del blu ovunque
+      ...accentAsBlue(scheme, accent),
       highContrast,
     }),
     [scheme, accent, uiStyle, highContrast],

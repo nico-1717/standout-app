@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -37,12 +37,14 @@ export default function LanguagesScreen() {
   const { services, version, changed } = useApp();
   const ui: 'it' | 'en' = i18n.language === 'en' ? 'en' : 'it';
 
-  const [adding, setAdding] = useState<boolean | null>(null);
+  // dal Hub: «Aggiungi una lingua» apre il pannello, «…» di una lingua apre le sue opzioni
+  const params = useLocalSearchParams<{ add?: string; options?: string }>();
+  const [adding, setAdding] = useState<boolean | null>(params.add === '1' ? true : null);
   const [known, setKnown] = useState<string>(isKnownLang(ui) ? ui : 'it');
   const [pickKnown, setPickKnown] = useState(false);
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [options, setOptions] = useState<string | null>(null);
+  const [options, setOptions] = useState<string | null>(params.options ?? null);
   const [variantFor, setVariantFor] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
 

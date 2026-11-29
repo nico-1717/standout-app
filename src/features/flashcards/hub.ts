@@ -1,3 +1,4 @@
+import { learnedTotals } from './learned';
 import type { Services } from '@/core/app/AppProvider';
 import { langFlag, langName } from '@/features/languages/langs';
 
@@ -7,6 +8,9 @@ import { homeNumbers, type HomeNumbers } from './numbers';
 export interface HubCourse {
   uuid: string;
   flag: string;
+  /** i codici delle due lingue: la bandiera grande (che impari) e quella piccola (da cui parti) */
+  learnLang: string;
+  knownLang: string;
   name: string;
   words: number;
   pct: number;
@@ -32,33 +36,29 @@ export function hubSummary(s: Services, today: string, ui: 'it' | 'en'): Hub {
   const cards = homeCards(s, today, ui);
   const numbers = homeNumbers(s, today);
 
-  const studyDecks = s.flashcards.decks().filter((d) => !d.archived && !d.parent_uuid);
-  const studyStats = s.games.deckStats();
-  let cardsN = 0;
-  let known = 0;
-  for (const d of studyDecks) {
-    cardsN += studyStats.get(d.uuid)?.total ?? 0;
-    known += studyStats.get(d.uuid)?.known ?? 0;
-  }
+  // come fc_riepilogo del sito: i mazzi non archiviati (anche i sotto-mazzi), le carte vere di tutti i mazzi e quelle
+  // che sai (col tastino, a «la sai» o in un ramo archiviato)
+  const studyDecks = s.flashcards.decks().filter((d) => !d.archived);
+  const study = learnedTotals(s.db, 'study');
+  const cardsN = study.units;
+  const known = study.known;
+  const vocab = learnedTotals(s.db, 'vocab');
 
   let words = 0;
   let wordsKnown = 0;
   const courses: HubCourse[] = s.languages.courses().map((c) => {
     const games = s.languages.games(c.uuid);
     const unfinished = games.unfinished();
-    const stats = games.deckStats();
-    let w = 0;
-    let k = 0;
-    for (const d of s.languages.decks(c.uuid)) {
-      if (d.parent_uuid) continue;
-      w += stats.get(d.uuid)?.total ?? 0;
-      k += stats.get(d.uuid)?.known ?? 0;
-    }
+    const n = vocab.perCourse.get(c.uuid);
+    const w = n?.units ?? 0;
+    const k = n?.known ?? 0;
     words += w;
     wordsKnown += k;
     return {
       uuid: c.uuid,
       flag: langFlag(c.learn_lang),
+      learnLang: c.learn_lang,
+      knownLang: c.known_lang,
       name: langName(c.learn_lang, ui, false),
       words: w,
       pct: pct(k, w),

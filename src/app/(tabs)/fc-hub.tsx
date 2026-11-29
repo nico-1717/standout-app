@@ -1,9 +1,9 @@
 import { useRouter } from 'expo-router';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
@@ -13,7 +13,21 @@ import { hubSummary, type HubCourse } from '@/features/flashcards/hub';
 import type { OpenGame } from '@/features/flashcards/homeCards';
 import { HoIcon, hoTheme, hoTitle, type Ho, type HoIconName } from '@/features/home/HomeKit';
 import { localToday } from '@/features/tasks/groups';
+import { Flag } from '@/features/languages/Flag';
 import { Avatar } from '@/ui/Avatar';
+import { GoalSheet } from '@/features/flashcards/GoalSheet';
+
+/** Il triangolo pieno dei tasti «Gioca» e «Continua» (fill currentColor sul sito). */
+function PlayGlyph({ color, size = 14 }: { color: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path
+        d="M8 5.1v13.8a1 1 0 0 0 1.5.9l11-6.9a1 1 0 0 0 0-1.8l-11-6.9A1 1 0 0 0 8 5.1Z"
+        fill={color}
+      />
+    </Svg>
+  );
+}
 
 /** La pagina principale delle flashcard (fc_home.php): le due strade (studio, lingue) e la giornata. */
 function PillButton({
@@ -49,7 +63,11 @@ function PillButton({
         transform: [{ scale: pressed ? 0.94 : 1 }],
       })}
     >
-      <HoIcon name={icon} size={14} color={color} sw={icon === 'plus' ? 2.6 : 2} />
+      {icon === 'play' ? (
+        <PlayGlyph color={color} />
+      ) : (
+        <HoIcon name={icon} size={14} color={color} sw={icon === 'plus' ? 2.6 : 2} />
+      )}
       <Text style={{ color, fontSize: 13.5, fontWeight: '700' }}>{label}</Text>
     </Pressable>
   );
@@ -58,6 +76,8 @@ function PillButton({
 function Resume({
   ho,
   accent,
+  accentSoft,
+  inner,
   game,
   label,
   onPress,
@@ -65,6 +85,9 @@ function Resume({
 }: {
   ho: Ho;
   accent: string;
+  accentSoft: string;
+  /** dentro la riga di una lingua il fondo è quello della carta (.course-big .go-resume) */
+  inner?: boolean;
   game: OpenGame;
   label: string;
   onPress: () => void;
@@ -77,24 +100,41 @@ function Resume({
       testID={testID}
       accessibilityRole="button"
       onPress={onPress}
-      style={{
+      style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
-        padding: 12,
+        paddingVertical: 10,
+        paddingRight: 10,
+        paddingLeft: 14,
         borderRadius: 16,
-        backgroundColor: ho.surface2,
-        marginBottom: 12,
-      }}
+        backgroundColor: inner ? ho.surface : accentSoft,
+        borderWidth: 0.5,
+        borderColor: hexA(accent, 0.3),
+        marginBottom: inner ? 0 : 12,
+        transform: [{ scale: pressed ? 0.985 : 1 }],
+      })}
     >
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Text style={{ color: ho.text, fontWeight: '800' }}>{t('fchub.partita_in_corso')}</Text>
-        <Text style={{ color: ho.text2, fontSize: 13 }} numberOfLines={1}>
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+        <Text style={{ color: ho.text, fontSize: 14.5, fontWeight: '800', letterSpacing: -0.15 }}>
+          {t('fchub.partita_in_corso')}
+        </Text>
+        <Text style={{ color: ho.text2, fontSize: 12.5, fontWeight: '500' }} numberOfLines={1}>
           {game.label ? `${game.label} · ` : ''}
           {t('fchub.carte_fatte', { n: game.closed, tot: game.total })}
         </Text>
-        <View style={{ height: 5, borderRadius: 3, backgroundColor: ho.hair, marginTop: 4 }}>
-          <View style={{ width: `${pct}%`, height: 5, borderRadius: 3, backgroundColor: accent }} />
+        <View
+          style={{
+            height: 5,
+            borderRadius: 99,
+            backgroundColor: hexA(accent, 0.18),
+            marginTop: 5,
+            overflow: 'hidden',
+          }}
+        >
+          <View
+            style={{ width: `${pct}%`, height: 5, borderRadius: 99, backgroundColor: accent }}
+          />
         </View>
       </View>
       <View
@@ -106,19 +146,28 @@ function Resume({
           paddingHorizontal: 13,
           borderRadius: 999,
           backgroundColor: accent,
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,.25)',
         }}
       >
-        <HoIcon name="play" size={14} color="#fff" />
+        <PlayGlyph color="#fff" />
         <Text style={{ color: '#fff', fontSize: 13.5, fontWeight: '700' }}>{label}</Text>
       </View>
     </Pressable>
   );
 }
 
+/** #RRGGBB con trasparenza (i color-mix del sito sul trasparente). */
+function hexA(hex: string, a: number): string {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+  const n = (i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+  return `rgba(${n(0)},${n(1)},${n(2)},${a})`;
+}
+
 function CourseRow({
   ho,
   c,
   onOpen,
+  onMore,
   onPlay,
   onNew,
   onResume,
@@ -126,6 +175,7 @@ function CourseRow({
   ho: Ho;
   c: HubCourse;
   onOpen: () => void;
+  onMore: () => void;
   onPlay: () => void;
   onNew: () => void;
   onResume: (g: OpenGame) => void;
@@ -134,33 +184,89 @@ function CourseRow({
   return (
     <View
       testID={`hub-course-${c.uuid}`}
-      style={{ borderRadius: 18, backgroundColor: ho.surface2, padding: 12, gap: 12 }}
+      style={{
+        borderRadius: 18,
+        backgroundColor: ho.surface2,
+        padding: 12,
+        borderWidth: 0.5,
+        borderColor: ho.hair,
+      }}
     >
-      <Pressable
-        accessibilityRole="button"
-        testID={`hub-course-open-${c.uuid}`}
-        onPress={onOpen}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}
-      >
-        <Text style={{ fontSize: 34 }}>{c.flag}</Text>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={[{ color: ho.text }, hoTitle(ho, 17)]}>{c.name}</Text>
-          <Text style={{ color: ho.text2, fontSize: 13 }}>
-            {c.words} {t(c.words === 1 ? 'fchub.parola' : 'fchub.parole')} · {c.pct}%{' '}
-            {t('fchub.imparate')}
-          </Text>
-        </View>
-        <HoIcon name="right" size={18} color={ho.text3} sw={2.4} />
-      </Pressable>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, paddingBottom: 12 }}>
+        <Pressable
+          accessibilityRole="button"
+          testID={`hub-course-open-${c.uuid}`}
+          onPress={onOpen}
+          style={({ pressed }) => ({
+            flex: 1,
+            minWidth: 0,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            paddingHorizontal: 2,
+            opacity: pressed ? 0.7 : 1,
+          })}
+        >
+          {/* la bandiera grande è la lingua che impari, la piccola quella da cui parti (.lng-flags) */}
+          <View style={{ width: 54, height: 50 }}>
+            <View style={{ position: 'absolute', left: -2.5, top: -2.5 }}>
+              <Flag lang={c.learnLang} size={44} ring={ho.surface2} shadow />
+            </View>
+            <View style={{ position: 'absolute', right: -2.5, bottom: -2.5 }}>
+              <Flag lang={c.knownLang} size={22} ring={ho.surface2} />
+            </View>
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text
+              numberOfLines={1}
+              style={{ color: ho.text, fontSize: 18, fontWeight: '800', letterSpacing: -0.36 }}
+            >
+              {c.name}
+            </Text>
+            <Text numberOfLines={1} style={{ color: ho.text2, fontSize: 13, fontWeight: '500' }}>
+              {c.words} {t(c.words === 1 ? 'fchub.parola' : 'fchub.parole')} · {c.pct}%{' '}
+              {t('fchub.imparate')}
+            </Text>
+          </View>
+          <HoIcon name="right" size={18} color={ho.text3} sw={2.4} />
+        </Pressable>
+        {/* il menu del corso sta fuori dal tasto: un tocco qui non apre i mazzi */}
+        <Pressable
+          testID={`hub-course-more-${c.uuid}`}
+          accessibilityRole="button"
+          accessibilityLabel={t('fchub.opzioni')}
+          onPress={onMore}
+          hitSlop={6}
+          style={({ pressed }) => ({
+            width: 34,
+            height: 34,
+            borderRadius: 17,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: pressed ? ho.surface : 'transparent',
+            transform: [{ scale: pressed ? 0.88 : 1 }],
+          })}
+        >
+          <Svg width={18} height={18} viewBox="0 0 24 24">
+            <Circle cx={5} cy={12} r={2} fill={ho.text2} />
+            <Circle cx={12} cy={12} r={2} fill={ho.text2} />
+            <Circle cx={19} cy={12} r={2} fill={ho.text2} />
+          </Svg>
+        </Pressable>
+      </View>
       {c.open ? (
-        <Resume
-          ho={ho}
-          accent={ho.orange}
-          game={c.open}
-          label={t('fchub.continua')}
-          testID={`hub-course-resume-${c.uuid}`}
-          onPress={() => onResume(c.open!)}
-        />
+        <View style={{ marginBottom: 12 }}>
+          <Resume
+            ho={ho}
+            accent={ho.orange}
+            accentSoft={ho.orangeSoft}
+            inner
+            game={c.open}
+            label={t('fchub.continua')}
+            testID={`hub-course-resume-${c.uuid}`}
+            onPress={() => onResume(c.open!)}
+          />
+        </View>
       ) : null}
       <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
         {c.words > 0 ? (
@@ -172,7 +278,7 @@ function CourseRow({
               }}
             >
               <PillButton
-                ho={ho}
+                ho={{ ...ho, surface2: ho.surface }}
                 tone={c.open ? 'plain' : 'play'}
                 icon="play"
                 label={t('fchub.gioca')}
@@ -181,10 +287,11 @@ function CourseRow({
               />
             </View>
             <PillButton
-              ho={ho}
+              ho={{ ...ho, surface2: ho.surface }}
               tone="plain"
               icon="plus"
               label={t('fchub.nuova_carta')}
+              testID={`hub-course-new-${c.uuid}`}
               onPress={onNew}
             />
           </>
@@ -210,8 +317,9 @@ export default function FlashcardsHub() {
   const { t, i18n } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { services, version, authState } = useApp();
+  const { services, version, authState, changed } = useApp();
   const userName = authState.status === 'signedIn' ? authState.user.username : '';
+  const [goalOpen, setGoalOpen] = useState(false);
   const today = localToday();
   const hub = useMemo(() => {
     void version;
@@ -325,7 +433,16 @@ export default function FlashcardsHub() {
             boxShadow: `inset 0 0 0 0.5px ${ho.hair}`,
           }}
         >
-          <HoIcon name="chart" size={20} color={ho.blue} sw={2.1} />
+          <Svg width={20} height={20} viewBox="0 0 24 24">
+            <Path
+              d="M3 20h18M6.5 20v-6M12 20V5M17.5 20v-9"
+              stroke={ho.blue}
+              strokeWidth={2.1}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
+          </Svg>
         </Pressable>
         <Avatar
           letter={(userName[0] ?? '?').toUpperCase()}
@@ -365,6 +482,7 @@ export default function FlashcardsHub() {
             <Resume
               ho={ho}
               accent={ho.blue}
+              accentSoft={ho.blueSoft}
               game={hub.study.open}
               label={t('fchub.continua')}
               testID="hub-study-resume"
@@ -401,9 +519,9 @@ export default function FlashcardsHub() {
             {hub.courses.length ? (
               <View style={{ flexDirection: 'row', paddingRight: 4 }}>
                 {hub.courses.slice(0, 3).map((c, i) => (
-                  <Text key={c.uuid} style={{ fontSize: 38, marginLeft: i ? -14 : 0 }}>
-                    {c.flag}
-                  </Text>
+                  <View key={c.uuid} style={{ marginLeft: i ? -14 : 0 }}>
+                    <Flag lang={c.learnLang} size={44} ring={ho.surface} shadow />
+                  </View>
                 ))}
               </View>
             ) : (
@@ -451,30 +569,55 @@ export default function FlashcardsHub() {
                     onPlay={() =>
                       router.push({ pathname: '/fc-history', params: { course: c.uuid } })
                     }
-                    onNew={() => router.push('/languages')}
+                    onMore={() =>
+                      router.push({ pathname: '/languages', params: { options: c.uuid } })
+                    }
+                    onNew={() => router.push({ pathname: '/lang-course', params: { id: c.uuid } })}
                     onResume={resume}
                   />
                 ))}
               </View>
             </>
           ) : null}
-          <View style={{ flexDirection: 'row', marginTop: hub.courses.length ? 12 : 0 }}>
-            <View
-              style={{
-                borderRadius: 999,
-                backgroundColor: hub.courses.length ? ho.surface2 : ho.orange,
-              }}
+          {hub.courses.length ? (
+            // .course-add: un tasto largo tratteggiato in arancio sotto le lingue
+            <Pressable
+              testID="hub-add-language"
+              accessibilityRole="button"
+              onPress={() => router.push({ pathname: '/languages', params: { add: '1' } })}
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 7,
+                padding: 11,
+                marginTop: 12,
+                borderRadius: 16,
+                borderWidth: 1.5,
+                borderStyle: 'dashed',
+                borderColor: hexA(ho.orange, 0.45),
+                transform: [{ scale: pressed ? 0.98 : 1 }],
+              })}
             >
-              <PillButton
-                ho={ho}
-                tone={hub.courses.length ? 'plain' : 'play'}
-                icon="plus"
-                label={t('fchub.aggiungi_lingua')}
-                testID="hub-add-language"
-                onPress={() => router.push('/languages')}
-              />
+              <HoIcon name="plus" size={16} color={ho.orange} sw={2.6} />
+              <Text style={{ color: ho.orange, fontSize: 14.5, fontWeight: '700' }}>
+                {t('fchub.aggiungi_lingua')}
+              </Text>
+            </Pressable>
+          ) : (
+            <View style={{ flexDirection: 'row' }}>
+              <View style={{ borderRadius: 999, backgroundColor: ho.orange }}>
+                <PillButton
+                  ho={ho}
+                  tone="play"
+                  icon="plus"
+                  label={t('fchub.aggiungi_lingua')}
+                  testID="hub-add-language"
+                  onPress={() => router.push({ pathname: '/languages', params: { add: '1' } })}
+                />
+              </View>
             </View>
-          </View>
+          )}
         </View>
 
         <View testID="hub-today" style={{ ...card, gap: 14 }}>
@@ -483,7 +626,7 @@ export default function FlashcardsHub() {
               testID="hub-goal"
               accessibilityRole="button"
               accessibilityLabel={t('fchub.cambia_obiettivo')}
-              onPress={() => router.push('/fc-stats')}
+              onPress={() => setGoalOpen(true)}
               style={{ width: 112, height: 112, alignItems: 'center', justifyContent: 'center' }}
             >
               <View style={{ position: 'absolute', top: 0, left: 0 }}>
@@ -627,6 +770,15 @@ export default function FlashcardsHub() {
           vocab={hub.courses.length ? hub.vocab.known : null}
         />
       </ScrollView>
+      <GoalSheet
+        visible={goalOpen}
+        goal={hub.goal}
+        onClose={() => setGoalOpen(false)}
+        onSave={(n) => {
+          if (services.study.setGoal(n)) changed();
+          setGoalOpen(false);
+        }}
+      />
     </View>
   );
 }
