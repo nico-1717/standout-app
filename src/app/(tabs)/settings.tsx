@@ -41,6 +41,7 @@ const NAV: NavItem[] = [
   },
   { id: 'grades', icon: 'cap', color: 'indigo', label: 'voti.voti', href: '/grades' },
   { id: 'flashcards', icon: 'cards', color: 'purple', label: 'fc.flashcard', href: '/fc-hub' },
+  { id: 'market', icon: 'shop', color: 'orange', label: 'sidebar.mercato', href: '/market' },
   { id: 'buy', icon: 'list', color: 'teal', label: 'planner.to_buy', href: '/buy' },
   { id: 'pills', icon: 'pill', color: 'green', label: 'todo.tipo_pills', href: '/pills' },
 ];

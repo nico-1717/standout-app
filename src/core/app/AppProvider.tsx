@@ -13,6 +13,8 @@ import {
 } from 'react';
 import { AppState, Platform } from 'react-native';
 
+import { MarketApi } from '@/features/market/api';
+
 import { ApiError, HttpSyncApi } from '../api/httpApi';
 import { AccountApi } from '../account/accountApi';
 import {
@@ -122,6 +124,8 @@ export interface Services {
 interface AppContextValue {
   auth: AuthService;
   account: AccountApi;
+  /** Il Mercato del sito (mazzi e appunti condivisi): solo in rete. */
+  market: MarketApi;
   authState: AuthState;
   services: Services | null;
   /** 'cipher' = il telefono/la build non ha il database cifrato: l'app non parte (sicurezza). */
@@ -186,6 +190,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const account = useMemo(
     () =>
       new AccountApi(
+        BASE_URL,
+        () => auth.getAccessToken(),
+        Constants.expoConfig?.version ?? '0.0.0',
+        Platform.OS,
+      ),
+    [auth],
+  );
+  const market = useMemo(
+    () =>
+      new MarketApi(
         BASE_URL,
         () => auth.getAccessToken(),
         Constants.expoConfig?.version ?? '0.0.0',
@@ -658,6 +672,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () => ({
       auth,
       account,
+      market,
       authState,
       services,
       fatal,
@@ -689,6 +704,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [
       auth,
       account,
+      market,
       authState,
       services,
       fatal,

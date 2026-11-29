@@ -419,6 +419,23 @@ export default function FlashcardsHub() {
           </Text>
         </View>
         <Pressable
+          testID="hub-market"
+          accessibilityRole="button"
+          accessibilityLabel={t('fchub.mercato')}
+          onPress={() => router.push('/market')}
+          style={{
+            width: 38,
+            height: 38,
+            borderRadius: 19,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: ho.surface2,
+            boxShadow: `inset 0 0 0 0.5px ${ho.hair}`,
+          }}
+        >
+          <HoIcon name="shop" size={20} color={ho.blue} sw={2.1} />
+        </Pressable>
+        <Pressable
           testID="hub-stats"
           accessibilityRole="button"
           accessibilityLabel={t('fchub.statistiche')}

@@ -88,6 +88,12 @@ function Shell() {
           <Stack.Screen name="account" options={{ presentation: 'modal' }} />
           <Stack.Screen name="diary-year" />
           <Stack.Screen name="diary-read" />
+          {/* il Mercato (public/market/ del sito): pagine in fila, come sul sito */}
+          <Stack.Screen name="market" />
+          <Stack.Screen name="market-listing" />
+          <Stack.Screen name="market-sell" />
+          <Stack.Screen name="market-library" />
+          <Stack.Screen name="market-mod" />
         </Stack.Protected>
       </Stack>
     </>
