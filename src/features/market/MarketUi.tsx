@@ -77,6 +77,7 @@ export const MK_ICONS = {
   ],
   shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z',
   back: 'm15 18-6-6 6-6',
+  chev: 'm9 6 6 6-6 6',
   x: 'M18 6 6 18M6 6l12 12',
   shop: [
     'M3 9.5 5 4h14l2 5.5',

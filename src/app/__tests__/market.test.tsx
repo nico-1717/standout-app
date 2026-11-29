@@ -149,6 +149,21 @@ const mockMarket = {
           known_lang: null,
           learn_lang: null,
           listing: null,
+          children: [
+            {
+              id: 7,
+              type: 'study',
+              name: 'Bones',
+              color: '#34C759',
+              icon: 'cartella',
+              decks: 1,
+              cards: 12,
+              known_lang: null,
+              learn_lang: null,
+              listing: null,
+              children: [],
+            },
+          ],
         },
         {
           id: 6,
@@ -342,6 +357,23 @@ describe('Market: listing', () => {
 });
 
 describe('Market: offer', () => {
+  test('a deck with decks inside opens with the arrow, and one inside can be chosen', async () => {
+    await render(wrap(<MarketSellScreen />));
+    await flush();
+    await fireEvent.press(screen.getByTestId('mks-kind-deck'));
+    expect(screen.getByText(/all 2 decks inside/)).toBeTruthy();
+    expect(screen.queryByTestId('mks-deck-study-7')).toBeNull();
+    expect(screen.queryByTestId('mks-open-study-6')).toBeNull();
+    await fireEvent.press(screen.getByTestId('mks-open-study-5'));
+    expect(screen.getByTestId('mks-deck-study-7')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('mks-open-study-5'));
+    expect(screen.queryByTestId('mks-deck-study-7')).toBeNull();
+    await fireEvent.press(screen.getByTestId('mks-open-study-5'));
+    await fireEvent.press(screen.getByTestId('mks-deck-study-7'));
+    await flush();
+    expect(mockMarket.source).toHaveBeenLastCalledWith('study', 7);
+  });
+
   test('pick a deck, fill the details, accept and publish', async () => {
     await render(wrap(<MarketSellScreen />));
     await flush();

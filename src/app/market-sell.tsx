@@ -21,6 +21,7 @@ import type {
   SourceDetail,
   UploadFile,
 } from '@/features/market/api';
+import { flattenSources } from '@/features/market/api';
 import {
   bytes,
   errorKey,
@@ -78,6 +79,7 @@ export default function MarketSellScreen() {
   const [step, setStep] = useState(0);
   const [kind, setKind] = useState<ListingKind | null>(null);
   const [deck, setDeck] = useState<SourceDeck | null>(null);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
   const [detail, setDetail] = useState<SourceDetail | null>(null);
   const [pdf, setPdf] = useState<(UploadFile & { size: number }) | null>(null);
   const [title, setTitle] = useState('');
@@ -125,7 +127,7 @@ export default function MarketSellScreen() {
   // in modifica: le immagini del mazzo sorgente, per cambiare la copertina
   useEffect(() => {
     if (!edit || edit.kind !== 'deck' || !src) return;
-    const s = src.decks.find((d) => d.listing?.code === edit.code);
+    const s = flattenSources(src.decks).find((d) => d.listing?.code === edit.code);
     if (!s) return;
     market
       .source(s.type, s.id)
@@ -855,76 +857,108 @@ export default function MarketSellScreen() {
     );
   }
 
+  // i mazzi ad albero: tocco sulla riga = il mazzo con tutto quello che ha dentro; freccia = lo apre per sceglierne uno
+  const deckRows = (list: SourceDeck[], depth: number): ReactNode[] =>
+    list.flatMap((d) => {
+      const k = `${d.type}-${d.id}`;
+      const kids = d.children ?? [];
+      const isOpen = !!open[k];
+      const row = (
+        <View
+          key={k}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: depth * 22 }}
+        >
+          <Pressable
+            testID={`mks-deck-${d.type}-${d.id}`}
+            onPress={() => void chooseDeck(d)}
+            style={({ pressed }) => ({
+              flex: 1,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+              padding: 11,
+              borderRadius: 16,
+              backgroundColor: th.surface,
+              borderWidth: deck?.id === d.id && deck.type === d.type ? 2 : 0,
+              borderColor: th.blue,
+              transform: [{ scale: pressed ? 0.98 : 1 }],
+            })}
+          >
+            {d.type === 'vocab' && d.learn_lang && depth === 0 ? (
+              <Flag lang={d.learn_lang} size={40} />
+            ) : (
+              <View
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 12,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: d.color,
+                }}
+              >
+                <DeckIcon name={d.icon} color="#fff" size={20} />
+              </View>
+            )}
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={1} style={{ color: th.text, fontSize: 15.5, fontWeight: '800' }}>
+                {d.name}
+              </Text>
+              <Text style={{ color: th.text2, fontSize: 12.5, fontWeight: '600', marginTop: 1 }}>
+                {d.type === 'vocab' && d.learn_lang && depth === 0
+                  ? `${langName(d.learn_lang, ui)} · `
+                  : ''}
+                {trn('carte_n', d.cards)}
+                {d.decks > 1 ? ` · ${t('market.tutti_dentro_n', { n: d.decks })}` : ''}
+              </Text>
+            </View>
+            {d.listing && d.listing.status !== 'removed' ? (
+              <View
+                style={{
+                  paddingHorizontal: 8,
+                  paddingVertical: 3,
+                  borderRadius: 99,
+                  backgroundColor: th.blueSoft,
+                }}
+              >
+                <Text style={{ color: th.blue, fontSize: 11.5, fontWeight: '800' }}>
+                  {t('market.gia_offerto')}
+                </Text>
+              </View>
+            ) : null}
+          </Pressable>
+          {kids.length ? (
+            <Pressable
+              testID={`mks-open-${k}`}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: isOpen }}
+              accessibilityLabel={t('market.apri_sotto', { nome: d.name })}
+              onPress={() => setOpen((o) => ({ ...o, [k]: !o[k] }))}
+              style={({ pressed }) => ({
+                width: 40,
+                height: 40,
+                borderRadius: 20,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: th.surface,
+                transform: [{ scale: pressed ? 0.9 : 1 }, { rotate: isOpen ? '90deg' : '0deg' }],
+              })}
+            >
+              <MkIcon d={MK_ICONS.chev} size={16} width={2.6} color={isOpen ? th.blue : th.text2} />
+            </Pressable>
+          ) : null}
+        </View>
+      );
+      return isOpen && kids.length ? [row, ...deckRows(kids, depth + 1)] : [row];
+    });
+
   if (step === 1 && kind === 'deck') {
     return page(
       <View>
         {steps(1)}
         {h2(t('market.quale_mazzo'), t('market.quale_mazzo_sub'))}
         {!src.decks.length ? <MkNote text={t('market.nessun_mazzo_testo')} /> : null}
-        <View style={{ gap: 8 }}>
-          {src.decks.map((d) => (
-            <Pressable
-              key={`${d.type}-${d.id}`}
-              testID={`mks-deck-${d.type}-${d.id}`}
-              onPress={() => void chooseDeck(d)}
-              style={({ pressed }) => ({
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 12,
-                padding: 11,
-                borderRadius: 16,
-                backgroundColor: th.surface,
-                borderWidth: deck?.id === d.id && deck.type === d.type ? 2 : 0,
-                borderColor: th.blue,
-                transform: [{ scale: pressed ? 0.98 : 1 }],
-              })}
-            >
-              {d.type === 'vocab' && d.learn_lang ? (
-                <Flag lang={d.learn_lang} size={40} />
-              ) : (
-                <View
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 12,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: d.color,
-                  }}
-                >
-                  <DeckIcon name={d.icon} color="#fff" size={20} />
-                </View>
-              )}
-              <View style={{ flex: 1 }}>
-                <Text
-                  numberOfLines={1}
-                  style={{ color: th.text, fontSize: 15.5, fontWeight: '800' }}
-                >
-                  {d.name}
-                </Text>
-                <Text style={{ color: th.text2, fontSize: 12.5, fontWeight: '600', marginTop: 1 }}>
-                  {d.type === 'vocab' && d.learn_lang ? `${langName(d.learn_lang, ui)} · ` : ''}
-                  {trn('carte_n', d.cards)}
-                  {d.decks > 1 ? ` · ${trn('mazzi_n', d.decks)}` : ''}
-                </Text>
-              </View>
-              {d.listing && d.listing.status !== 'removed' ? (
-                <View
-                  style={{
-                    paddingHorizontal: 8,
-                    paddingVertical: 3,
-                    borderRadius: 99,
-                    backgroundColor: th.blueSoft,
-                  }}
-                >
-                  <Text style={{ color: th.blue, fontSize: 11.5, fontWeight: '800' }}>
-                    {t('market.gia_offerto')}
-                  </Text>
-                </View>
-              ) : null}
-            </Pressable>
-          ))}
-        </View>
+        <View style={{ gap: 8 }}>{deckRows(src.decks, 0)}</View>
         <View style={{ marginTop: 18 }}>
           <MkButton
             testID="mks-prev"

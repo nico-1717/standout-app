@@ -122,9 +122,16 @@ export interface SourceDeck {
   known_lang: string | null;
   learn_lang: string | null;
   listing: { code: string; status: ListingStatus } | null;
+  /** i sotto-mazzi: si offre il mazzo intero oppure uno dentro */
+  children?: SourceDeck[];
 }
 
-export interface SourceDetail extends Omit<SourceDeck, 'listing'> {
+/** I mazzi dell'albero in un solo elenco (padri prima dei figli). */
+export function flattenSources(list: SourceDeck[]): SourceDeck[] {
+  return list.flatMap((d) => [d, ...flattenSources(d.children ?? [])]);
+}
+
+export interface SourceDetail extends Omit<SourceDeck, 'listing' | 'children'> {
   media: number;
   bytes: number;
   images: { file: string; folder: string; url: string }[];
