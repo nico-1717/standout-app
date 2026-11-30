@@ -21,7 +21,7 @@ import type {
   SourceDetail,
   UploadFile,
 } from '@/features/market/api';
-import { flattenSources } from '@/features/market/api';
+import { findSources, flattenSources } from '@/features/market/api';
 import {
   bytes,
   errorKey,
@@ -80,6 +80,7 @@ export default function MarketSellScreen() {
   const [kind, setKind] = useState<ListingKind | null>(null);
   const [deck, setDeck] = useState<SourceDeck | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [deckQ, setDeckQ] = useState('');
   const [detail, setDetail] = useState<SourceDetail | null>(null);
   const [pdf, setPdf] = useState<(UploadFile & { size: number }) | null>(null);
   const [title, setTitle] = useState('');
@@ -858,10 +859,11 @@ export default function MarketSellScreen() {
   }
 
   // i mazzi ad albero: tocco sulla riga = il mazzo con tutto quello che ha dentro; freccia = lo apre per sceglierne uno
-  const deckRows = (list: SourceDeck[], depth: number): ReactNode[] =>
+  const deckRows = (list: SourceDeck[], depth: number, path?: string[]): ReactNode[] =>
     list.flatMap((d) => {
       const k = `${d.type}-${d.id}`;
-      const kids = d.children ?? [];
+      const flat = !!path; // nei risultati di ricerca: una riga sola per mazzo, senza freccia
+      const kids = flat ? [] : (d.children ?? []);
       const isOpen = !!open[k];
       const row = (
         <View
@@ -905,6 +907,7 @@ export default function MarketSellScreen() {
                 {d.name}
               </Text>
               <Text style={{ color: th.text2, fontSize: 12.5, fontWeight: '600', marginTop: 1 }}>
+                {path?.length ? `${path.join(' › ')} · ` : ''}
                 {d.type === 'vocab' && d.learn_lang && depth === 0
                   ? `${langName(d.learn_lang, ui)} · `
                   : ''}
@@ -923,6 +926,19 @@ export default function MarketSellScreen() {
               >
                 <Text style={{ color: th.blue, fontSize: 11.5, fontWeight: '800' }}>
                   {t('market.gia_offerto')}
+                </Text>
+              </View>
+            ) : flat && d.archived ? (
+              <View
+                style={{
+                  paddingHorizontal: 8,
+                  paddingVertical: 3,
+                  borderRadius: 99,
+                  backgroundColor: th.surface2,
+                }}
+              >
+                <Text style={{ color: th.text2, fontSize: 11.5, fontWeight: '800' }}>
+                  {t('market.archiviato')}
                 </Text>
               </View>
             ) : null}
@@ -958,7 +974,103 @@ export default function MarketSellScreen() {
         {steps(1)}
         {h2(t('market.quale_mazzo'), t('market.quale_mazzo_sub'))}
         {!src.decks.length ? <MkNote text={t('market.nessun_mazzo_testo')} /> : null}
-        <View style={{ gap: 8 }}>{deckRows(src.decks, 0)}</View>
+        {src.decks.length ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 9,
+              height: 46,
+              paddingHorizontal: 14,
+              borderRadius: 15,
+              marginBottom: 12,
+              backgroundColor: th.surface,
+              borderWidth: 0.5,
+              borderColor: th.hairline,
+            }}
+          >
+            <MkIcon d={MK_ICONS.search} size={18} color={th.text3} />
+            <TextInput
+              testID="mks-deck-search"
+              value={deckQ}
+              onChangeText={setDeckQ}
+              placeholder={t('market.cerca_mazzo_ph')}
+              placeholderTextColor={th.text3}
+              returnKeyType="search"
+              autoCapitalize="none"
+              autoCorrect={false}
+              accessibilityLabel={t('market.cerca_mazzo_ph')}
+              style={{ flex: 1, color: th.text, fontSize: 16, fontWeight: '500' }}
+            />
+            {deckQ ? (
+              <Pressable
+                testID="mks-deck-search-clear"
+                hitSlop={8}
+                onPress={() => setDeckQ('')}
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: 11,
+                  backgroundColor: th.surface2,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <MkIcon d={MK_ICONS.x} size={12} color={th.text2} width={3} />
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+        {deckQ.trim() ? (
+          (() => {
+            const found = findSources(src.decks, deckQ).sort(
+              (a, b) => Number(!!a.deck.archived) - Number(!!b.deck.archived),
+            );
+            return found.length ? (
+              <View style={{ gap: 8 }}>{found.flatMap((r) => deckRows([r.deck], 0, r.path))}</View>
+            ) : (
+              <Text
+                testID="mks-deck-none"
+                style={{
+                  color: th.text2,
+                  fontSize: 14,
+                  fontWeight: '600',
+                  textAlign: 'center',
+                  marginVertical: 14,
+                }}
+              >
+                {t('market.nessun_mazzo_trovato')}
+              </Text>
+            );
+          })()
+        ) : (
+          <View style={{ gap: 8 }}>
+            {deckRows(
+              src.decks.filter((d) => !d.archived),
+              0,
+            )}
+            {src.decks.some((d) => d.archived) ? (
+              <Text
+                testID="mks-archived"
+                style={{
+                  color: th.text2,
+                  fontSize: 13,
+                  fontWeight: '800',
+                  letterSpacing: 0.5,
+                  textTransform: 'uppercase',
+                  marginTop: 14,
+                  marginHorizontal: 4,
+                }}
+              >
+                {t('market.archiviati')}
+              </Text>
+            ) : null}
+            {deckRows(
+              src.decks.filter((d) => d.archived),
+              0,
+            )}
+          </View>
+        )}
         <View style={{ marginTop: 18 }}>
           <MkButton
             testID="mks-prev"

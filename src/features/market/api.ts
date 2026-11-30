@@ -124,6 +124,30 @@ export interface SourceDeck {
   listing: { code: string; status: ListingStatus } | null;
   /** i sotto-mazzi: si offre il mazzo intero oppure uno dentro */
   children?: SourceDeck[];
+  /** il mazzo sta in un ramo archiviato: va nella sezione "Archiviati" */
+  archived?: boolean;
+}
+
+function plain(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+/** I mazzi (a qualsiasi livello) il cui nome contiene tutte le parole, col percorso dei mazzi che li contengono. */
+export function findSources(
+  list: SourceDeck[],
+  query: string,
+  path: string[] = [],
+): { deck: SourceDeck; path: string[] }[] {
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  return list.flatMap((d) => {
+    const name = plain(d.name);
+    const here = words.every((w) => name.includes(w)) ? [{ deck: d, path }] : [];
+    return [...here, ...findSources(d.children ?? [], query, [...path, d.name])];
+  });
 }
 
 /** I mazzi dell'albero in un solo elenco (padri prima dei figli). */

@@ -177,6 +177,20 @@ const mockMarket = {
           learn_lang: null,
           listing: { code: 'mathscode1', status: 'published' },
         },
+        {
+          id: 8,
+          type: 'study',
+          name: 'Old Chemistry',
+          color: '#FF9500',
+          icon: 'cartella',
+          decks: 1,
+          cards: 5,
+          known_lang: null,
+          learn_lang: null,
+          listing: null,
+          archived: true,
+          children: [],
+        },
       ],
       blocked: false,
       author_name: 'nico',
@@ -357,6 +371,23 @@ describe('Market: listing', () => {
 });
 
 describe('Market: offer', () => {
+  test('archived decks are grouped at the end, and the search finds decks at any depth', async () => {
+    await render(wrap(<MarketSellScreen />));
+    await flush();
+    await fireEvent.press(screen.getByTestId('mks-kind-deck'));
+    expect(screen.getByTestId('mks-archived')).toBeTruthy();
+    expect(screen.getByTestId('mks-deck-study-8')).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId('mks-deck-search'), 'bone');
+    expect(screen.getByTestId('mks-deck-study-7')).toBeTruthy();
+    expect(screen.getByText(/Anatomy · /)).toBeTruthy();
+    expect(screen.queryByTestId('mks-deck-study-6')).toBeNull();
+    expect(screen.queryByTestId('mks-archived')).toBeNull();
+    await fireEvent.changeText(screen.getByTestId('mks-deck-search'), 'zzz');
+    expect(screen.getByTestId('mks-deck-none')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('mks-deck-search-clear'));
+    expect(screen.getByTestId('mks-deck-study-5')).toBeTruthy();
+  });
+
   test('a deck with decks inside opens with the arrow, and one inside can be chosen', async () => {
     await render(wrap(<MarketSellScreen />));
     await flush();
