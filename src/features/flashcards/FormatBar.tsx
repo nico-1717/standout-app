@@ -353,6 +353,8 @@ export function FormatBar(p: {
     boxShadow: `inset 0 0 0 0.5px ${th.hairline}`,
     overflow: 'hidden',
     alignSelf: s.open ? 'stretch' : 'flex-start',
+    // la barra principale sta sempre in basso, vicino alla tastiera, e il pannello della famiglia scelta le si apre sopra
+    flexDirection: 'column-reverse',
   };
 
   return (
@@ -420,10 +422,7 @@ export function FormatBar(p: {
       </View>
 
       {s.open && s.panel === 'font' ? (
-        <View
-          testID={`${id}-panel-font`}
-          style={{ paddingBottom: 4, paddingHorizontal: 5, gap: 2 }}
-        >
+        <View testID={`${id}-panel-font`} style={{ paddingTop: 5, paddingHorizontal: 5, gap: 2 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
             <Btn
               th={th}
@@ -603,7 +602,7 @@ export function FormatBar(p: {
             flexDirection: 'row',
             alignItems: 'center',
             gap: 2,
-            paddingBottom: 4,
+            paddingTop: 5,
             paddingHorizontal: 5,
           }}
         >
@@ -669,7 +668,7 @@ export function FormatBar(p: {
             flexDirection: 'row',
             alignItems: 'center',
             gap: 2,
-            paddingBottom: 4,
+            paddingTop: 5,
             paddingHorizontal: 5,
           }}
         >
@@ -754,7 +753,7 @@ export function FormatBar(p: {
             flexDirection: 'row',
             alignItems: 'center',
             gap: 2,
-            paddingBottom: 4,
+            paddingTop: 5,
             paddingHorizontal: 5,
           }}
         >

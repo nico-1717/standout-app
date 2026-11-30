@@ -1116,6 +1116,38 @@ describe('card page', () => {
     expect(screen.getByTestId('deck-pick-none')).toBeTruthy();
   });
 
+  test('a new card has photo, audio, switches and examples from the start; they save the card first', async () => {
+    const { flashcards, study } = setup();
+    const d = flashcards.createDeck({ name: 'D' })!;
+    mockParams = { deck: d };
+    await render(wrap(<CardScreen />));
+    // tutto c'è da subito, anche prima del primo salvataggio, più l'inserimento di molte carte
+    expect(screen.getByTestId('fcc-q-imgfield')).toBeTruthy();
+    expect(screen.getByTestId('fcc-q-audfield-record')).toBeTruthy();
+    expect(screen.getByTestId('fcc-a-imgfield')).toBeTruthy();
+    expect(screen.getByTestId('fcc-learnt')).toBeTruthy();
+    expect(screen.getByTestId('fcc-favorite')).toBeTruthy();
+    expect(screen.getByTestId('fcc-ex-new')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('fcc-bulk'));
+    expect(mockReplace).toHaveBeenCalledWith({ pathname: '/fc-insert', params: { deck: d } });
+
+    // una carta vuota non si salva da un esempio: dice di scrivere prima
+    await fireEvent.changeText(screen.getByTestId('fcc-ex-new'), 'An example');
+    await fireEvent.press(screen.getByTestId('fcc-ex-add'));
+    expect(screen.getByTestId('fcc-need-text')).toBeTruthy();
+    expect(flashcards.cards(d)).toHaveLength(0);
+
+    // con un testo, l'esempio salva la carta e ci si attacca
+    await fireEvent.changeText(screen.getByTestId('fcc-q-block-0'), 'What is H2O?');
+    await fireEvent.press(screen.getByTestId('fcc-ex-add'));
+    const [card] = flashcards.cards(d);
+    expect(card!.question_desc).toContain('What is H2O?');
+    expect(study.examples(card!.uuid)[0]!.example_text).toBe('An example');
+    // la carta ora è nata: gli interruttori valgono su di lei
+    await fireEvent(screen.getByTestId('fcc-favorite'), 'valueChange', true);
+    expect(study.isFavorite(card!.uuid)).toBe(true);
+  });
+
   test('learnt and favourite switches; examples are added, edited and removed', async () => {
     const { flashcards, study } = setup();
     const d = flashcards.createDeck({ name: 'D' })!;

@@ -109,7 +109,16 @@ export default function CardScreen() {
   const [born, setBorn] = useState<{ kind: 'card' | 'sub'; id: string } | null>(null);
   const [moving, setMoving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // una carta nuova: la foto e il suono scelti aspettano il primo salvataggio, poi le si attaccano
+  const [staged, setStaged] = useState<
+    Record<Side, { img: StagedFile | null; aud: StagedFile | null }>
+  >({ q: { img: null, aud: null }, a: { img: null, aud: null } });
+  const [stagedFailed, setStagedFailed] = useState<{ q: boolean; a: boolean }>({
+    q: false,
+    a: false,
+  });
   const [newExample, setNewExample] = useState('');
+  const [needText, setNeedText] = useState(false);
   const [exImage, setExImage] = useState<StagedFile | null>(null);
   const [exAudio, setExAudio] = useState<StagedFile | null>(null);
   const [exMicFailed, setExMicFailed] = useState(false);
@@ -201,6 +210,13 @@ export default function CardScreen() {
     };
   }, [services, version, target]);
 
+  // un'interruttore o un esempio su una carta non ancora salvata la salva prima: i campi ci sono da subito
+  const flags = study ?? {
+    learnt: false,
+    favorite: false,
+    examples: [] as NonNullable<typeof study>['examples'],
+  };
+
   if (!services) return null;
   if (!data) {
     return (
@@ -224,30 +240,61 @@ export default function CardScreen() {
   const set = (s: Side, v: string | null) => setDraft({ ...draft, [s]: v ?? '' });
 
   // la bozza è già il campo da salvare ('' = svuotato, null = non toccato); sporco = diversa da ciò che è già salvato
-  const dirty = draft.q !== saved.q || draft.a !== saved.a;
-  const canSave = dirty && (!isNew || !!(draft.q || draft.a));
+  const hasStaged = staged.q.img || staged.q.aud || staged.a.img || staged.a.aud;
+  const dirty = draft.q !== saved.q || draft.a !== saved.a || (isNew && !!hasStaged);
+  const canSave = dirty && (!isNew || !!(draft.q || draft.a || hasStaged));
   const autosave = localPrefs.fcAutosave;
 
-  /** Salva la bozza (la carta nuova nasce qui) e resta sulla pagina: con il salvataggio automatico si salva di continuo. */
-  const save = () => {
-    if (!canSave) return;
+  /**
+   * Salva la bozza (la carta nuova nasce qui, con la foto e il suono scelti) e resta sulla pagina: con il salvataggio
+   * automatico si salva di continuo. Ritorna la carta, o null se non c'è ancora niente da salvare.
+   */
+  const persist = (): string | null => {
+    if (!canSave) return cid ?? sub ?? null;
     const q = draft.q !== null ? draft.q || null : undefined;
     const a = draft.a !== null ? draft.a || null : undefined;
+    let made: string | null = cid ?? sub ?? null;
     if (isNew) {
       const id = params.parent
         ? repo.addSubcard(params.parent, q ?? null, a ?? null)
         : repo.addCard(params.deck!, q ?? null, a ?? null);
-      if (!id) return;
+      if (!id) return null;
+      made = id;
       setBorn({ kind: params.parent ? 'sub' : 'card', id });
+      const tbl = params.parent ? 'fc_study_subcards' : 'fc_study_cards';
+      let files = false;
+      (['q', 'a'] as const).forEach((side) => {
+        const pre = side === 'q' ? 'question' : 'answer';
+        const m = staged[side];
+        if (m.img) {
+          services.media.putFile(tbl, id, `${pre}_image`, m.img.uri, m.img.mime);
+          files = true;
+        }
+        if (m.aud) {
+          services.media.putFile(tbl, id, `${pre}_audio`, m.aud.uri, m.aud.mime);
+          files = true;
+        }
+      });
+      if (files) services.scheduler.trigger(0);
+      setStaged({ q: { img: null, aud: null }, a: { img: null, aud: null } });
     } else {
       const ok = sub
         ? repo.updateSubcard(sub, { question: q, answer: a })
         : repo.updateCard(cid!, { question: q, answer: a });
-      if (!ok) return;
+      if (!ok) return null;
     }
     setSaved(draft);
     setSavedAt(Date.now());
     changed();
+    return made;
+  };
+  const save = () => void persist();
+
+  /** La carta a cui attaccare esempi e interruttori: se non esiste ancora la si salva adesso (serve almeno un testo o un file). */
+  const ensureTarget = (): string | null => {
+    const made = target ?? persist();
+    setNeedText(!made);
+    return made;
   };
 
   const deck = data.deckId ? map.get(data.deckId) : undefined;
@@ -256,8 +303,9 @@ export default function CardScreen() {
 
   /** L'esempio nasce qui; la foto e il suono scelti gli si attaccano subito dopo e partono verso il sito. */
   const addExample = () => {
-    if (!target || !newExample.trim()) return;
-    const id = services.study.addExample(target, !!sub, newExample);
+    const tgt = ensureTarget();
+    if (!tgt || !newExample.trim()) return;
+    const id = services.study.addExample(tgt, isSub, newExample);
     if (!id) return;
     if (exImage) {
       services.media.putFile('fc_study_examples', id, 'example_image', exImage.uri, exImage.mime);
@@ -359,7 +407,33 @@ export default function CardScreen() {
               failed={micFailed[s]}
             />
           </>
-        ) : null}
+        ) : (
+          <>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+              <StagePhotoButton
+                testID={`fcc-${s}-imgfield`}
+                color={tone.color}
+                value={staged[s].img}
+                onChange={(f) => setStaged({ ...staged, [s]: { ...staged[s], img: f } })}
+              />
+              <StageMicButton
+                testID={`fcc-${s}-audfield`}
+                color={tone.color}
+                value={staged[s].aud}
+                onChange={(f) => setStaged({ ...staged, [s]: { ...staged[s], aud: f } })}
+                onError={(failed) => setStagedFailed({ ...stagedFailed, [s]: failed })}
+              />
+            </View>
+            <StagedPreview
+              testID={`fcc-${s}-staged`}
+              image={staged[s].img}
+              audio={staged[s].aud}
+              failed={stagedFailed[s]}
+              onClearImage={() => setStaged({ ...staged, [s]: { ...staged[s], img: null } })}
+              onClearAudio={() => setStaged({ ...staged, [s]: { ...staged[s], aud: null } })}
+            />
+          </>
+        )}
       </Card>
     );
   };
@@ -550,27 +624,41 @@ export default function CardScreen() {
             gap: 14,
           }}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
         >
+          {isNew && !isSub ? (
+            <PillButton
+              testID="fcc-bulk"
+              label={t('fc.nc_molte')}
+              tone={tone}
+              glyph="plus"
+              onPress={() =>
+                router.replace({ pathname: '/fc-insert', params: { deck: params.deck } })
+              }
+            />
+          ) : null}
           {field('q')}
           {field('a')}
 
-          {target && study ? (
+          {flags ? (
             <Card style={{ paddingVertical: 6, paddingHorizontal: 16 }}>
               <ToggleRow
                 testID="fcc-learnt"
                 label={t('fc.gm_imparato')}
-                value={study.learnt}
+                value={flags.learnt}
                 color={th.green}
                 icon={
                   <Glyph
                     name="check"
                     size={16}
-                    color={study.learnt ? th.green : th.text3}
+                    color={flags.learnt ? th.green : th.text3}
                     stroke={2.6}
                   />
                 }
                 onChange={(v) => {
-                  services.study.setLearnt(target, !!sub, v);
+                  const tgt = ensureTarget();
+                  if (!tgt) return;
+                  services.study.setLearnt(tgt, isSub, v);
                   changed();
                 }}
               />
@@ -578,33 +666,35 @@ export default function CardScreen() {
               <ToggleRow
                 testID="fcc-favorite"
                 label={t('fc.gm_preferiti')}
-                value={study.favorite}
+                value={flags.favorite}
                 color="#FF2D55"
                 icon={
                   <HoIcon
                     name="heart"
                     size={16}
-                    color={study.favorite ? '#FF2D55' : th.text3}
+                    color={flags.favorite ? '#FF2D55' : th.text3}
                     sw={2.4}
                   />
                 }
                 onChange={(v) => {
-                  services.study.setFavorite(target, !!sub, v);
+                  const tgt = ensureTarget();
+                  if (!tgt) return;
+                  services.study.setFavorite(tgt, isSub, v);
                   changed();
                 }}
               />
             </Card>
           ) : null}
 
-          {target && study ? (
+          {flags ? (
             <View style={{ gap: 10 }}>
               <SectionHead
                 icon={<HoIcon name="bulb" size={14} color={th.text3} sw={2.3} />}
-                label={t('fc.exm_conteggio', { n: study.examples.length })}
+                label={t('fc.exm_conteggio', { n: flags.examples.length })}
               />
-              {study.examples.length ? (
+              {flags.examples.length ? (
                 <Card>
-                  {study.examples.map((ex, i) => (
+                  {flags.examples.map((ex, i) => (
                     <View
                       key={ex.uuid}
                       style={{
@@ -749,6 +839,11 @@ export default function CardScreen() {
                 {exAi.error ? (
                   <Text testID="fcc-ex-ai-error" style={{ color: th.red, fontSize: 13 }}>
                     {exAi.error}
+                  </Text>
+                ) : null}
+                {needText ? (
+                  <Text testID="fcc-need-text" style={{ color: th.red, fontSize: 13 }}>
+                    {t('fc.nc_prima_scrivi')}
                   </Text>
                 ) : null}
                 <PillButton

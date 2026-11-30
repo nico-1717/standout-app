@@ -397,6 +397,43 @@ export function insertMathInline(
   return { doc: replaceRange(doc, i, start, end, [{ x }]), at: start + x.length };
 }
 
+/** Una formula in linea nuova al posto di [start, end): ritorna il documento e dove va il cursore (subito dopo la formula). */
+export function insertMathAt(
+  doc: Doc,
+  i: number,
+  start: number,
+  end: number,
+  tex: string,
+): { doc: Doc; at: number } {
+  const b = doc.blocks[i];
+  const x = tex.trim();
+  if (!b || b.t === 'fx' || (b.t === 'p' && b.code) || !x) return { doc, at: start };
+  return { doc: replaceRange(doc, i, start, end, [{ x }]), at: start + x.length };
+}
+
+/**
+ * La formula in linea che è il pezzo `run` del blocco diventa `tex` (vuota: sparisce). `run` è la posizione fra i pezzi del
+ * blocco, quella che dà `Runs` quando si disegna.
+ */
+export function setInlineMath(doc: Doc, i: number, run: number, tex: string): Doc {
+  const b = doc.blocks[i];
+  if (!b || b.t === 'fx') return doc;
+  const old = b.runs[run];
+  if (!old || !isMath(old)) return doc;
+  const x = tex.trim();
+  const runs = b.runs.slice();
+  if (x) runs[run] = old.m ? { x, m: { ...old.m } } : { x };
+  else runs.splice(run, 1);
+  return setBlock(doc, i, withRuns(b, runs));
+}
+
+/** Il LaTeX di una formula a blocco. */
+export function setBlockMath(doc: Doc, i: number, tex: string): Doc {
+  const b = doc.blocks[i];
+  if (!b || b.t !== 'fx') return doc;
+  return setBlock(doc, i, { ...b, tex: tex.trim() });
+}
+
 const SMART_TOKEN =
   /(^|\s)(\\[a-zA-Z]+(?:\{[^}\s]*\})*|[A-Za-z0-9]+(?:[_^](?:\{[^}\s]*\}|[A-Za-z0-9]))+)\s$/;
 

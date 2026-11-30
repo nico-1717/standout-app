@@ -304,18 +304,60 @@ describe('RichEditor', () => {
     await tab('math');
     await select('e-block-0', 5, 6);
     await fireEvent.press(screen.getByTestId('e-mathinline'));
+    // si apre l'editor delle formule con il testo scelto; «Fatto» lo mette nella riga
+    expect(screen.getByTestId('mfx-sheet')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('mfx-done'));
     expect(last(onChange).blocks[0]).toMatchObject({
       runs: [{ s: 'area ' }, { x: 'a' }, { s: ' b' }],
     });
-    // il tasto «a blocco» fa dell'intera riga una formula
+    // il tasto «a blocco» fa dell'intera riga una formula e apre l'editor
     await fireEvent.press(screen.getByTestId('e-mathblock'));
     expect(last(onChange).blocks[0]).toMatchObject({ t: 'fx' });
+    await fireEvent.press(screen.getByTestId('mfx-done'));
+    expect(screen.queryByTestId('mfx-sheet')).toBeNull();
     expect(screen.getByTestId('e-mathblock').props.accessibilityState.selected).toBe(true);
     // spenti per difetto
     expect(screen.getByTestId('e-dollars').props.accessibilityState.selected).toBe(false);
     expect(screen.getByTestId('e-smart').props.accessibilityState.selected).toBe(false);
     await fireEvent.press(screen.getByTestId('e-dollars'));
     expect(screen.getByTestId('e-dollars').props.accessibilityState.selected).toBe(true);
+  });
+
+  test('a formula is written visually: "/" makes a fraction, the symbol strip adds a root', async () => {
+    const onChange = jest.fn();
+    await render(wrap(<RichEditor value={null} onChange={onChange} testID="e" />));
+    await focusBlock();
+    await tab('math');
+    await fireEvent.press(screen.getByTestId('e-mathblock'));
+    await fireEvent.changeText(screen.getByTestId('mfx-input'), 'a/b');
+    await fireEvent.press(screen.getByTestId('mfx-right'));
+    await fireEvent.changeText(screen.getByTestId('mfx-input'), '+');
+    await fireEvent.press(screen.getByTestId('mfx-sqrt'));
+    await fireEvent.changeText(screen.getByTestId('mfx-input'), 'x');
+    await fireEvent.press(screen.getByTestId('mfx-done'));
+    expect(last(onChange).blocks[0]).toMatchObject({
+      t: 'fx',
+      tex: '\\frac{a}{b}+\\sqrt{x}',
+    });
+  });
+
+  test('tapping a drawn formula reopens it in the editor; an emptied one disappears', async () => {
+    const onChange = jest.fn();
+    await render(
+      wrap(
+        <RichEditor
+          value={JSON.stringify({ v: 2, blocks: [{ t: 'fx', tex: 'x^2' }] })}
+          onChange={onChange}
+          testID="e"
+        />,
+      ),
+    );
+    await fireEvent.press(screen.getByTestId('e-rendered-0'));
+    expect(screen.getByTestId('mfx-formula').props.accessibilityLabel).toBe('x^{2}');
+    await fireEvent.press(screen.getByTestId('mfx-right'));
+    await fireEvent.changeText(screen.getByTestId('mfx-input'), '+1');
+    await fireEvent.press(screen.getByTestId('mfx-done'));
+    expect(last(onChange).blocks[0]).toMatchObject({ t: 'fx', tex: 'x^{2}+1' });
   });
 
   test('with the dollar switch on, typing $...$ makes an inline formula; off, the dollars stay', async () => {

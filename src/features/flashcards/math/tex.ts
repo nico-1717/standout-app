@@ -16,7 +16,11 @@ export type Node =
   | { k: 'op'; s: string; limits: boolean; lo?: Node; hi?: Node }
   | { k: 'delim'; l: string; r: string; c: Node }
   | { k: 'mat'; rows: Node[][]; l: string; r: string; left: boolean }
-  | { k: 'acc'; c: Node; a: 'bar' | 'vec' | 'hat' | 'tilde' | 'dot' | 'ddot' | 'under' };
+  | { k: 'acc'; c: Node; a: 'bar' | 'vec' | 'hat' | 'tilde' | 'dot' | 'ddot' | 'under' }
+  // solo per l'editor delle formule: un pezzo che si può toccare (porta il cursore lì), il cursore, e la casella vuota
+  | { k: 'ed'; id: number; c: Node }
+  | { k: 'cur' }
+  | { k: 'box' };
 
 const GREEK: Record<string, string> = {
   alpha: 'α',
@@ -575,5 +579,20 @@ export function heightOf(n: Node): number {
       return n.rows.reduce((t, r) => t + Math.max(1, ...r.map(heightOf)) + 0.3, 0);
     case 'acc':
       return heightOf(n.c) + 0.3;
+    case 'ed':
+      return heightOf(n.c);
+    case 'cur':
+    case 'box':
+      return 1;
   }
+}
+
+/** Il nome (senza barra) di un comando che l'editor delle formule sa disegnare e tenere come pezzo unico. */
+export function isKnownCommand(name: string): boolean {
+  return name in GREEK || name in GREEK_UP || name in SYMBOLS || name in BIG || FUNCS.has(name);
+}
+
+/** Un solo comando (`\alpha`, `\sum`, `\sin`…) letto in un pezzo da disegnare. */
+export function commandNode(name: string): Node {
+  return parseTex('\\' + name);
 }

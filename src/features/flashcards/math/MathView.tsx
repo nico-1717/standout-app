@@ -1,5 +1,5 @@
-import { memo, useMemo, type ReactNode } from 'react';
-import { Platform, Text, View, type TextStyle } from 'react-native';
+import { createContext, memo, useContext, useMemo, type ReactNode } from 'react';
+import { Platform, Pressable, Text, View, type TextStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { heightOf, parseTex, type Node } from './tex';
@@ -8,6 +8,9 @@ const MONO = Platform.select({ ios: 'Menlo', default: 'monospace' });
 const SCRIPT = 0.7;
 
 type Ctx = { size: number; color: string };
+
+/** Nell'editor delle formule: cosa fare quando si tocca un pezzo (porta il cursore lì), e di che colore è il cursore. */
+export const MathHit = createContext<{ onHit: (id: number) => void; cursor: string } | null>(null);
 
 function Glyph({ s, v, size, color }: { s: string; v: 'it' | 'rm' | 'b' | 'tt' } & Ctx) {
   const style: TextStyle = {
@@ -22,9 +25,57 @@ function Glyph({ s, v, size, color }: { s: string; v: 'it' | 'rm' | 'b' | 'tt' }
   return <Text style={style}>{s}</Text>;
 }
 
+function HitPiece({ id, n, size, color }: { id: number; n: Node } & Ctx) {
+  const hit = useContext(MathHit);
+  if (!hit) return <Draw n={n} size={size} color={color} />;
+  return (
+    <Pressable onPress={() => hit.onHit(id)} hitSlop={2}>
+      <Draw n={n} size={size} color={color} />
+    </Pressable>
+  );
+}
+
+function Cursor({ size }: { size: number }) {
+  const hit = useContext(MathHit);
+  return (
+    <View
+      style={{
+        width: 2,
+        height: size * 1.25,
+        marginHorizontal: 1,
+        borderRadius: 1,
+        backgroundColor: hit?.cursor ?? '#0A84FF',
+      }}
+    />
+  );
+}
+
+function EmptyBox({ size, color }: { size: number; color: string }) {
+  return (
+    <View
+      style={{
+        width: size * 0.7,
+        height: size * 0.95,
+        marginHorizontal: size * 0.05,
+        borderRadius: 3,
+        borderWidth: 1,
+        borderStyle: 'dashed',
+        borderColor: color,
+        opacity: 0.45,
+      }}
+    />
+  );
+}
+
 /** Un pezzo di formula, disegnato con `size` pixel di testo. Le righe stanno sull'asse della formula (al centro). */
-function Draw({ n, size, color }: { n: Node } & Ctx): ReactNode {
+export function Draw({ n, size, color }: { n: Node } & Ctx): ReactNode {
   switch (n.k) {
+    case 'ed':
+      return <HitPiece id={n.id} n={n.c} size={size} color={color} />;
+    case 'cur':
+      return <Cursor size={size} />;
+    case 'box':
+      return <EmptyBox size={size} color={color} />;
     case 'ch':
       return <Glyph s={n.s} v={n.v} size={size} color={color} />;
     case 'sp':

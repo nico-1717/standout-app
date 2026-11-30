@@ -16,6 +16,7 @@ import {
   type TextInputSelectionChangeEvent,
 } from 'react-native';
 
+import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/core/theme/ThemeProvider';
 
 import {
@@ -30,6 +31,7 @@ import {
 } from './doc';
 import { codeGroups, codeSegments } from './codeBlocks';
 import { codeSegStyle, markColor, markStyle, Runs } from './DocView';
+import { MathEditor } from './math/MathEditor';
 import { MathView } from './math/MathView';
 import { CODE_BG, CODE_FG, CODE_HEAD_FG } from './highlight';
 import {
@@ -39,12 +41,14 @@ import {
   editBlockText,
   highlightColorAt,
   indent,
-  insertMathInline,
+  insertMathAt,
   kindOf,
   marksAt,
   mergeWithPrevious,
+  setBlockMath,
   setCodeLang,
   setColor,
+  setInlineMath,
   setHighlightColor,
   setKind,
   setListColor,
@@ -82,10 +86,15 @@ function RenderedRow({
   testID,
   block,
   onOpen,
+  onMath,
+  hint,
 }: {
   testID: string;
   block: Block;
   onOpen: () => void;
+  /** Un tocco su una formula in linea la apre nell'editor delle formule. */
+  onMath?: (run: number) => void;
+  hint?: string;
 }) {
   const th = useTheme();
   const faded = block.t === 'li' && block.ck === 1;
@@ -98,7 +107,11 @@ function RenderedRow({
       style={{ paddingVertical: 3, paddingHorizontal: 8, minHeight: 28, justifyContent: 'center' }}
     >
       {block.t === 'fx' ? (
-        <MathView tex={block.tex} size={18} color={th.text} />
+        block.tex.trim() ? (
+          <MathView tex={block.tex} size={18} color={th.text} />
+        ) : (
+          <Text style={{ color: th.text3, fontSize: 15, fontStyle: 'italic' }}>{hint}</Text>
+        )
       ) : (
         <Text
           style={{
@@ -109,7 +122,7 @@ function RenderedRow({
           }}
         >
           {block.t === 'p' || block.t === 'li' ? (
-            <Runs runs={block.runs} th={th} size={16} color={ink} />
+            <Runs runs={block.runs} th={th} size={16} color={ink} onMath={onMath} />
           ) : null}
         </Text>
       )}
@@ -135,6 +148,7 @@ export function RichEditor({
   placeholder?: string;
 }) {
   const th = useTheme();
+  const { t } = useTranslation();
   const [doc, setDoc] = useState<Doc>(() => parseDoc(value));
   const [focus, setFocus] = useState(0);
   const [sel, setSel] = useState<{ start: number; end: number }>({ start: 0, end: 0 });
@@ -145,6 +159,13 @@ export function RichEditor({
   const [open, setOpen] = useState(true);
   const [panel, setPanel] = useState<PanelId | null>(null);
   const [target, setTarget] = useState<Target>('c');
+  // l'editor delle formule: una formula esistente (blocco o in linea) o una nuova al posto del testo scelto
+  const [fx, setFx] = useState<
+    | { kind: 'block'; block: number; tex: string }
+    | { kind: 'inline'; block: number; run: number; tex: string }
+    | { kind: 'new'; block: number; start: number; end: number; tex: string }
+    | null
+  >(null);
   const [dollars, setDollars] = useState(false);
   const [smart, setSmart] = useState(false);
   // la cronologia di «annulla»
@@ -273,7 +294,13 @@ export function RichEditor({
       back();
     },
     kind: (k: BlockKind) => {
-      update(setKind(doc, cur, kind === k ? 'p' : k));
+      const next = setKind(doc, cur, kind === k ? 'p' : k);
+      update(next);
+      // una formula a blocco nuova si scrive subito nell'editor delle formule
+      if (k === 'fx' && kind !== 'fx') {
+        setFx({ kind: 'block', block: cur, tex: textOf(next.blocks[cur]) });
+        return;
+      }
       back();
     },
     target: (k) => setTarget(k),
@@ -321,10 +348,16 @@ export function RichEditor({
       back();
     },
     mathInline: () => {
-      const r = insertMathInline(doc, cur, sel.start, sel.end);
-      if (r.doc === doc) return;
-      pending.current = { block: cur, at: r.at };
-      update(r.doc);
+      if (!block || block.t === 'fx' || (block.t === 'p' && block.code)) return;
+      const a = Math.min(sel.start, textOf(block).length);
+      const b = Math.min(sel.end, textOf(block).length);
+      setFx({
+        kind: 'new',
+        block: cur,
+        start: a,
+        end: b,
+        tex: textOf(block).slice(a, b).replace(/\n/g, ' '),
+      });
     },
     toggleDollars: () => setDollars((d) => !d),
     toggleSmart: () => setSmart((s) => !s),
@@ -563,11 +596,22 @@ export function RichEditor({
       continue;
     }
     const field =
-      hasFormula(b) && !(active && i === focus) ? (
+      b.t === 'fx' || (hasFormula(b) && !(active && i === focus)) ? (
         <RenderedRow
           testID={`${testID}-rendered-${i}`}
           block={b}
-          onOpen={() => reopen(i, textOf(b).length)}
+          hint={t('fc.fx_tocca')}
+          onOpen={() =>
+            b.t === 'fx'
+              ? setFx({ kind: 'block', block: i, tex: b.tex })
+              : reopen(i, textOf(b).length)
+          }
+          onMath={(run) => {
+            const r = b.t !== 'fx' ? b.runs[run] : null;
+            if (r && 'x' in r && typeof r.x === 'string') {
+              setFx({ kind: 'inline', block: i, run, tex: r.x });
+            }
+          }}
         />
       ) : (
         input(b, i, k)
@@ -646,8 +690,46 @@ export function RichEditor({
     dock?.publish(testID, active ? () => bar : null);
   });
 
+  /** La formula è pronta: va nel documento; una formula nuova lasciata vuota non lascia niente. */
+  const finishFx = (tex: string) => {
+    const f = fx;
+    setFx(null);
+    if (!f) return;
+    if (f.kind === 'new') {
+      const r = insertMathAt(doc, f.block, f.start, f.end, tex);
+      pending.current = { block: f.block, at: r.at };
+      setFocus(f.block);
+      setActive(true);
+      update(r.doc);
+      return;
+    }
+    if (f.kind === 'inline') {
+      update(setInlineMath(doc, f.block, f.run, tex));
+      return;
+    }
+    // la formula a blocco: vuota, torna una riga di testo
+    const done = setBlockMath(doc, f.block, tex);
+    update(tex.trim() ? done : setKind(done, f.block, 'p'));
+  };
+  const cancelFx = () => {
+    const f = fx;
+    setFx(null);
+    if (!f) return;
+    if (f.kind === 'new') {
+      pending.current = { block: f.block, at: f.end };
+      setFocus(f.block);
+      setActive(true);
+      return;
+    }
+    // una formula a blocco appena nata e lasciata vuota non resta
+    const b = doc.blocks[f.block];
+    if (f.kind === 'block' && b && b.t === 'fx' && !b.tex.trim())
+      update(setKind(doc, f.block, 'p'));
+  };
+
   return (
     <View testID={testID} style={{ gap: 8 }}>
+      {fx ? <MathEditor initial={fx.tex} onDone={finishFx} onCancel={cancelFx} /> : null}
       {active && !dock ? bar : null}
 
       <View

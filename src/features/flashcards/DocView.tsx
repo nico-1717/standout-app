@@ -1,5 +1,5 @@
 import { memo, useMemo, type ReactNode } from 'react';
-import { Platform, ScrollView, Text, View, type TextStyle } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View, type TextStyle } from 'react-native';
 
 import { useTheme, type Theme } from '@/core/theme/ThemeProvider';
 
@@ -45,16 +45,22 @@ export function Runs({
   th,
   size,
   color,
+  onMath,
 }: {
   runs: Run[];
   th: Theme;
   size: number;
   color: string;
+  /** Se c'è, un tocco su una formula in linea la apre (con il numero del suo pezzo nella riga). */
+  onMath?: (run: number) => void;
 }): ReactNode {
   return runs.map((r, i) => {
     if ('x' in r && typeof r.x === 'string') {
       // le formule in linea: disegnate, dentro la riga di testo
       const st = markStyle(th, r.m);
+      const math = (
+        <MathView tex={r.x} size={size} color={typeof st.color === 'string' ? st.color : color} />
+      );
       return (
         <View
           key={i}
@@ -63,7 +69,18 @@ export function Runs({
             ...(st.backgroundColor ? { backgroundColor: st.backgroundColor } : null),
           }}
         >
-          <MathView tex={r.x} size={size} color={typeof st.color === 'string' ? st.color : color} />
+          {onMath ? (
+            <Pressable
+              testID={`fx-inline-${i}`}
+              accessibilityRole="button"
+              hitSlop={6}
+              onPress={() => onMath(i)}
+            >
+              {math}
+            </Pressable>
+          ) : (
+            math
+          )}
         </View>
       );
     }
