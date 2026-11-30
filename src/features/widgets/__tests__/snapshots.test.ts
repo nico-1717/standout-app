@@ -1,0 +1,149 @@
+import { memoryDb } from '@/core/db/__tests__/testDb';
+import { HabitsRepo } from '@/features/habits/repo';
+import { PlannerRepo } from '@/features/planner/repo';
+import { PillsRepo } from '@/features/pills/repo';
+import type { PlanInput } from '@/features/pills/logic';
+import { PomodoroRepo } from '@/features/pomodoro/repo';
+import { TasksRepo } from '@/features/tasks/repo';
+
+import {
+  calendarSnapshot,
+  focusSnapshot,
+  habitsSnapshot,
+  pillsSnapshot,
+  todoSnapshot,
+} from '../snapshots';
+
+// Wednesday 18 November 2026, 10:00
+const NOW = new Date(2026, 10, 18, 10, 0, 0);
+const TODAY = '2026-11-18';
+
+describe('widgets: habits', () => {
+  it('lists today’s habits with their state and builds the week grid', () => {
+    const db = memoryDb();
+    const habits = new HabitsRepo(db, undefined, undefined, () => TODAY);
+    const water = habits.create({ name: 'Water', start_date: '2026-11-01', color: '#0A84FF' });
+    const read = habits.create({ name: 'Read', start_date: '2026-11-01' });
+    habits.checkIn(water, TODAY, 'toggle');
+    habits.checkIn(water, '2026-11-16', 'toggle');
+    habits.checkIn(read, '2026-11-17', 'toggle');
+
+    const snap = habitsSnapshot(habits, TODAY);
+    expect(snap.total).toBe(2);
+    expect(snap.done).toBe(1);
+    expect(snap.rows.map((r) => [r.name, r.state])).toEqual([
+      ['Water', 2],
+      ['Read', 0],
+    ]);
+    expect(snap.todayIndex).toBe(2); // Wednesday
+    // Monday done, Tuesday empty, Wednesday done, the rest is in the future
+    expect(snap.week[0]!.days).toEqual([2, 0, 2, 3, 3, 3, 3]);
+    expect(snap.week[1]!.days).toEqual([0, 2, 0, 3, 3, 3, 3]);
+  });
+
+  it('is empty without habits', () => {
+    const habits = new HabitsRepo(memoryDb(), undefined, undefined, () => TODAY);
+    expect(habitsSnapshot(habits, TODAY)).toMatchObject({ total: 0, done: 0, rows: [], week: [] });
+  });
+});
+
+describe('widgets: to do', () => {
+  it('puts late and today first and counts what is due', () => {
+    const tasks = new TasksRepo(memoryDb());
+    tasks.create({ title: 'Later', due_date: '2026-12-01' });
+    tasks.create({ title: 'Late', due_date: '2026-11-10' });
+    tasks.create({ title: 'Today', due_date: TODAY, due_time: '18:00' });
+    tasks.create({ title: 'No date' });
+    const done = tasks.create({ title: 'Done', due_date: TODAY });
+    tasks.update(done, { is_done: true });
+
+    const snap = todoSnapshot(tasks, NOW);
+    expect(snap.rows.map((r) => r.title)).toEqual(['Late', 'Today', 'Later', 'No date']);
+    expect(snap.rows[0]!.late).toBe(true);
+    expect(snap.rows[1]!.time).toBe('18:00');
+    expect(snap.dueCount).toBe(2);
+    expect(snap.openCount).toBe(4);
+  });
+});
+
+describe('widgets: calendar', () => {
+  it('builds the month grid and the next events', () => {
+    const planner = new PlannerRepo(memoryDb());
+    planner.create({ title: 'Past', date: TODAY, start: '08:00', end: '09:00' });
+    planner.create({ title: 'Lunch', date: TODAY, start: '12:30', end: '13:30', color: '#34A853' });
+    planner.create({ title: 'Exam', date: '2026-11-25', start: '09:00', end: '11:00' });
+
+    const snap = calendarSnapshot(planner, NOW);
+    expect(snap.monthLabel).toBe('November');
+    // 1 November 2026 is a Sunday: six empty cells before it, in a Monday-first grid
+    expect(snap.weeks[0]!.slice(0, 7).map((c) => c.day)).toEqual([0, 0, 0, 0, 0, 0, 1]);
+    const days = snap.weeks.flat();
+    expect(days.find((c) => c.today)!.day).toBe(18);
+    expect(days.find((c) => c.day === 25)!.hasEvent).toBe(true);
+    expect(days.find((c) => c.day === 19)!.hasEvent).toBe(false);
+    expect(snap.weeks.every((w) => w.length === 7)).toBe(true);
+    // the event that already ended is not "next"
+    expect(snap.next.map((e) => e.title)).toEqual(['Lunch', 'Exam']);
+    expect(snap.next[0]!.color).toBe('#34A853');
+    expect(snap.next[0]!.start).toBe('12:30');
+  });
+});
+
+describe('widgets: focused time', () => {
+  it('adds up the last 7 days, oldest first', () => {
+    const db = memoryDb();
+    let clock = new Date(2026, 10, 16, 9, 0, 0);
+    const pomo = new PomodoroRepo(db, 1, () => clock);
+    const first = pomo.start({ mode: 1 })!;
+    clock = new Date(2026, 10, 16, 9, 30, 0);
+    pomo.stop(first);
+    clock = new Date(2026, 10, 18, 8, 0, 0);
+    const second = pomo.start({ mode: 1 })!;
+    clock = new Date(2026, 10, 18, 8, 10, 0);
+    pomo.stop(second);
+
+    const snap = focusSnapshot(pomo, NOW);
+    expect(snap.days).toHaveLength(7);
+    expect(snap.days[6]).toMatchObject({ today: true, seconds: 600 });
+    // 16 November is two days before today: index 4
+    expect(snap.days[4]!.seconds).toBe(1800);
+    expect(snap.todaySeconds).toBe(600);
+    expect(snap.running).toBe(false);
+  });
+});
+
+describe('widgets: pills', () => {
+  it('shows today’s doses and how many are taken', () => {
+    const db = memoryDb();
+    const pills = new PillsRepo(
+      db,
+      () => TODAY,
+      () => `${TODAY} 10:00:00`,
+    );
+    const plan: PlanInput = {
+      name: 'Vitamin D',
+      dose: '1',
+      notes: '',
+      color: '#3B82F6',
+      freq_type: 'daily',
+      weekdays: '1111111',
+      month_days: '',
+      interval_days: 1,
+      times: '08:00,20:00',
+      start_date: '2026-11-18',
+      end_date: null,
+      is_active: true,
+    };
+    pills.createPlan(plan);
+    const morning = pills.day(TODAY).doses[0]!;
+    pills.setStatus(morning.uuid, 'taken');
+
+    const snap = pillsSnapshot(pills, NOW);
+    expect(snap.totalCount).toBe(2);
+    expect(snap.takenCount).toBe(1);
+    expect(snap.rows.map((r) => [r.time, r.taken])).toEqual([
+      ['08:00', true],
+      ['20:00', false],
+    ]);
+  });
+});

@@ -75,3 +75,13 @@ jest.mock('react-native-gesture-handler', () => ({
   usePanGesture: () => ({}),
   usePinchGesture: () => ({}),
 }));
+
+// The home screen widgets are native: in tests every widget is a stand-in that accepts updates.
+jest.mock('expo-widgets', () => ({
+  createWidget: () => ({
+    updateSnapshot: jest.fn(),
+    updateTimeline: jest.fn(),
+    reload: jest.fn(),
+  }),
+  createLiveActivity: () => ({ start: jest.fn(), getInstances: () => [] }),
+}));

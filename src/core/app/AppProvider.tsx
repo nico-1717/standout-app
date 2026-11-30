@@ -85,6 +85,7 @@ import {
 } from '@/features/habits/habitSettings';
 import { HabitCategoriesRepo, HabitsRepo } from '@/features/habits/repo';
 import { localToday } from '@/features/tasks/groups';
+import { syncWidgets } from '@/features/widgets/sync';
 import { PillsRepo, localStamp } from '@/features/pills/repo';
 import { TasksRepo } from '@/features/tasks/repo';
 import { BASE_URL } from './baseUrl';
@@ -511,6 +512,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     return () => sub.remove();
   }, [redoReminders]);
+
+  // The home screen widgets show a copy of the data: refresh it when the data changes and when the app comes back.
+  useEffect(() => {
+    if (!services) return;
+    const refresh = () => syncWidgets(services);
+    const timer = setTimeout(refresh, 400);
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'background' || st === 'inactive') refresh();
+    });
+    return () => {
+      clearTimeout(timer);
+      sub.remove();
+    };
+  }, [services, version]);
 
   const updateReminders = useCallback(async (patch: Partial<ReminderSettings>) => {
     const store = remindersStore.current;
