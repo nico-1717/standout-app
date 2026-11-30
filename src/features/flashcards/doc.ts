@@ -348,6 +348,10 @@ export function parseDoc(text: string | null | undefined): Doc {
   return fromLegacy(s);
 }
 
+/** Il testo ha del contenuto vero (un documento di soli paragrafi vuoti, come quello di un esempio con la sola immagine, no). */
+export const docHasContent = (raw: string | null | undefined): boolean =>
+  parseDoc(raw).blocks.some((b) => b.t !== 'p' || b.runs.length > 0);
+
 export const stringifyDoc = (doc: Doc): string => JSON.stringify(normDoc(doc));
 
 /** Toglie a capo e spazi di troppo ai bordi e le formule vuote (come fcdTrim del sito). */

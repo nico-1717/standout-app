@@ -16,6 +16,15 @@ export type IndizioModo = (typeof INDIZI_MODI)[number];
 const VOICE_READ = /^[01][12][01][012]$/;
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const EXAMPLE_MAX = 2000;
+/** Un esempio scritto con il formato è un documento JSON: tagliarlo a metà lo rovinerebbe, quindi ha un tetto suo. */
+const EXAMPLE_DOC_MAX = 60000;
+
+/** Il testo di un esempio pronto da salvare: il testo semplice si taglia, il documento (JSON) no. */
+function clampExample(text: string): string {
+  const t = text.trim();
+  const isDoc = t.charAt(0) === '{' && t.indexOf('"blocks"') !== -1;
+  return isDoc ? (t.length <= EXAMPLE_DOC_MAX ? t : '') : t.slice(0, EXAMPLE_MAX);
+}
 
 export interface StudySettings {
   vocab_meaning: IndizioModo;
@@ -239,7 +248,7 @@ export class StudyRepo {
   }
 
   addExample(targetUuid: string, isChild: boolean, text: string): string | null {
-    const t = text.trim().slice(0, EXAMPLE_MAX);
+    const t = clampExample(text);
     if (!t || !this.targetExists(targetUuid, isChild)) return null;
     const uuid = this.newId();
     const patch = {
@@ -264,7 +273,7 @@ export class StudyRepo {
   }
 
   updateExample(uuid: string, text: string): boolean {
-    const t = text.trim().slice(0, EXAMPLE_MAX);
+    const t = clampExample(text);
     if (!t || !this.exists('fc_study_examples', uuid)) return false;
     this.db.transaction(() => {
       patchRow(this.db, 'fc_study_examples', uuid, { example_text: t });

@@ -70,6 +70,7 @@ function Shell() {
           <Stack.Screen name="flashcards" options={{ presentation: 'modal' }} />
           <Stack.Screen name="fc-deck" options={{ presentation: 'modal' }} />
           <Stack.Screen name="fc-card" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="fc-example" options={{ presentation: 'modal' }} />
           <Stack.Screen name="fc-setup" options={{ presentation: 'modal' }} />
           <Stack.Screen
             name="fc-game"

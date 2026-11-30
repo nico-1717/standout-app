@@ -54,6 +54,8 @@ export interface LocalPrefs {
   fcTreeView: TreeView;
   /** la pagina di una carta salva da sola mentre si scrive */
   fcAutosave: boolean;
+  /** la pagina di un esempio salva da sola (di serie no, come sul sito: un esempio nuovo nasce solo quando lo si salva) */
+  fcExAutosave: boolean;
   /** la barra in basso: ordine, schede fissate a sinistra e schede nascoste */
   bar: BarPrefs;
 }
@@ -71,6 +73,7 @@ export const DEFAULT_LOCAL_PREFS: LocalPrefs = {
   fcFullExamples: false,
   fcTreeView: 'list',
   fcAutosave: true,
+  fcExAutosave: false,
   bar: DEFAULT_BAR,
 };
 
@@ -91,6 +94,7 @@ function clean(raw: unknown): LocalPrefs {
     fcFullExamples: r.fcFullExamples === true,
     fcTreeView: cleanTreeView(r.fcTreeView),
     fcAutosave: r.fcAutosave !== false,
+    fcExAutosave: r.fcExAutosave === true,
     bar: cleanBar(r.bar),
   };
 }

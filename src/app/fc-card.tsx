@@ -1,12 +1,13 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
-import { docToPlain, parseDoc } from '@/features/flashcards/doc';
+import { docHasContent, docToPlain, parseDoc } from '@/features/flashcards/doc';
+import { DocView } from '@/features/flashcards/DocView';
 import { Glyph, catTones, type CatTones } from '@/features/flashcards/deckUi';
 import { DeckPicker } from '@/features/flashcards/DeckPicker';
 import { Sheet } from '@/features/habits/Sheet';
@@ -14,13 +15,11 @@ import { habitsTheme } from '@/features/habits/habitsTheme';
 import { BarDockProvider } from '@/features/flashcards/BarDock';
 import { CardAudio } from '@/features/flashcards/CardAudio';
 import { CardImage } from '@/features/flashcards/CardImage';
-import { DocView } from '@/features/flashcards/DocView';
 import { RichEditor } from '@/features/flashcards/RichEditor';
 import { deckMap, deckPath } from '@/features/flashcards/logic';
 import { rgba } from '@/features/grades/ui';
 import { HoIcon } from '@/features/home/HomeKit';
 import {
-  AiButton,
   AudioPreview,
   MicButton,
   PhotoButton,
@@ -30,70 +29,19 @@ import {
   StagedPreview,
   type StagedFile,
 } from '@/features/media/MediaIcons';
-import { Card, PrimaryButton, TextButton } from '@/ui/kit';
-
-/** Salva dopo una pausa di scrittura: ogni disegno nuovo (un tasto) fa ripartire l'attesa. */
-function AutoSave({ on, onSave }: { on: boolean; onSave: () => void }) {
-  useEffect(() => {
-    if (!on) return;
-    const timer = setTimeout(onSave, 900);
-    return () => clearTimeout(timer);
-  });
-  return null;
-}
-
-/** Tondo piccolo dentro la barra del salvataggio (chiudi, elimina). */
-function BarIcon({
-  testID,
-  label,
-  glyph,
-  color,
-  bg,
-  onPress,
-}: {
-  testID: string;
-  label: string;
-  glyph: 'close' | 'trash';
-  color: string;
-  bg: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      hitSlop={6}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        width: 36,
-        height: 36,
-        borderRadius: 18,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: bg,
-        transform: [{ scale: pressed ? 0.92 : 1 }],
-      })}
-    >
-      <Glyph name={glyph} size={18} color={color} stroke={2.2} />
-    </Pressable>
-  );
-}
+import { AutoSave, BarIcon, SaveBox } from '@/features/flashcards/SaveBar';
+import { Card, TextButton } from '@/ui/kit';
 
 type Side = 'q' | 'a';
+
+/** L'ora di adesso (fuori dal disegno: si chiama solo quando si salva). */
+const now = (): number => Date.now();
 
 /**
  * Una carta (o una carta figlia): si legge con il suo formato come sul sito; si scrive come testo semplice.
  * Un testo con formato (grassetto, elenchi, formule…) si legge ma non si riscrive da qui: si può sostituire con testo semplice.
  * Parametri: `id` (carta), `sub` (carta figlia), `deck` (nuova carta in quel mazzo), `parent` (nuova carta figlia sotto quella carta).
  */
-/** L'esempio ha del testo vero (un esempio con solo l'immagine ha un documento vuoto). */
-const exampleHasText = (raw: string | null): boolean =>
-  parseDoc(raw).blocks.some((b) => b.t !== 'p' || b.runs.length > 0);
-
-/** Il testo dell'esempio da modificare: mai il JSON del documento. */
-const exampleToPlain = (raw: string | null): string => docToPlain(parseDoc(raw));
-
 export default function CardScreen() {
   const th = useTheme();
   const ht = useMemo(() => habitsTheme(th.scheme, undefined, th.style), [th.scheme, th.style]);
@@ -106,7 +54,7 @@ export default function CardScreen() {
     deck?: string;
     parent?: string;
   }>();
-  const { services, version, changed, account, localPrefs, updateLocalPrefs } = useApp();
+  const { services, version, changed, localPrefs, updateLocalPrefs } = useApp();
 
   const [micFailed, setMicFailed] = useState<{ q: boolean; a: boolean }>({ q: false, a: false });
   const [draft, setDraft] = useState<{ q: string | null; a: string | null }>({ q: null, a: null });
@@ -125,16 +73,7 @@ export default function CardScreen() {
     q: false,
     a: false,
   });
-  const [newExample, setNewExample] = useState('');
   const [needText, setNeedText] = useState(false);
-  const [exImage, setExImage] = useState<StagedFile | null>(null);
-  const [exAudio, setExAudio] = useState<StagedFile | null>(null);
-  const [exMicFailed, setExMicFailed] = useState(false);
-  const [exAi, setExAi] = useState<{ busy: boolean; error: string | null }>({
-    busy: false,
-    error: null,
-  });
-  const [editExample, setEditExample] = useState<{ uuid: string; text: string } | null>(null);
 
   const cid = params.id ?? (born?.kind === 'card' ? born.id : null);
   const sub = params.sub ?? (born?.kind === 'sub' ? born.id : null);
@@ -292,7 +231,7 @@ export default function CardScreen() {
       if (!ok) return null;
     }
     setSaved(draft);
-    setSavedAt(Date.now());
+    setSavedAt(now());
     changed();
     return made;
   };
@@ -309,51 +248,22 @@ export default function CardScreen() {
   const tone = catTones(deck?.color ?? th.brand);
   const path = crumbs.map((c) => c.name).join(' › ');
 
-  /** L'esempio nasce qui; la foto e il suono scelti gli si attaccano subito dopo e partono verso il sito. */
-  const addExample = () => {
+  /**
+   * L'esempio si scrive nella sua pagina (come la finestra del sito). La carta, se non c'è ancora, nasce adesso, e le
+   * modifiche non salvate si salvano prima: l'IA legge la carta com'è.
+   */
+  const openExample = (exampleId?: string) => {
     const tgt = ensureTarget();
-    if (!tgt || !newExample.trim()) return;
-    const id = services.study.addExample(tgt, isSub, newExample);
-    if (!id) return;
-    if (exImage) {
-      services.media.putFile('fc_study_examples', id, 'example_image', exImage.uri, exImage.mime);
-    }
-    if (exAudio) {
-      services.media.putFile('fc_study_examples', id, 'example_audio', exAudio.uri, exAudio.mime);
-    }
-    if (exImage || exAudio) services.scheduler.trigger(0);
-    setNewExample('');
-    setExImage(null);
-    setExAudio(null);
-    setExMicFailed(false);
-    setExAi({ busy: false, error: null });
-    changed();
-  };
-
-  /** L'IA scrive l'esempio dalla carta com'è adesso (anche non ancora salvata); si accoda a ciò che c'è già nel campo. */
-  const runAi = async () => {
-    if (!account || exAi.busy) return;
-    const plain = (side: Side) =>
-      docToPlain(parseDoc(side === 'q' ? (draft.q ?? item.q) : (draft.a ?? item.a)));
-    const q = plain('q');
-    const a = plain('a');
-    if (!q.trim() && !a.trim()) {
-      setExAi({ busy: false, error: t('fc.exm_carta_vuota') });
-      return;
-    }
-    setExAi({ busy: true, error: null });
-    try {
-      const r = await account.fcAiExample({ q, a });
-      if (r.success && r.example) {
-        const text = docToPlain(parseDoc(r.example));
-        setNewExample(newExample.trim() ? `${newExample.trim()}\n\n${text}` : text);
-        setExAi({ busy: false, error: null });
-      } else {
-        setExAi({ busy: false, error: r.message ?? t('fc.ibfai_errore_ia') });
-      }
-    } catch {
-      setExAi({ busy: false, error: t('fc.ibfai_err_rete') });
-    }
+    if (!tgt) return;
+    if (target) persist();
+    router.push({
+      pathname: '/fc-example',
+      params: {
+        card: tgt,
+        ...(isSub ? { sub: '1' } : {}),
+        ...(exampleId ? { id: exampleId } : {}),
+      },
+    });
   };
 
   const field = (s: Side) => {
@@ -531,95 +441,15 @@ export default function CardScreen() {
                     onPress={() => setDeleting(true)}
                   />
                 ) : null}
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 6,
-                    height: 42,
-                    paddingLeft: 10,
-                    paddingRight: 3,
-                    borderRadius: 21,
-                    backgroundColor: th.surface,
-                    borderWidth: 0.5,
-                    borderColor: th.hairline,
-                  }}
-                >
-                  <View style={{ alignItems: 'center', gap: 3 }}>
-                    <Pressable
-                      testID="fcc-autosave"
-                      accessibilityRole="switch"
-                      accessibilityLabel={t('comune.salvataggio_auto')}
-                      accessibilityState={{ checked: autosave }}
-                      hitSlop={8}
-                      onPress={() => updateLocalPrefs({ fcAutosave: !autosave })}
-                      style={{
-                        width: 34,
-                        height: 20,
-                        borderRadius: 10,
-                        padding: 2,
-                        justifyContent: 'center',
-                        backgroundColor: autosave ? th.green : th.surface2,
-                      }}
-                    >
-                      <View
-                        style={{
-                          width: 16,
-                          height: 16,
-                          borderRadius: 8,
-                          backgroundColor: '#fff',
-                          alignSelf: autosave ? 'flex-end' : 'flex-start',
-                        }}
-                      />
-                    </Pressable>
-                    <Text
-                      testID="fcc-last-saved"
-                      numberOfLines={1}
-                      style={{ color: th.text3, fontSize: 9, fontWeight: '800' }}
-                    >
-                      {savedAt
-                        ? t('fc.exm_salvato_alle', {
-                            ora: new Date(savedAt).toTimeString().slice(0, 5),
-                          })
-                        : t('comune.salvataggio_auto')}
-                    </Text>
-                  </View>
-                  <Pressable
-                    testID="fcc-save"
-                    accessibilityRole="button"
-                    accessibilityLabel={t('comune.salva_ora')}
-                    accessibilityState={{ disabled: !canSave }}
-                    disabled={!canSave}
-                    onPress={save}
-                    style={({ pressed }) => ({
-                      width: 36,
-                      height: 36,
-                      borderRadius: 18,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      backgroundColor: th.green,
-                      transform: [{ scale: pressed ? 0.92 : 1 }],
-                    })}
-                  >
-                    <Glyph name="save" size={18} color="#fff" stroke={2.2} />
-                    {dirty ? (
-                      <View
-                        testID="fcc-dirty"
-                        style={{
-                          position: 'absolute',
-                          top: 0,
-                          right: 0,
-                          width: 10,
-                          height: 10,
-                          borderRadius: 5,
-                          backgroundColor: '#FF9500',
-                          borderWidth: 1.5,
-                          borderColor: th.surface,
-                        }}
-                      />
-                    ) : null}
-                  </Pressable>
-                </View>
+                <SaveBox
+                  prefix="fcc"
+                  autosave={autosave}
+                  onToggleAuto={() => updateLocalPrefs({ fcAutosave: !autosave })}
+                  savedAt={savedAt}
+                  dirty={dirty}
+                  canSave={canSave}
+                  onSave={save}
+                />
               </>
             )}
           </View>
@@ -712,159 +542,58 @@ export default function CardScreen() {
                         borderTopColor: th.hairline,
                       }}
                     >
-                      {editExample?.uuid === ex.uuid ? (
-                        <>
-                          <TextInput
-                            testID={`fcc-ex-input-${ex.uuid}`}
-                            value={editExample.text}
-                            onChangeText={(v) => setEditExample({ uuid: ex.uuid, text: v })}
-                            multiline
-                            autoFocus
-                            placeholder={t('fc.exm_ph_testo')}
-                            placeholderTextColor={th.text3}
-                            style={{ color: th.text, fontSize: 16, minHeight: 60 }}
-                          />
-                          <View style={{ flexDirection: 'row', gap: 12 }}>
-                            <View style={{ flex: 1 }}>
-                              <TextButton
-                                testID={`fcc-ex-cancel-${ex.uuid}`}
-                                label={t('comune.annulla')}
-                                onPress={() => setEditExample(null)}
-                              />
-                            </View>
-                            <View style={{ flex: 1 }}>
-                              <PrimaryButton
-                                testID={`fcc-ex-save-${ex.uuid}`}
-                                label={t('fc.exm_salva')}
-                                disabled={!editExample.text.trim()}
-                                onPress={() => {
-                                  if (services.study.updateExample(ex.uuid, editExample.text)) {
-                                    setEditExample(null);
-                                    changed();
-                                  }
-                                }}
-                              />
-                            </View>
-                          </View>
-                        </>
-                      ) : (
-                        <>
-                          {exampleHasText(ex.example_text) ? (
-                            <DocView raw={ex.example_text} size={16} />
-                          ) : null}
-                          <CardImage
-                            testID={`fcc-ex-image-${ex.uuid}`}
-                            folder="example"
-                            name={ex.example_image}
-                            height={150}
-                            zoom
-                          />
-                          {ex.example_audio ? (
-                            <CardAudio testID={`fcc-ex-audio-${ex.uuid}`} name={ex.example_audio} />
-                          ) : null}
-                          <View style={{ flexDirection: 'row', gap: 18 }}>
-                            <Pressable
-                              testID={`fcc-ex-edit-${ex.uuid}`}
-                              accessibilityRole="button"
-                              onPress={() =>
-                                setEditExample({
-                                  uuid: ex.uuid,
-                                  text: exampleToPlain(ex.example_text),
-                                })
-                              }
-                            >
-                              <Text style={{ color: tone.color, fontWeight: '700' }}>
-                                {t('comune.modifica')}
-                              </Text>
-                            </Pressable>
-                            <Pressable
-                              testID={`fcc-ex-delete-${ex.uuid}`}
-                              accessibilityRole="button"
-                              onPress={() => {
-                                services.study.removeExample(ex.uuid);
-                                changed();
-                              }}
-                            >
-                              <Text style={{ color: th.red, fontWeight: '700' }}>
-                                {t('comune.elimina')}
-                              </Text>
-                            </Pressable>
-                          </View>
-                        </>
-                      )}
+                      {docHasContent(ex.example_text) ? (
+                        <DocView raw={ex.example_text} size={16} />
+                      ) : null}
+                      <CardImage
+                        testID={`fcc-ex-image-${ex.uuid}`}
+                        folder="example"
+                        name={ex.example_image}
+                        height={150}
+                        zoom
+                      />
+                      {ex.example_audio ? (
+                        <CardAudio testID={`fcc-ex-audio-${ex.uuid}`} name={ex.example_audio} />
+                      ) : null}
+                      <View style={{ flexDirection: 'row', gap: 18 }}>
+                        <Pressable
+                          testID={`fcc-ex-edit-${ex.uuid}`}
+                          accessibilityRole="button"
+                          onPress={() => openExample(ex.uuid)}
+                        >
+                          <Text style={{ color: tone.color, fontWeight: '700' }}>
+                            {t('comune.modifica')}
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          testID={`fcc-ex-delete-${ex.uuid}`}
+                          accessibilityRole="button"
+                          onPress={() => {
+                            services.study.removeExample(ex.uuid);
+                            changed();
+                          }}
+                        >
+                          <Text style={{ color: th.red, fontWeight: '700' }}>
+                            {t('comune.elimina')}
+                          </Text>
+                        </Pressable>
+                      </View>
                     </View>
                   ))}
                 </Card>
               ) : null}
-              <View
-                style={{
-                  padding: 12,
-                  gap: 10,
-                  borderRadius: 16,
-                  borderWidth: 1.5,
-                  borderStyle: 'dashed',
-                  borderColor: rgba(tone.color, 0.4),
-                }}
-              >
-                <TextInput
-                  testID="fcc-ex-new"
-                  value={newExample}
-                  onChangeText={setNewExample}
-                  multiline
-                  placeholder={t('fc.exm_ph_testo')}
-                  placeholderTextColor={th.text3}
-                  style={{ color: th.text, fontSize: 16, minHeight: 44 }}
-                />
-                <View
-                  style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}
-                >
-                  <StagePhotoButton
-                    testID="fcc-ex-photo"
-                    color={tone.color}
-                    value={exImage}
-                    onChange={setExImage}
-                  />
-                  <StageMicButton
-                    testID="fcc-ex-mic"
-                    color={tone.color}
-                    value={exAudio}
-                    onChange={setExAudio}
-                    onError={setExMicFailed}
-                  />
-                  <AiButton
-                    testID="fcc-ex-ai"
-                    label={t('fc.exm_genera_ia')}
-                    busy={exAi.busy}
-                    disabled={!account}
-                    onPress={() => void runAi()}
-                  />
-                </View>
-                <StagedPreview
-                  testID="fcc-ex"
-                  image={exImage}
-                  audio={exAudio}
-                  failed={exMicFailed}
-                  onClearImage={() => setExImage(null)}
-                  onClearAudio={() => setExAudio(null)}
-                />
-                {exAi.error ? (
-                  <Text testID="fcc-ex-ai-error" style={{ color: th.red, fontSize: 13 }}>
-                    {exAi.error}
-                  </Text>
-                ) : null}
-                {needText ? (
-                  <Text testID="fcc-need-text" style={{ color: th.red, fontSize: 13 }}>
-                    {t('fc.nc_prima_scrivi')}
-                  </Text>
-                ) : null}
-                <PillButton
-                  testID="fcc-ex-add"
-                  label={t('fc.exm_aggiungi_nuovo')}
-                  tone={tone}
-                  disabled={!newExample.trim()}
-                  onPress={addExample}
-                />
-              </View>
+              {needText ? (
+                <Text testID="fcc-need-text" style={{ color: th.red, fontSize: 13 }}>
+                  {t('fc.nc_prima_scrivi')}
+                </Text>
+              ) : null}
+              <PillButton
+                testID="fcc-ex-add"
+                label={t('fc.exm_aggiungi_nuovo')}
+                tone={tone}
+                glyph="plus"
+                onPress={() => openExample()}
+              />
             </View>
           ) : null}
 

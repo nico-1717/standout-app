@@ -900,31 +900,6 @@ describe('card page', () => {
     }
   });
 
-  test('add example: photo and audio are staged, then attached to the new example', async () => {
-    const { flashcards, study, db } = setup();
-    const deck = flashcards.createDeck({ name: 'Chem' })!;
-    const c = flashcards.addCard(deck, 'q', 'a')!;
-    mockParams = { id: c };
-    (pickImage as jest.Mock).mockResolvedValueOnce({ uri: 'file:///x/p.jpg', mime: 'image/jpeg' });
-    await render(wrap(<CardScreen />));
-    expect(screen.getByTestId('fcc-ex-photo')).toBeTruthy();
-    expect(screen.getByTestId('fcc-ex-mic-record')).toBeTruthy();
-    expect(screen.getByTestId('fcc-ex-ai')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('fcc-ex-photo'));
-    await fireEvent.press(screen.getByTestId('fcc-ex-photo-library'));
-    await screen.findByTestId('fcc-ex-image');
-    await fireEvent.changeText(screen.getByTestId('fcc-ex-new'), 'An example');
-    await fireEvent.press(screen.getByTestId('fcc-ex-add'));
-    const examples = study.examples(c);
-    expect(examples).toHaveLength(1);
-    expect(db.all<{ slot: string }>('SELECT slot FROM media_queue').map((r) => r.slot)).toContain(
-      'example_image',
-    );
-    expect(mockTrigger).toHaveBeenCalled();
-    expect(screen.queryByTestId('fcc-ex-image')).toBeNull(); // il modulo si svuota
-    expect((screen.getByTestId('fcc-ex-new').props as { value: string }).value).toBe('');
-  });
-
   test('examples written on the website show formatted text, never the JSON; an image-only one shows no text', async () => {
     const { flashcards, study } = setup();
     const deck = flashcards.createDeck({ name: 'Chem' })!;
@@ -938,32 +913,10 @@ describe('card page', () => {
     expect(screen.getByText('Formatted example')).toBeTruthy();
     expect(screen.queryByText(/"blocks"/)).toBeNull();
     await fireEvent.press(screen.getByTestId(`fcc-ex-edit-${rich}`));
-    expect((screen.getByTestId(`fcc-ex-input-${rich}`).props as { value: string }).value).toBe(
-      'Formatted example',
-    );
-  });
-
-  test('add example: the AI button fills the box from the card; a refusal shows its message', async () => {
-    const { flashcards } = setup();
-    const deck = flashcards.createDeck({ name: 'Chem' })!;
-    const c = flashcards.addCard(deck, 'Capital of Italy?', 'Rome')!;
-    mockParams = { id: c };
-    const doc = stringifyDoc({
-      v: 2,
-      blocks: [{ t: 'p', runs: [{ s: 'Rome is on the Tiber.' }] }],
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/fc-example',
+      params: { card: c, id: rich },
     });
-    mockAiExample.mockResolvedValueOnce({ success: true, example: doc });
-    await render(wrap(<CardScreen />));
-    await fireEvent.press(screen.getByTestId('fcc-ex-ai'));
-    await waitFor(() =>
-      expect((screen.getByTestId('fcc-ex-new').props as { value: string }).value).toBe(
-        'Rome is on the Tiber.',
-      ),
-    );
-    expect(mockAiExample).toHaveBeenCalledWith({ q: 'Capital of Italy?', a: 'Rome' });
-    mockAiExample.mockResolvedValueOnce({ success: false, message: 'No credits left' });
-    await fireEvent.press(screen.getByTestId('fcc-ex-ai'));
-    expect((await screen.findByTestId('fcc-ex-ai-error')).props.children).toBe('No credits left');
   });
 
   test('delete sits in the save bar and asks once before removing the card', async () => {
@@ -1145,28 +1098,31 @@ describe('card page', () => {
     expect(screen.getByTestId('fcc-a-imgfield')).toBeTruthy();
     expect(screen.getByTestId('fcc-learnt')).toBeTruthy();
     expect(screen.getByTestId('fcc-favorite')).toBeTruthy();
-    expect(screen.getByTestId('fcc-ex-new')).toBeTruthy();
+    expect(screen.getByTestId('fcc-ex-add')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('fcc-bulk'));
     expect(mockReplace).toHaveBeenCalledWith({ pathname: '/fc-insert', params: { deck: d } });
 
     // una carta vuota non si salva da un esempio: dice di scrivere prima
-    await fireEvent.changeText(screen.getByTestId('fcc-ex-new'), 'An example');
     await fireEvent.press(screen.getByTestId('fcc-ex-add'));
     expect(screen.getByTestId('fcc-need-text')).toBeTruthy();
     expect(flashcards.cards(d)).toHaveLength(0);
+    expect(mockPush).not.toHaveBeenCalled();
 
-    // con un testo, l'esempio salva la carta e ci si attacca
+    // con un testo, «aggiungi esempio» salva la carta e apre la pagina dell'esempio su di lei
     await fireEvent.changeText(screen.getByTestId('fcc-q-block-0'), 'What is H2O?');
     await fireEvent.press(screen.getByTestId('fcc-ex-add'));
     const [card] = flashcards.cards(d);
     expect(card!.question_desc).toContain('What is H2O?');
-    expect(study.examples(card!.uuid)[0]!.example_text).toBe('An example');
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/fc-example',
+      params: { card: card!.uuid },
+    });
     // la carta ora è nata: gli interruttori valgono su di lei
     await fireEvent(screen.getByTestId('fcc-favorite'), 'valueChange', true);
     expect(study.isFavorite(card!.uuid)).toBe(true);
   });
 
-  test('learnt and favourite switches; examples are added, edited and removed', async () => {
+  test('learnt and favourite switches; an example opens its page and can be removed from the list', async () => {
     const { flashcards, study } = setup();
     const d = flashcards.createDeck({ name: 'D' })!;
     const c = flashcards.addCard(d, 'q', 'a')!;
@@ -1177,19 +1133,13 @@ describe('card page', () => {
     expect(study.isLearnt(c)).toBe(true);
     expect(study.isFavorite(c)).toBe(true);
 
-    await fireEvent.changeText(screen.getByTestId('fcc-ex-new'), 'A real example');
     await fireEvent.press(screen.getByTestId('fcc-ex-add'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/fc-example', params: { card: c } });
+
+    study.addExample(c, false, 'A real example');
     const ex = study.examples(c)[0]!;
-    expect(ex.example_text).toBe('A real example');
     await view.rerender(wrap(<CardScreen />));
     expect(screen.getByText('A real example')).toBeTruthy();
-
-    await fireEvent.press(screen.getByTestId(`fcc-ex-edit-${ex.uuid}`));
-    await fireEvent.changeText(screen.getByTestId(`fcc-ex-input-${ex.uuid}`), 'Better');
-    await fireEvent.press(screen.getByTestId(`fcc-ex-save-${ex.uuid}`));
-    expect(study.examples(c)[0]!.example_text).toBe('Better');
-
-    await view.rerender(wrap(<CardScreen />));
     await fireEvent.press(screen.getByTestId(`fcc-ex-delete-${ex.uuid}`));
     expect(study.examples(c)).toHaveLength(0);
     await fireEvent(screen.getByTestId('fcc-learnt'), 'valueChange', false);

@@ -496,12 +496,18 @@ export class AccountApi {
    * L'esempio di una carta scritto dall'IA: la STESSA pagina del sito (stessi crediti, stessi limiti), che accetta il token
    * dell'app. `q` e `a` sono il testo semplice della carta. Serve rete.
    */
-  async fcAiExample(body: { q: string; a: string; extra?: string }): Promise<AiExampleReply> {
+  async fcAiExample(body: {
+    q: string;
+    a: string;
+    extra?: string;
+    stile?: Record<string, string>;
+    impegno?: string;
+  }): Promise<AiExampleReply> {
     const res = await this.send('POST', '/ai/ai_example.php', {
       q: body.q,
       a: body.a,
       extra: body.extra ?? '',
-      opzioni: { stile: {}, impegno: 'medio' },
+      opzioni: { stile: body.stile ?? {}, impegno: body.impegno ?? 'medio' },
     });
     let j: AiExampleReply | null = null;
     try {
