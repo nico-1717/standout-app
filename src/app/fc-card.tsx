@@ -14,6 +14,7 @@ import { habitsTheme } from '@/features/habits/habitsTheme';
 import { BarDockProvider } from '@/features/flashcards/BarDock';
 import { CardAudio } from '@/features/flashcards/CardAudio';
 import { CardImage } from '@/features/flashcards/CardImage';
+import { DocView } from '@/features/flashcards/DocView';
 import { RichEditor } from '@/features/flashcards/RichEditor';
 import { deckMap, deckPath } from '@/features/flashcards/logic';
 import { rgba } from '@/features/grades/ui';
@@ -86,6 +87,13 @@ type Side = 'q' | 'a';
  * Un testo con formato (grassetto, elenchi, formule…) si legge ma non si riscrive da qui: si può sostituire con testo semplice.
  * Parametri: `id` (carta), `sub` (carta figlia), `deck` (nuova carta in quel mazzo), `parent` (nuova carta figlia sotto quella carta).
  */
+/** L'esempio ha del testo vero (un esempio con solo l'immagine ha un documento vuoto). */
+const exampleHasText = (raw: string | null): boolean =>
+  parseDoc(raw).blocks.some((b) => b.t !== 'p' || b.runs.length > 0);
+
+/** Il testo dell'esempio da modificare: mai il JSON del documento. */
+const exampleToPlain = (raw: string | null): string => docToPlain(parseDoc(raw));
+
 export default function CardScreen() {
   const th = useTheme();
   const ht = useMemo(() => habitsTheme(th.scheme, undefined, th.style), [th.scheme, th.style]);
@@ -741,9 +749,9 @@ export default function CardScreen() {
                         </>
                       ) : (
                         <>
-                          <Text style={{ color: th.text, fontSize: 16, lineHeight: 22 }}>
-                            {ex.example_text}
-                          </Text>
+                          {exampleHasText(ex.example_text) ? (
+                            <DocView raw={ex.example_text} size={16} />
+                          ) : null}
                           <CardImage
                             testID={`fcc-ex-image-${ex.uuid}`}
                             folder="example"
@@ -759,7 +767,10 @@ export default function CardScreen() {
                               testID={`fcc-ex-edit-${ex.uuid}`}
                               accessibilityRole="button"
                               onPress={() =>
-                                setEditExample({ uuid: ex.uuid, text: ex.example_text ?? '' })
+                                setEditExample({
+                                  uuid: ex.uuid,
+                                  text: exampleToPlain(ex.example_text),
+                                })
                               }
                             >
                               <Text style={{ color: tone.color, fontWeight: '700' }}>

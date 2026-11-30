@@ -925,6 +925,24 @@ describe('card page', () => {
     expect((screen.getByTestId('fcc-ex-new').props as { value: string }).value).toBe('');
   });
 
+  test('examples written on the website show formatted text, never the JSON; an image-only one shows no text', async () => {
+    const { flashcards, study } = setup();
+    const deck = flashcards.createDeck({ name: 'Chem' })!;
+    const c = flashcards.addCard(deck, 'q', 'a')!;
+    const doc = (s: string) =>
+      JSON.stringify({ v: 2, blocks: [{ t: 'p', runs: s ? [{ s }] : [] }] });
+    const rich = study.addExample(c, false, doc('Formatted example'))!;
+    study.addExample(c, false, doc(''));
+    mockParams = { id: c };
+    await render(wrap(<CardScreen />));
+    expect(screen.getByText('Formatted example')).toBeTruthy();
+    expect(screen.queryByText(/"blocks"/)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`fcc-ex-edit-${rich}`));
+    expect((screen.getByTestId(`fcc-ex-input-${rich}`).props as { value: string }).value).toBe(
+      'Formatted example',
+    );
+  });
+
   test('add example: the AI button fills the box from the card; a refusal shows its message', async () => {
     const { flashcards } = setup();
     const deck = flashcards.createDeck({ name: 'Chem' })!;
