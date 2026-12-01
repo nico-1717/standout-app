@@ -85,6 +85,7 @@ import {
 } from '@/features/habits/habitSettings';
 import { HabitCategoriesRepo, HabitsRepo } from '@/features/habits/repo';
 import { localToday } from '@/features/tasks/groups';
+import { syncPomodoroActivity } from '@/features/widgets/activity';
 import { syncWidgets } from '@/features/widgets/sync';
 import { PillsRepo, localStamp } from '@/features/pills/repo';
 import { TasksRepo } from '@/features/tasks/repo';
@@ -516,16 +517,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // The home screen widgets show a copy of the data: refresh it when the data changes and when the app comes back.
   useEffect(() => {
     if (!services) return;
-    const refresh = () => syncWidgets(services);
+    const refresh = () => void syncWidgets(services, () => setVersion((x) => x + 1));
     const timer = setTimeout(refresh, 400);
+    syncPomodoroActivity(services.pomodoro, pomodoroSettings.current_break);
     const sub = AppState.addEventListener('change', (st) => {
-      if (st === 'background' || st === 'inactive') refresh();
+      if (st === 'active' || st === 'background' || st === 'inactive') refresh();
     });
     return () => {
       clearTimeout(timer);
       sub.remove();
     };
-  }, [services, version]);
+  }, [services, version, pomodoroSettings.current_break]);
 
   const updateReminders = useCallback(async (patch: Partial<ReminderSettings>) => {
     const store = remindersStore.current;

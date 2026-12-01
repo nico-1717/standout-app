@@ -1,7 +1,9 @@
 import {
+  Button,
   Circle,
   Gauge,
   HStack,
+  ProgressView,
   RoundedRectangle,
   Spacer,
   Text,
@@ -9,17 +11,21 @@ import {
   ZStack,
 } from '@expo/ui/swift-ui';
 import {
+  buttonStyle,
   containerBackground,
   font,
   foregroundStyle,
   frame,
   gaugeStyle,
   lineLimit,
+  monospacedDigit,
+  padding,
   tint,
   widgetURL,
 } from '@expo/ui/swift-ui/modifiers';
-import { createWidget } from 'expo-widgets';
+import { createLiveActivity, createWidget } from 'expo-widgets';
 
+import type { PomodoroActivityProps } from './activity';
 import type {
   CalendarSnapshot,
   FocusSnapshot,
@@ -42,8 +48,9 @@ const emptyHabits: HabitsSnapshot = {
   week: [],
   weekLabels: ['M', 'T', 'W', 'T', 'F', 'S', 'S'],
   todayIndex: 0,
+  pending: [],
 };
-const emptyTodo: TodoSnapshot = { dueCount: 0, openCount: 0, rows: [] };
+const emptyTodo: TodoSnapshot = { dueCount: 0, openCount: 0, rows: [], pending: [] };
 const emptyCalendar: CalendarSnapshot = {
   today: '',
   year: 2026,
@@ -137,24 +144,42 @@ const HabitsList = (
         </Text>
       </HStack>
       {rows.map((r) => (
-        <HStack key={r.id} spacing={8}>
-          <Circle
-            modifiers={[
-              frame({ width: 16, height: 16 }),
-              foregroundStyle(r.state === 2 ? r.color : r.state === 1 ? r.color + '66' : track),
-            ]}
-          />
-          <Text
-            modifiers={[
-              font({ size, weight: 'medium' }),
-              foregroundStyle(r.state === 2 ? sub : text),
-              lineLimit(1),
-            ]}
-          >
-            {r.name}
-          </Text>
-          <Spacer />
-        </HStack>
+        <Button
+          key={r.id}
+          target={'h:' + r.id}
+          modifiers={[buttonStyle('plain')]}
+          onPress={() => {
+            const done = r.state !== 2;
+            const waiting = (props.pending ?? []).filter((a) => a.id !== r.id);
+            const doneCount = props.rows.filter((x) =>
+              x.id === r.id ? done : x.state === 2,
+            ).length;
+            return {
+              rows: props.rows.map((x) => (x.id === r.id ? { ...x, state: done ? 2 : 0 } : x)),
+              done: doneCount,
+              pending: waiting.concat([{ id: r.id, done }]),
+            } as never;
+          }}
+        >
+          <HStack spacing={8}>
+            <Circle
+              modifiers={[
+                frame({ width: 16, height: 16 }),
+                foregroundStyle(r.state === 2 ? r.color : r.state === 1 ? r.color + '66' : track),
+              ]}
+            />
+            <Text
+              modifiers={[
+                font({ size, weight: 'medium' }),
+                foregroundStyle(r.state === 2 ? sub : text),
+                lineLimit(1),
+              ]}
+            >
+              {r.name}
+            </Text>
+            <Spacer />
+          </HStack>
+        </Button>
       ))}
       {rows.length === 0 ? (
         <Text modifiers={[font({ size: 13 }), foregroundStyle(sub)]}>Nothing to check today</Text>
@@ -269,26 +294,43 @@ const TodoList = (
         </Text>
       </HStack>
       {rows.map((r) => (
-        <HStack key={r.id} spacing={8}>
-          <Circle
-            modifiers={[frame({ width: 14, height: 14 }), foregroundStyle(r.late ? red : track)]}
-          />
-          <Text
-            modifiers={[
-              font({ size: family === 'systemSmall' ? 12 : 14, weight: 'medium' }),
-              foregroundStyle(text),
-              lineLimit(1),
-            ]}
-          >
-            {r.title}
-          </Text>
-          <Spacer />
-          {r.time !== '' && family !== 'systemSmall' ? (
-            <Text modifiers={[font({ size: 12 }), foregroundStyle(r.late ? red : sub)]}>
-              {r.time}
+        <Button
+          key={r.id}
+          target={'t:' + r.id}
+          modifiers={[buttonStyle('plain')]}
+          onPress={() => {
+            const left = props.rows.filter((x) => x.id !== r.id);
+            return {
+              rows: left,
+              openCount: Math.max(0, props.openCount - 1),
+              dueCount: Math.max(0, props.dueCount - (r.late || r.time !== '' ? 1 : 0)),
+              pending: (props.pending ?? [])
+                .filter((a) => a.id !== r.id)
+                .concat([{ id: r.id, done: true }]),
+            } as never;
+          }}
+        >
+          <HStack spacing={8}>
+            <Circle
+              modifiers={[frame({ width: 14, height: 14 }), foregroundStyle(r.late ? red : track)]}
+            />
+            <Text
+              modifiers={[
+                font({ size: family === 'systemSmall' ? 12 : 14, weight: 'medium' }),
+                foregroundStyle(text),
+                lineLimit(1),
+              ]}
+            >
+              {r.title}
             </Text>
-          ) : null}
-        </HStack>
+            <Spacer />
+            {r.time !== '' && family !== 'systemSmall' ? (
+              <Text modifiers={[font({ size: 12 }), foregroundStyle(r.late ? red : sub)]}>
+                {r.time}
+              </Text>
+            ) : null}
+          </HStack>
+        </Button>
       ))}
       {rows.length === 0 ? (
         <Text modifiers={[font({ size: 13 }), foregroundStyle(sub)]}>All clear</Text>
@@ -604,4 +646,113 @@ export const pomodoroStartWidget = createWidget<FocusSnapshot>(
   'PomodoroStart',
   PomodoroStart,
   emptyFocus,
+);
+
+/* ---------------- the running Pomodoro on the lock screen and in the Dynamic Island ---------------- */
+
+const PomodoroActivity = (
+  props: PomodoroActivityProps,
+  environment: { colorScheme?: 'light' | 'dark'; isStale?: boolean },
+) => {
+  'widget';
+  const orange = props.kind === 'break' ? '#30D158' : '#FF9F0A';
+  const done = environment.isStale === true && props.kind !== 'stopwatch';
+  const range = {
+    lower: new Date(props.kind === 'stopwatch' ? props.anchorMs : props.startMs),
+    upper: new Date(props.kind === 'stopwatch' ? props.anchorMs + 36000000 : props.anchorMs),
+  };
+  const counts = props.kind !== 'stopwatch';
+  // while paused (or when time is up) the clock is plain text: a running timer would keep going
+  const clockText = done ? '00:00' : props.clockText;
+  const timer =
+    props.paused || done ? (
+      <Text
+        modifiers={[
+          font({ size: 34, weight: 'bold', design: 'rounded' }),
+          foregroundStyle(orange),
+          monospacedDigit(),
+        ]}
+      >
+        {clockText}
+      </Text>
+    ) : (
+      <Text
+        timerInterval={range}
+        countsDown={counts}
+        modifiers={[
+          font({ size: 34, weight: 'bold', design: 'rounded' }),
+          foregroundStyle(orange),
+          monospacedDigit(),
+          frame({ maxWidth: 150, alignment: 'leading' }),
+        ]}
+      />
+    );
+  const small = (size: number) =>
+    props.paused || done ? (
+      <Text
+        modifiers={[font({ size, weight: 'semibold' }), foregroundStyle(orange), monospacedDigit()]}
+      >
+        {clockText}
+      </Text>
+    ) : (
+      <Text
+        timerInterval={range}
+        countsDown={counts}
+        modifiers={[
+          font({ size, weight: 'semibold' }),
+          foregroundStyle(orange),
+          monospacedDigit(),
+          frame({ width: 52 }),
+        ]}
+      />
+    );
+  const label = done ? props.doneText : props.paused ? props.pausedText : props.title;
+  return {
+    banner: (
+      <VStack
+        alignment="leading"
+        spacing={6}
+        modifiers={[padding({ all: 14 }), widgetURL('standout:///pomodoro')]}
+      >
+        <HStack>
+          <Text modifiers={[font({ size: 13, weight: 'bold' }), foregroundStyle(orange)]}>
+            {label}
+          </Text>
+          <Spacer />
+          <Text modifiers={[font({ size: 12 }), foregroundStyle('secondary')]}>
+            {props.subtitle}
+          </Text>
+        </HStack>
+        {timer}
+        {props.kind !== 'stopwatch' && !props.paused && !done ? (
+          <ProgressView timerInterval={range} countsDown={false} modifiers={[tint(orange)]} />
+        ) : null}
+      </VStack>
+    ),
+    compactLeading: (
+      <Circle modifiers={[frame({ width: 14, height: 14 }), foregroundStyle(orange)]} />
+    ),
+    compactTrailing: small(14),
+    minimal: <Circle modifiers={[frame({ width: 14, height: 14 }), foregroundStyle(orange)]} />,
+    expandedLeading: (
+      <Text
+        modifiers={[
+          font({ size: 13, weight: 'bold' }),
+          foregroundStyle(orange),
+          padding({ leading: 6 }),
+        ]}
+      >
+        {label}
+      </Text>
+    ),
+    expandedTrailing: small(20),
+    expandedBottom: (
+      <Text modifiers={[font({ size: 12 }), foregroundStyle('secondary')]}>{props.subtitle}</Text>
+    ),
+  };
+};
+
+export const pomodoroActivity = createLiveActivity<PomodoroActivityProps>(
+  'PomodoroActivity',
+  PomodoroActivity,
 );

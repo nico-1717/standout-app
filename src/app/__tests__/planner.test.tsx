@@ -566,9 +566,12 @@ describe.each(['standard', 'paper'] as const)('Planner day screen (%s)', (style)
     await renderIt();
     await fireEvent.changeText(screen.getByTestId('smart-input'), 'dentista oggi 15');
     await fireEvent.press(screen.getByTestId('smart-go'));
-    const line = within(screen.getByTestId('smart-report')).getByText(/November/i).props.children;
+    // the report names today's month (not a fixed one: this test must pass in every month)
+    const month = new Date().toLocaleString('en', { month: 'long' });
+    const line = within(screen.getByTestId('smart-report')).getByText(new RegExp(month, 'i')).props
+      .children;
     const text = [line].flat().join('');
-    expect(text.match(/November/gi)).toHaveLength(1);
+    expect(text.match(new RegExp(month, 'gi'))).toHaveLength(1);
   });
 
   test('smart bar: a phrase with no title creates nothing and keeps the text', async () => {

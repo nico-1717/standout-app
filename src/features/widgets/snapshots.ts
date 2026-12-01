@@ -39,7 +39,12 @@ export type HabitsSnapshot = {
   weekLabels: string[];
   /** index of today in the week (0 = Monday) */
   todayIndex: number;
+  /** taps made in the widget that the app has not saved yet: the habit and whether it should be done */
+  pending: WidgetAction[];
 };
+
+/** A tap on the home screen: the widget shows it at once, the app saves it the next time it runs. */
+export type WidgetAction = { id: string; done: boolean };
 
 export type TodoRow = { id: string; title: string; time: string; late: boolean };
 
@@ -48,6 +53,8 @@ export type TodoSnapshot = {
   dueCount: number;
   openCount: number;
   rows: TodoRow[];
+  /** tasks ticked in the widget that the app has not saved yet */
+  pending: WidgetAction[];
 };
 
 export type CalendarEvent = {
@@ -145,6 +152,7 @@ export function habitsSnapshot(habits: HabitsRepo, today: string, maxRows = 12):
     })),
     weekLabels: WEEKDAYS,
     todayIndex,
+    pending: [],
   };
 }
 
@@ -167,6 +175,7 @@ export function todoSnapshot(tasks: TasksRepo, now: Date = new Date(), maxRows =
       time: t.due_time ? t.due_time.slice(0, 5) : '',
       late: groupOf(t, today, clock) === 'ritardo',
     })),
+    pending: [],
   };
 }
 

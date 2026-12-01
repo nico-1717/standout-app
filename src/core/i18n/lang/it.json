@@ -77,6 +77,8 @@
     "elimina_tutte": "Elimina tutte",
     "gestisci": "Gestisci",
     "hai_completato": "Hai completato: {progetto}",
+    "live_finito": "Tempo finito",
+    "live_in_pausa": "In pausa",
     "interrompi": "Interrompi",
     "limite_raggiunto": "Limite di 10 ore raggiunto: sessione salvata.",
     "molto_breve": "Sessione molto breve",

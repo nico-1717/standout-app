@@ -82,6 +82,7 @@ jest.mock('expo-widgets', () => ({
     updateSnapshot: jest.fn(),
     updateTimeline: jest.fn(),
     reload: jest.fn(),
+    getTimeline: jest.fn(async () => []),
   }),
   createLiveActivity: () => ({ start: jest.fn(), getInstances: () => [] }),
 }));

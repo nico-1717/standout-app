@@ -1,7 +1,9 @@
 import { Platform } from 'react-native';
 
 import type { Services } from '@/core/app/AppProvider';
+import { localToday } from '@/features/tasks/groups';
 
+import { applyWidgetActions } from './actions';
 import {
   calendarSnapshot,
   focusSnapshot,
@@ -19,14 +21,22 @@ import {
   pomodoroStartWidget,
   todoListWidget,
 } from './widgets';
-import { localToday } from '@/features/tasks/groups';
 
-/** Sends the current data to every home screen widget (iOS only; elsewhere it does nothing). */
-export function syncWidgets(
+/**
+ * First saves what was tapped on the home screen, then sends the current data to every widget (iOS only; elsewhere it
+ * does nothing). `onSaved` is called when a tap changed the data, so the screens read it again.
+ */
+export async function syncWidgets(
   s: Pick<Services, 'habits' | 'tasks' | 'planner' | 'pomodoro' | 'pills'>,
-): void {
+  onSaved?: () => void,
+): Promise<void> {
   if (Platform.OS !== 'ios') return;
   const now = new Date();
+  try {
+    if ((await applyWidgetActions(s, localToday(now))) > 0) onSaved?.();
+  } catch (e) {
+    if (__DEV__) console.warn('widget taps', e);
+  }
   const run = (name: string, fn: () => void) => {
     try {
       fn();
