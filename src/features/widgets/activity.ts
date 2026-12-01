@@ -33,16 +33,16 @@ export function pomodoroActivityProps(
   brk: PomodoroSettings['current_break'],
   nowMs: number,
 ): PomodoroActivityProps | null {
-  const texts = {
-    pausedText: i18n.t('pomodoro.live_in_pausa'),
-    doneText: i18n.t('pomodoro.live_finito'),
-  };
+  // only words the website already has: the app copies its translations and adds none of its own
+  const pausedText = i18n.t('pomodoro.sessione_in_pausa');
+  const doneText = i18n.t('pomodoro.completato');
   if (session) {
     const paused = session.status === 'pausa';
     if (session.mode === 1) {
       const elapsed = elapsedSeconds(session, nowMs);
       return {
-        ...texts,
+        pausedText,
+        doneText,
         kind: 'stopwatch',
         paused,
         title: i18n.t('pomodoro.cronometro'),
@@ -54,7 +54,8 @@ export function pomodoroActivityProps(
     }
     const left = Math.max(0, remainingSeconds(session, nowMs) ?? 0);
     return {
-      ...texts,
+      pausedText,
+      doneText,
       kind: 'focus',
       paused,
       title: i18n.t('pomodoro.concentrazione'),
@@ -69,7 +70,8 @@ export function pomodoroActivityProps(
     const total = (brk.planned_duration_min || UNTITLED_BREAK_MIN) * 60;
     const left = Math.max(0, total - Math.floor((nowMs - start) / 1000));
     return {
-      ...texts,
+      pausedText,
+      doneText: i18n.t('pomodoro.pausa_conclusa'),
       kind: 'break',
       paused: false,
       title: i18n.t('pomodoro.pausa'),
