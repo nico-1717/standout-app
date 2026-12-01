@@ -81,9 +81,7 @@
         {
           "microphonePermission": "Standout uses the microphone so you can record your voice on a flashcard, dictate your diary and play flashcards hands-free.",
           "speechRecognitionPermission": "Standout uses speech recognition so you can dictate your diary, add shopping items by voice and play flashcards hands-free. What you say is turned into text by Apple or Google.",
-          "androidSpeechServicePackages": [
-            "com.google.android.googlequicksearchbox"
-          ]
+          "androidSpeechServicePackages": ["com.google.android.googlequicksearchbox"]
         }
       ],
       [
@@ -95,9 +93,7 @@
               "displayName": "Habits ring",
               "description": "Today's habits as a ring",
               "ios": {
-                "supportedFamilies": [
-                  "systemSmall"
-                ]
+                "supportedFamilies": ["systemSmall"]
               }
             },
             {
@@ -105,11 +101,7 @@
               "displayName": "Habits list",
               "description": "Today's habits to check",
               "ios": {
-                "supportedFamilies": [
-                  "systemSmall",
-                  "systemMedium",
-                  "systemLarge"
-                ]
+                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"]
               }
             },
             {
@@ -117,9 +109,7 @@
               "displayName": "Habits week",
               "description": "The week of every habit",
               "ios": {
-                "supportedFamilies": [
-                  "systemLarge"
-                ]
+                "supportedFamilies": ["systemLarge"]
               }
             },
             {
@@ -127,11 +117,7 @@
               "displayName": "To do",
               "description": "Your next tasks",
               "ios": {
-                "supportedFamilies": [
-                  "systemSmall",
-                  "systemMedium",
-                  "systemLarge"
-                ]
+                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"]
               }
             },
             {
@@ -139,10 +125,7 @@
               "displayName": "Calendar",
               "description": "The month and your next events",
               "ios": {
-                "supportedFamilies": [
-                  "systemMedium",
-                  "systemLarge"
-                ]
+                "supportedFamilies": ["systemMedium", "systemLarge"]
               }
             },
             {
@@ -150,9 +133,7 @@
               "displayName": "Focused time",
               "description": "Focused hours in the last 7 days",
               "ios": {
-                "supportedFamilies": [
-                  "systemMedium"
-                ]
+                "supportedFamilies": ["systemMedium"]
               }
             },
             {
@@ -160,10 +141,7 @@
               "displayName": "Pills",
               "description": "The pills still to take today",
               "ios": {
-                "supportedFamilies": [
-                  "systemSmall",
-                  "systemMedium"
-                ]
+                "supportedFamilies": ["systemSmall", "systemMedium"]
               }
             },
             {
@@ -171,9 +149,7 @@
               "displayName": "Start focus",
               "description": "Start a Pomodoro",
               "ios": {
-                "supportedFamilies": [
-                  "systemSmall"
-                ]
+                "supportedFamilies": ["systemSmall"]
               }
             }
           ]
