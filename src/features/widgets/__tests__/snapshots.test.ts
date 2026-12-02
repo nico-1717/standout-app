@@ -1,16 +1,22 @@
 import { memoryDb } from '@/core/db/__tests__/testDb';
+import { FlashcardsRepo } from '@/features/flashcards/repo';
 import { HabitsRepo } from '@/features/habits/repo';
+import { QuickNoteStore } from '@/features/notes/quickNote';
 import { PlannerRepo } from '@/features/planner/repo';
 import { PillsRepo } from '@/features/pills/repo';
 import type { PlanInput } from '@/features/pills/logic';
 import { PomodoroRepo } from '@/features/pomodoro/repo';
+import { ProjectsRepo } from '@/features/projects/repo';
 import { TasksRepo } from '@/features/tasks/repo';
 
 import {
   calendarSnapshot,
+  flashcardsSnapshot,
   focusSnapshot,
   habitsSnapshot,
+  noteSnapshot,
   pillsSnapshot,
+  projectsSnapshot,
   todoSnapshot,
 } from '../snapshots';
 
@@ -145,5 +151,69 @@ describe('widgets: pills', () => {
       ['08:00', true],
       ['20:00', false],
     ]);
+  });
+});
+
+describe('widgets: flashcards', () => {
+  const noRandom = () => 0;
+
+  it('offers the main decks that have cards and keeps the chosen one', () => {
+    const fc = new FlashcardsRepo(memoryDb());
+    const history = fc.createDeck({ name: 'History' })!;
+    const maths = fc.createDeck({ name: 'Maths' })!;
+    const empty = fc.createDeck({ name: 'Empty' })!;
+    const inside = fc.createDeck({ name: 'Algebra', parent: maths })!;
+    fc.addCard(history, 'Who was Caesar?', 'A Roman general');
+    fc.addCard(inside, '2 + 2', '4');
+    expect(empty).toBeTruthy();
+
+    const snap = flashcardsSnapshot(fc, maths, noRandom);
+    expect(snap.decks.map((d) => d.name)).toEqual(['History', 'Maths']);
+    expect(snap.deckId).toBe(maths);
+    // the card of the deck inside Maths belongs to Maths
+    expect(snap.cards.filter((c) => c.deck === maths).map((c) => c.q)).toEqual(['2 + 2']);
+    expect(snap.cards.filter((c) => c.deck === history)).toHaveLength(1);
+  });
+
+  it('falls back to the first deck when the chosen one is gone, and is empty without cards', () => {
+    const fc = new FlashcardsRepo(memoryDb());
+    expect(flashcardsSnapshot(fc, 'x', noRandom)).toMatchObject({
+      decks: [],
+      deckId: '',
+      cards: [],
+    });
+    const d = fc.createDeck({ name: 'One' })!;
+    fc.addCard(d, 'Q', 'A');
+    expect(flashcardsSnapshot(fc, 'gone', noRandom).deckId).toBe(d);
+  });
+
+  it('sends at most ten cards per deck', () => {
+    const fc = new FlashcardsRepo(memoryDb());
+    const d = fc.createDeck({ name: 'Big' })!;
+    for (let i = 0; i < 25; i++) fc.addCard(d, `Q${i}`, `A${i}`);
+    expect(flashcardsSnapshot(fc, d).cards).toHaveLength(10);
+  });
+});
+
+describe('widgets: projects and note', () => {
+  it('lists the projects in progress, favourites first', () => {
+    const projects = new ProjectsRepo(memoryDb());
+    const a = projects.create({ name: 'Alpha' })!;
+    const b = projects.create({ name: 'Beta' })!;
+    projects.update(b, { is_favorite: true });
+    const done = projects.create({ name: 'Done' })!;
+    projects.setStatus(done, 'completed');
+    expect(a).toBeTruthy();
+
+    const snap = projectsSnapshot(projects);
+    expect(snap.activeCount).toBe(2);
+    expect(snap.rows.map((r) => r.name)).toEqual(['Beta', 'Alpha']);
+  });
+
+  it('shows the note without the spaces around it', () => {
+    const notes = new QuickNoteStore(memoryDb());
+    expect(noteSnapshot(notes).body).toBe('');
+    notes.write('  buy milk\n');
+    expect(noteSnapshot(notes).body).toBe('buy milk');
   });
 });

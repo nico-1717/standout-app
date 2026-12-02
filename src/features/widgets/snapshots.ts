@@ -8,9 +8,14 @@ import {
 } from '@/features/habits/logic';
 import type { Habit, HabitLog } from '@/features/habits/logic';
 import type { HabitsRepo } from '@/features/habits/repo';
+import { plainText } from '@/features/flashcards/cardList';
+import { deckBranch } from '@/features/flashcards/logic';
+import type { FlashcardsRepo } from '@/features/flashcards/repo';
+import type { QuickNoteStore } from '@/features/notes/quickNote';
 import type { PlannerRepo } from '@/features/planner/repo';
 import type { PillsRepo } from '@/features/pills/repo';
 import type { PomodoroRepo } from '@/features/pomodoro/repo';
+import type { ProjectsRepo } from '@/features/projects/repo';
 import { elapsedSeconds } from '@/features/pomodoro/logic';
 import { groupOf, localNow, localToday, sortLikeSite, visibleTasks } from '@/features/tasks/groups';
 import type { TasksRepo } from '@/features/tasks/repo';
@@ -301,4 +306,103 @@ export function pillsSnapshot(
     totalCount: day.doses.length,
     rows: rows.slice(0, maxRows),
   };
+}
+
+/* ---------------- flashcards: a few random cards, the deck is chosen on the widget ---------------- */
+
+export type WidgetDeck = { id: string; name: string; color: string };
+export type WidgetCard = { id: string; deck: string; q: string; a: string };
+
+export type FlashcardsSnapshot = {
+  /** the main decks you can choose from (the first one is shown when nothing was chosen) */
+  decks: WidgetDeck[];
+  /** the chosen deck; '' = every deck */
+  deckId: string;
+  /** a few random cards of every deck, so the widget can show the next one without the app */
+  cards: WidgetCard[];
+  index: number;
+  showAnswer: boolean;
+};
+
+const CARD_TEXT_MAX = 220;
+const CARDS_PER_DECK = 10;
+const DECKS_MAX = 4;
+
+const clip = (text: string): string =>
+  text.length > CARD_TEXT_MAX ? text.slice(0, CARD_TEXT_MAX - 1).trimEnd() + '…' : text;
+
+/** Fisher-Yates on a copy; `random` is only replaced in tests. */
+function shuffled<T>(items: readonly T[], random: () => number): T[] {
+  const out = items.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j]!, out[i]!];
+  }
+  return out;
+}
+
+/**
+ * Random cards for the flashcards widget. The main decks (pinned first) are the choices; every deck brings
+ * up to ten random cards from itself and the decks inside it. `chosen` is what the widget remembers.
+ */
+export function flashcardsSnapshot(
+  flashcards: FlashcardsRepo,
+  chosen = '',
+  random: () => number = Math.random,
+): FlashcardsSnapshot {
+  const all = flashcards.decks().filter((d) => d.archived === 0);
+  const main = all
+    .filter((d) => d.parent_uuid === null)
+    .sort((a, b) => b.pinned - a.pinned || a.name.localeCompare(b.name));
+  const cards: WidgetCard[] = [];
+  const decks: WidgetDeck[] = [];
+  for (const d of main) {
+    if (decks.length >= DECKS_MAX) break;
+    const pool: WidgetCard[] = [];
+    for (const id of deckBranch(all, d.uuid)) {
+      for (const c of flashcards.cards(id)) {
+        const q = plainText(c.question_desc);
+        if (q === '') continue;
+        pool.push({ id: c.uuid, deck: d.uuid, q: clip(q), a: clip(plainText(c.answer_desc)) });
+      }
+    }
+    if (pool.length === 0) continue;
+    decks.push({ id: d.uuid, name: d.name, color: d.color });
+    cards.push(...shuffled(pool, random).slice(0, CARDS_PER_DECK));
+  }
+  const deckId = decks.some((d) => d.id === chosen) ? chosen : (decks[0]?.id ?? '');
+  return { decks, deckId, cards, index: 0, showAnswer: false };
+}
+
+/* ---------------- projects ---------------- */
+
+export type ProjectRow = { id: string; name: string; color: string; seconds: number };
+export type ProjectsSnapshot = { activeCount: number; rows: ProjectRow[] };
+
+/** The projects in progress (favourites first), with the time focused on each one (sub-projects included). */
+export function projectsSnapshot(projects: ProjectsRepo, maxRows = 8): ProjectsSnapshot {
+  const totals = projects.totals();
+  const active = projects
+    .all()
+    .filter((p) => p.status === 'in_progress')
+    .sort((a, b) => b.is_favorite - a.is_favorite);
+  return {
+    activeCount: active.length,
+    rows: active.slice(0, maxRows).map((p) => ({
+      id: p.uuid,
+      name: p.name,
+      color: p.color || '#8E8E93',
+      seconds: totals.get(p.uuid) ?? 0,
+    })),
+  };
+}
+
+/* ---------------- the quick note ---------------- */
+
+export type NoteSnapshot = { body: string };
+
+const NOTE_WIDGET_MAX = 700;
+
+export function noteSnapshot(notes: QuickNoteStore): NoteSnapshot {
+  return { body: notes.read().trim().slice(0, NOTE_WIDGET_MAX) };
 }

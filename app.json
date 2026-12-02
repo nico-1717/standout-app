@@ -93,7 +93,7 @@
               "displayName": "Habits ring",
               "description": "Today's habits as a ring",
               "ios": {
-                "supportedFamilies": ["systemSmall"]
+                "supportedFamilies": ["systemSmall", "accessoryCircular"]
               }
             },
             {
@@ -117,7 +117,13 @@
               "displayName": "To do",
               "description": "Your next tasks",
               "ios": {
-                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"]
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge",
+                  "accessoryRectangular",
+                  "accessoryInline"
+                ]
               }
             },
             {
@@ -125,7 +131,12 @@
               "displayName": "Calendar",
               "description": "The month and your next events",
               "ios": {
-                "supportedFamilies": ["systemMedium", "systemLarge"]
+                "supportedFamilies": [
+                  "systemMedium",
+                  "systemLarge",
+                  "accessoryRectangular",
+                  "accessoryInline"
+                ]
               }
             },
             {
@@ -133,7 +144,7 @@
               "displayName": "Focused time",
               "description": "Focused hours in the last 7 days",
               "ios": {
-                "supportedFamilies": ["systemMedium"]
+                "supportedFamilies": ["systemMedium", "accessoryRectangular"]
               }
             },
             {
@@ -142,6 +153,30 @@
               "description": "The pills still to take today",
               "ios": {
                 "supportedFamilies": ["systemSmall", "systemMedium"]
+              }
+            },
+            {
+              "name": "Flashcards",
+              "displayName": "Flashcards",
+              "description": "A random card; choose the category on the widget",
+              "ios": {
+                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"]
+              }
+            },
+            {
+              "name": "Projects",
+              "displayName": "Projects",
+              "description": "Your projects in progress and the time focused",
+              "ios": {
+                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"]
+              }
+            },
+            {
+              "name": "QuickNote",
+              "displayName": "Note",
+              "description": "Your quick note",
+              "ios": {
+                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"]
               }
             },
             {
@@ -165,7 +200,7 @@
         "projectId": "aa78fe12-a65e-40b5-a0a9-a7b2f325dc56"
       }
     },
-    "runtimeVersion": "2026-12-widgets",
+    "runtimeVersion": "2026-12-widgets-2",
     "updates": {
       "url": "https://u.expo.dev/aa78fe12-a65e-40b5-a0a9-a7b2f325dc56",
       "fallbackToCacheTimeout": 0

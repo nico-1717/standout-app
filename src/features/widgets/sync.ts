@@ -7,18 +7,24 @@ import { applyWidgetActions } from './actions';
 import {
   calendarSnapshot,
   focusSnapshot,
+  flashcardsSnapshot,
   habitsSnapshot,
+  noteSnapshot,
   pillsSnapshot,
+  projectsSnapshot,
   todoSnapshot,
 } from './snapshots';
 import {
   calendarNextWidget,
+  flashcardsWidget,
   focusWeekWidget,
   habitsListWidget,
   habitsRingWidget,
   habitsWeekWidget,
   pillsTodayWidget,
   pomodoroStartWidget,
+  projectsWidget,
+  quickNoteWidget,
   todoListWidget,
 } from './widgets';
 
@@ -27,7 +33,10 @@ import {
  * does nothing). `onSaved` is called when a tap changed the data, so the screens read it again.
  */
 export async function syncWidgets(
-  s: Pick<Services, 'habits' | 'tasks' | 'planner' | 'pomodoro' | 'pills'>,
+  s: Pick<
+    Services,
+    'habits' | 'tasks' | 'planner' | 'pomodoro' | 'pills' | 'flashcards' | 'projects' | 'notes'
+  >,
   onSaved?: () => void,
 ): Promise<void> {
   if (Platform.OS !== 'ios') return;
@@ -59,4 +68,20 @@ export async function syncWidgets(
     pomodoroStartWidget.updateSnapshot(snap);
   });
   run('pills', () => pillsTodayWidget.updateSnapshot(pillsSnapshot(s.pills, now)));
+  run('projects', () => projectsWidget.updateSnapshot(projectsSnapshot(s.projects)));
+  run('note', () => quickNoteWidget.updateSnapshot(noteSnapshot(s.notes)));
+  // the deck chosen on the widget is kept; the cards are new every time
+  const chosen = await chosenDeck();
+  run('flashcards', () =>
+    flashcardsWidget.updateSnapshot(flashcardsSnapshot(s.flashcards, chosen)),
+  );
+}
+
+async function chosenDeck(): Promise<string> {
+  try {
+    const entries = await flashcardsWidget.getTimeline();
+    return entries[entries.length - 1]?.props.deckId ?? '';
+  } catch {
+    return '';
+  }
 }
