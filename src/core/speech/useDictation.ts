@@ -51,6 +51,7 @@ export function useDictation(o: DictationOptions): {
     heard.current = '';
     setError(null);
     const l = new Listener(latest.current.engine ?? phoneEngine, {
+      purpose: 'dictation',
       onResult: (r) => {
         const text = (r.alternatives[0] ?? '').trim();
         if (!text) return;

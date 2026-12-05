@@ -6,6 +6,7 @@ export class FakeEngine implements SpeechEngine {
   isAvailable = true;
   starts: EngineStart[] = [];
   aborts = 0;
+  releases = 0;
   private cb = {
     result: new Set<(r: EngineResult) => void>(),
     error: new Set<(c: EngineError) => void>(),
@@ -19,6 +20,9 @@ export class FakeEngine implements SpeechEngine {
     this.cb.start.forEach((f) => f());
   };
   stop = () => undefined;
+  release = () => {
+    this.releases++;
+  };
   abort = () => {
     this.aborts++;
     this.cb.end.forEach((f) => f());

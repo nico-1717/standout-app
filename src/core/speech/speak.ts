@@ -1,5 +1,7 @@
 import * as Speech from 'expo-speech';
 
+import { readyForSpeech } from './recognizer';
+
 /**
  * Pronuncia delle parole (fc_speak.js del sito), con la voce del telefono: costa zero e funziona senza rete.
  * La parola si dice due volte, la seconda più lenta (la prima per sentirla com'è, la seconda per coglierne i suoni);
@@ -83,8 +85,11 @@ export async function speak(
     // fermare costa qualche decimo di secondo su iPhone: solo se c'è davvero qualcosa che sta parlando
     if (!opts.chain && busy) void Speech.stop();
     if (!voiceList) voiceList = await loadVoices();
+    // after the microphone the audio may still be set up for listening (quiet): give it back to the speaker
+    if (!opts.chain) readyForSpeech();
     const voice = voiceFor(lang);
-    const base = { language: lang, ...(voice ? { voice } : {}) };
+    // full volume and normal pitch every time: the voice must not change level from one sentence to the next
+    const base = { language: lang, volume: 1, pitch: 1, ...(voice ? { voice } : {}) };
     busy = true;
     const finish = () => {
       busy = false;

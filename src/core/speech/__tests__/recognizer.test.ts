@@ -31,7 +31,7 @@ describe('Listener', () => {
     const { engine, l, states } = setup();
     expect(await l.begin('it-IT', ['ripeti'])).toBe(true);
     expect(engine.starts).toEqual([
-      { lang: 'it-IT', hints: ['ripeti'], interim: true, alternatives: 5 },
+      { lang: 'it-IT', hints: ['ripeti'], interim: true, alternatives: 5, purpose: 'commands' },
     ]);
     expect(states).toEqual(['starting', 'listening']);
   });
@@ -126,5 +126,26 @@ describe('Listener', () => {
     l.retune('en-US', ['repeat']);
     jest.advanceTimersByTime(DEFAULT_TIMING.restartMs + 1);
     expect(engine.starts.at(-1)).toMatchObject({ lang: 'en-US', hints: ['repeat'] });
+  });
+
+  test('the game listens for commands with the echo removed; dictation uses the dictation model', async () => {
+    const { engine, l } = setup();
+    await l.begin('it-IT', []);
+    expect(engine.starts[0]!.purpose).toBe('commands');
+    l.end();
+    const e2 = new FakeEngine();
+    const d = new Listener(e2, { onResult: () => undefined, purpose: 'dictation' });
+    await d.begin('en-US', [], true);
+    expect(e2.starts[0]!.purpose).toBe('dictation');
+    d.end();
+  });
+
+  test('when the microphone goes off, the audio goes back to the speaker (once)', async () => {
+    const { engine, l } = setup();
+    await l.begin('it-IT', []);
+    expect(engine.releases).toBe(0);
+    l.end();
+    l.end();
+    expect(engine.releases).toBe(1);
   });
 });

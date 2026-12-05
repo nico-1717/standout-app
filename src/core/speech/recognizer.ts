@@ -40,6 +40,12 @@ export interface EngineStart {
   interim: boolean;
   /** quante trascrizioni alternative chiedere (più occasioni di trovare «wrong» come quinta) */
   alternatives: number;
+  /**
+   * 'dictation': free speech (diary, smart bar, to buy) — the phone's dictation model and NO voice processing, which
+   * lowers the microphone quality and the speaker volume. 'commands': the hands-free game, where the phone also talks,
+   * so the echo of its own voice is removed.
+   */
+  purpose: 'dictation' | 'commands';
 }
 
 export type EngineError =
@@ -75,6 +81,37 @@ export interface SpeechEngine {
   onError(cb: (code: EngineError) => void): () => void;
   onStart(cb: () => void): () => void;
   onEnd(cb: () => void): () => void;
+  /** the microphone is off: give the audio back to playback (full volume, loudspeaker) */
+  release?(): void;
+}
+
+/** How many listeners are on right now: while one is on, the audio stays set up for the microphone. */
+let openListeners = 0;
+/** The microphone changed the audio set-up since the last time it was given back to playback. */
+let audioDirty = false;
+
+function playbackSession(): void {
+  try {
+    const m = native();
+    if (!m || typeof m.setCategoryIOS !== 'function') return;
+    m.setCategoryIOS({
+      category: 'playback',
+      categoryOptions: ['duckOthers'],
+      mode: 'spokenAudio',
+    });
+    m.setAudioSessionActiveIOS?.(true);
+    audioDirty = false;
+  } catch {
+    /* not iOS, or the module is missing: nothing to give back */
+  }
+}
+
+/**
+ * Before reading aloud: if the microphone was used and is now off, the audio is still set up for it (quiet, voice
+ * processing, sometimes the earpiece). Give it back to playback first.
+ */
+export function readyForSpeech(): void {
+  if (audioDirty && openListeners === 0) playbackSession();
 }
 
 /** Il riconoscimento vero del telefono. */
@@ -97,6 +134,8 @@ export const phoneEngine: SpeechEngine = {
     }
   },
   start(o) {
+    const dictation = o.purpose === 'dictation';
+    audioDirty = true;
     native()?.start({
       lang: o.lang,
       interimResults: o.interim,
@@ -104,9 +143,16 @@ export const phoneEngine: SpeechEngine = {
       contextualStrings: o.hints,
       continuous: false,
       addsPunctuation: false,
-      // la voce che esce dalle casse non deve rientrare nel microfono: lo toglie il sistema, il resto lo fa il filtro d'eco
-      iosVoiceProcessingEnabled: true,
+      // free speech: the phone's dictation model, like the keyboard microphone
+      iosTaskHint: dictation ? 'dictation' : 'unspecified',
+      // only in the hands-free game the phone talks while listening: there its own voice must not come back into
+      // the microphone (the system removes it, the echo filter does the rest). Elsewhere voice processing only makes
+      // the microphone worse and the speaker quieter.
+      iosVoiceProcessingEnabled: !dictation,
     });
+  },
+  release() {
+    playbackSession();
   },
   stop() {
     try {
@@ -151,6 +197,8 @@ export interface ListenerHooks {
   onFatal?: (why: FatalReason) => void;
   /** con `once`: la sessione è finita da sola (silenzio o fine della frase) e non si riapre */
   onEnded?: () => void;
+  /** what the microphone is for (default 'commands': the hands-free game) */
+  purpose?: 'dictation' | 'commands';
 }
 
 export interface ListenerTiming {
@@ -222,6 +270,7 @@ export class Listener {
     this.hints = hints;
     this.once = once;
     this.wanted = true;
+    openListeners++;
     this.unsub = [
       this.engine.onStart(() => {
         this.running = true;
@@ -259,6 +308,7 @@ export class Listener {
   }
 
   end(): void {
+    const was = this.wanted;
     this.wanted = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
@@ -267,6 +317,11 @@ export class Listener {
     if (this.running) this.engine.abort();
     this.running = false;
     this.set('off');
+    if (was) {
+      openListeners = Math.max(0, openListeners - 1);
+      // microphone off: the speaker gets its full volume back
+      this.engine.release?.();
+    }
   }
 
   private handleError(code: EngineError): void {
@@ -311,7 +366,13 @@ export class Listener {
     }
     this.starts.push(t);
     try {
-      this.engine.start({ lang: this.lang, hints: this.hints, interim: true, alternatives: 5 });
+      this.engine.start({
+        lang: this.lang,
+        hints: this.hints,
+        interim: true,
+        alternatives: 5,
+        purpose: this.hooks.purpose ?? 'commands',
+      });
     } catch {
       this.notBefore = t + this.timing.retryMs;
       this.schedule(this.timing.retryMs);
