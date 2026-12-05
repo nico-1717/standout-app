@@ -281,6 +281,39 @@ describe('Home', () => {
     expect(mockPush).toHaveBeenCalledWith('/(tabs)/pills');
   });
 
+  test('the pills popup: "taken up to here" marks only the pills above it', async () => {
+    const n = new Date();
+    const minutes = n.getHours() * 60 + n.getMinutes();
+    if (minutes < 4 || minutes > 1437) return;
+    const { pills, today } = setup();
+    for (const [name, times] of [
+      ['Vitamin', '00:01'],
+      ['Iron', '00:02'],
+      ['Zinc', '00:03'],
+    ] as const)
+      pills.createPlan({
+        name,
+        dose: '1',
+        notes: '',
+        color: '#FF0000',
+        freq_type: 'daily',
+        weekdays: '1111111',
+        month_days: '',
+        interval_days: 1,
+        times,
+        start_date: today,
+        end_date: null,
+        is_active: true,
+      });
+    await renderIt();
+    await fireEvent.press(screen.getByTestId('home-pillbtn'));
+    const doses = pills.day(today).doses;
+    // no button above the first pill
+    expect(screen.queryByTestId(`home-pills-upto-${doses[0]!.uuid}`)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`home-pills-upto-${doses[2]!.uuid}`));
+    expect(pills.day(today).doses.map((d) => d.status)).toEqual(['taken', 'taken', 'pending']);
+  });
+
   test('projects widget lists favourites and opens one', async () => {
     const { projects } = setup();
     const a = projects.create({ name: 'Thesis' })!;

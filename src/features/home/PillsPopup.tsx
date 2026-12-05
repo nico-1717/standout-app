@@ -1,5 +1,11 @@
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, ReduceMotion, SlideInDown } from 'react-native-reanimated';
+import Animated, {
+  FadeIn,
+  FadeOut,
+  LinearTransition,
+  ReduceMotion,
+  SlideInDown,
+} from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 
 import { mix } from '@/features/buy/buyTheme';
@@ -109,12 +115,51 @@ export function PillsPopup({
               </Text>
             ) : null}
 
-            {rows.map(({ dose: d, how }) => {
+            {rows.map(({ dose: d, how }, i) => {
+              // «prese fin qui»: between two pills, marks every pill above it as taken (on time)
+              const above = how === null ? rows.slice(0, i).filter((r) => r.how === null) : [];
+              const upToHere =
+                above.length > 0 ? (
+                  <Animated.View
+                    key={`upto-${d.uuid}`}
+                    entering={FadeIn.duration(160).reduceMotion(system)}
+                    exiting={FadeOut.duration(120).reduceMotion(system)}
+                    layout={LinearTransition.duration(240).reduceMotion(system)}
+                    style={styles.upRow}
+                  >
+                    <View style={[styles.upLine, { backgroundColor: ho.hair }]} />
+                    <Pressable
+                      accessibilityRole="button"
+                      testID={`home-pills-upto-${d.uuid}`}
+                      hitSlop={{ top: 8, bottom: 8 }}
+                      onPress={() => {
+                        const list = above.map((r) => r.dose);
+                        list.forEach((x) => settle(x, 'taken'));
+                        onTakeAll(list.map((x) => x.uuid));
+                      }}
+                      style={({ pressed }) => [
+                        styles.upBtn,
+                        {
+                          borderColor: ho.hair2,
+                          backgroundColor: ho.surface2,
+                          transform: [{ scale: pressed ? 0.94 : 1 }],
+                        },
+                      ]}
+                    >
+                      <HoIcon name="up" size={10} color={ho.text3} sw={2.6} />
+                      <Text style={{ color: ho.text3, fontSize: 11 }}>
+                        {t('home.prese_fin_qui')}
+                      </Text>
+                    </Pressable>
+                    <View style={[styles.upLine, { backgroundColor: ho.hair }]} />
+                  </Animated.View>
+                ) : null;
               const at =
                 d.due_date !== today
                   ? t('home.hp_giorno_alle', { giorno: weekday(d.due_date), ora: d.due_time })
                   : t('home.hp_alle', { ora: d.due_time });
-              return (
+              return [
+                upToHere,
                 <SettleCard
                   key={d.uuid}
                   testID={`home-pill-${d.uuid}`}
@@ -173,8 +218,8 @@ export function PillsPopup({
                       onPill(d, 'taken');
                     }}
                   />
-                </SettleCard>
-              );
+                </SettleCard>,
+              ];
             })}
           </ScrollView>
 
@@ -224,6 +269,17 @@ const styles = StyleSheet.create({
     borderRadius: 22,
   },
   skip: { paddingVertical: 5, paddingHorizontal: 11, borderRadius: 999 },
+  upRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginVertical: -3 },
+  upLine: { flex: 1, height: StyleSheet.hairlineWidth },
+  upBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    height: 18,
+    paddingHorizontal: 9,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
   open: {
     flexDirection: 'row',
     alignItems: 'center',

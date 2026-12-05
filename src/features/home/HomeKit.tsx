@@ -152,6 +152,7 @@ const IC: Record<string, string> = {
   timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/>',
   book: '<path d="M4 4h12a3 3 0 013 3v13H7a3 3 0 01-3-3z"/><path d="M4 17a3 3 0 013-3h12"/>',
   right: '<path d="M9.5 6l6 6-6 6"/>',
+  up: '<path d="M6 15l6-6 6 6"/>',
   bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0012 3z"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
   note: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 11h8M8 15h5"/>',
