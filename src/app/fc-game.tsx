@@ -649,15 +649,37 @@ export default function GameScreen() {
         v = { ...kit.view(game, pos + 1, uuid, false), target: uuid, isChild: false } as Item;
     }
     if (!v) return null;
+    // exactly the card that will come: as tall as its own content (not as the open card in front), with the
+    // question and the veiled answer, so nothing empty shows under it
     return (
-      <View style={{ flex: 1, borderRadius: 22, overflow: 'hidden' }}>
-        <GameCard gold={false}>
-          <View style={{ height: 38 }} />
-          <SectionTitle {...sideTag(v, 'q')} />
-          <DocView raw={v.question} size={big(v) ? 28 : 19} weight={big(v) ? '700' : undefined} />
-        </GameCard>
-        <View style={{ flex: 1, backgroundColor: th.surface }} />
-      </View>
+      <GameCard gold={kit.isFavorite(v.target)}>
+        <View style={{ height: 38 }} />
+        {items.length > 1 || v.isChild ? <CardTitle label={label(v)} child={v.isChild} /> : null}
+        <SectionTitle {...sideTag(v, 'q')} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <DocView raw={v.question} size={big(v) ? 28 : 19} weight={big(v) ? '700' : undefined} />
+          </View>
+          {v.questionVoice && localPrefs.fcReadMode !== 'no' ? (
+            <SpeakButton
+              text={v.question ?? ''}
+              lang={v.questionVoice.lang}
+              once={v.questionVoice.once}
+              look="square"
+              accent={accent}
+            />
+          ) : null}
+        </View>
+        <View style={{ marginTop: 16 }}>
+          <RevealVeil
+            testID="fcg-next-reveal"
+            label={<SectionTitle {...sideTag(v, 'a')} tight />}
+            text={t('fc.gm_tocca_rivela')}
+            a11y={t('fc.gm_mostra_risposta')}
+            onPress={() => undefined}
+          />
+        </View>
+      </GameCard>
     );
   };
 
