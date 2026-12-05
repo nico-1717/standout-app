@@ -1,6 +1,7 @@
 import * as SplashScreen from 'expo-splash-screen';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   ReduceMotion,
@@ -9,60 +10,73 @@ import Animated, {
   useSharedValue,
   withDelay,
   withSequence,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 
 /** Same colour and size as the native splash in app.json (expo-splash-screen), so the hand-over is invisible. */
 export const SPLASH_BG = '#F6EDDC';
 export const SPLASH_SIZE = 260;
-/** How far down-left the arrow starts, as a share of the logo (it flies up-right into its place). */
-const FROM = 0.26;
+
+/*
+ * The arrow is one ribbon: it starts at the bottom left, passes behind the S and comes out at the top right.
+ * It is drawn by a window that slides along its direction (-36°), from its first pixel to its tip; the S stays
+ * in front. The numbers come from the logo pictures (1200 px wide): where the arrow starts and ends along that
+ * direction, measured from the centre.
+ */
+const ANGLE = -36;
+const ARROW_FROM = -506;
+const ARROW_TO = 562;
+const SCALE = SPLASH_SIZE / 1200;
+/** the square that turns with the arrow: big enough to hold the whole logo when turned */
+const BOX = SPLASH_SIZE * 1.42;
+/** soft front of the window */
+const FEATHER = 26;
+const WIPE_START = BOX / 2 + ARROW_FROM * SCALE;
+const WIPE_END = BOX / 2 + ARROW_TO * SCALE + FEATHER;
 
 // keep the native splash until our own copy of it is on screen
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 /**
- * The opening: the logo without its arrow (exactly the native splash), then the arrow shoots up out of the S,
- * the logo gives a small beat and everything fades into the app. About 1.4 s; with Reduce Motion it only fades.
+ * The opening: the S alone (exactly the native splash), then the whole arrow is drawn from the bottom, behind
+ * the S and up to its tip; the logo gives a small beat and everything fades into the app. About 1.8 s; with
+ * Reduce Motion the arrow appears at once.
  */
 export function AppSplash() {
   const [done, setDone] = useState(false);
-  const arrow = useSharedValue(0);
+  const wipe = useSharedValue(WIPE_START);
   const beat = useSharedValue(1);
   const fade = useSharedValue(1);
 
   useEffect(() => {
     const finish = () => setDone(true);
-    arrow.value = withDelay(
-      180,
-      withSpring(1, { damping: 11, stiffness: 120, mass: 0.8, reduceMotion: ReduceMotion.System }),
+    wipe.value = withDelay(
+      120,
+      withTiming(WIPE_END, {
+        duration: 950,
+        easing: Easing.inOut(Easing.cubic),
+        reduceMotion: ReduceMotion.System,
+      }),
     );
     beat.value = withDelay(
-      650,
+      1080,
       withSequence(
-        withTiming(1.05, { duration: 160, easing: Easing.out(Easing.quad) }),
+        withTiming(1.045, { duration: 150, easing: Easing.out(Easing.quad) }),
         withTiming(1, { duration: 220, easing: Easing.inOut(Easing.quad) }),
       ),
     );
     fade.value = withDelay(
-      1150,
-      withTiming(0, { duration: 280, easing: Easing.in(Easing.quad) }, (ok) => {
+      1500,
+      withTiming(0, { duration: 300, easing: Easing.in(Easing.quad) }, (ok) => {
         if (ok) runOnJS(finish)();
       }),
     );
     // whatever happens to the animation, the app is never covered for long
-    const guard = setTimeout(finish, 3000);
+    const guard = setTimeout(finish, 3500);
     return () => clearTimeout(guard);
-  }, [arrow, beat, fade]);
+  }, [wipe, beat, fade]);
 
-  const arrowStyle = useAnimatedStyle(() => {
-    const away = (1 - arrow.value) * FROM * SPLASH_SIZE;
-    return {
-      opacity: Math.min(1, arrow.value * 1.6),
-      transform: [{ translateX: -away }, { translateY: away }, { scale: 0.7 + 0.3 * arrow.value }],
-    };
-  });
+  const windowStyle = useAnimatedStyle(() => ({ width: Math.max(0, wipe.value) }));
   const logoStyle = useAnimatedStyle(() => ({
     transform: [{ scale: beat.value * (1 + (1 - fade.value) * 0.08) }],
   }));
@@ -77,14 +91,28 @@ export function AppSplash() {
       onLayout={() => void SplashScreen.hideAsync().catch(() => undefined)}
     >
       <Animated.View style={[styles.logo, logoStyle]}>
+        {/* the arrow, behind: shown up to the moving front */}
+        <View style={styles.turned}>
+          <Animated.View style={[styles.window, windowStyle]}>
+            <View style={styles.unturned}>
+              <Animated.Image
+                source={require('../../assets/images/splash-arrow.png')}
+                style={styles.arrow}
+                resizeMode="contain"
+              />
+            </View>
+            <LinearGradient
+              colors={[SPLASH_BG + '00', SPLASH_BG]}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={styles.feather}
+            />
+          </Animated.View>
+        </View>
+        {/* the S, in front */}
         <Animated.Image
-          source={require('../../assets/images/splash-icon.png')}
+          source={require('../../assets/images/splash-s.png')}
           style={styles.layer}
-          resizeMode="contain"
-        />
-        <Animated.Image
-          source={require('../../assets/images/splash-arrow.png')}
-          style={[styles.layer, arrowStyle]}
           resizeMode="contain"
         />
       </Animated.View>
@@ -102,4 +130,29 @@ const styles = StyleSheet.create({
   },
   logo: { width: SPLASH_SIZE, height: SPLASH_SIZE },
   layer: { position: 'absolute', width: SPLASH_SIZE, height: SPLASH_SIZE },
+  turned: {
+    position: 'absolute',
+    left: (SPLASH_SIZE - BOX) / 2,
+    top: (SPLASH_SIZE - BOX) / 2,
+    width: BOX,
+    height: BOX,
+    transform: [{ rotate: `${ANGLE}deg` }],
+  },
+  window: { position: 'absolute', left: 0, top: 0, height: BOX, overflow: 'hidden' },
+  unturned: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: BOX,
+    height: BOX,
+    transform: [{ rotate: `${-ANGLE}deg` }],
+  },
+  arrow: {
+    position: 'absolute',
+    left: (BOX - SPLASH_SIZE) / 2,
+    top: (BOX - SPLASH_SIZE) / 2,
+    width: SPLASH_SIZE,
+    height: SPLASH_SIZE,
+  },
+  feather: { position: 'absolute', right: 0, top: 0, width: FEATHER, height: BOX },
 });
