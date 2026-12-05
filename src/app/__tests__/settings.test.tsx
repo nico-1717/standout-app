@@ -72,6 +72,19 @@ describe('settings: high contrast', () => {
   });
 });
 
+describe('settings: listening language', () => {
+  test('a chip sets the language of every microphone', async () => {
+    mockUpdateLocalPrefs.mockClear();
+    await render(
+      <ThemeProvider>
+        <SettingsScreen />
+      </ThemeProvider>,
+    );
+    await fireEvent.press(screen.getByTestId('listen-lang-en-GB'));
+    expect(mockUpdateLocalPrefs).toHaveBeenCalledWith({ fcVoiceLang: 'en-GB' });
+  });
+});
+
 describe('settings: bottom bar editor', () => {
   beforeEach(() => mockUpdateLocalPrefs.mockClear());
   const open = () =>

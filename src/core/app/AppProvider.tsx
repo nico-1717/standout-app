@@ -75,6 +75,7 @@ import { PrivateImages } from '../media/privateImages';
 import i18n, { pickLanguage } from '../i18n';
 import { getLocales } from 'expo-localization';
 import { DEFAULT_LOCAL_PREFS, LocalPrefsStore, type LocalPrefs } from '../settings/localPrefs';
+import { setListeningLang } from '../speech/listeningLang';
 import { DEFAULT_SETTINGS, SettingsStore, type Settings } from '../settings/settings';
 import type { UiStyle } from '@/features/buy/buyTheme';
 import { CategoriesRepo } from '@/features/buy/categoriesRepo';
@@ -217,6 +218,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const settingsStore = useRef<SettingsStore | null>(null);
   const [localPrefs, setLocalPrefs] = useState<LocalPrefs>(DEFAULT_LOCAL_PREFS);
+  // every microphone listens in the language chosen in Settings ('' = the app's language)
+  useEffect(() => setListeningLang(localPrefs.fcVoiceLang), [localPrefs.fcVoiceLang]);
   const localPrefsStore = useRef<LocalPrefsStore | null>(null);
   const [habitSettings, setHabitSettings] = useState<HabitSettings>(DEFAULT_HABIT_SETTINGS);
   const habitSettingsStore = useRef<HabitSettingsStore | null>(null);

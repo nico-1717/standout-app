@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { listeningLang } from './listeningLang';
 import { Listener, phoneEngine, type FatalReason, type SpeechEngine } from './recognizer';
 
 export interface DictationOptions {
@@ -75,7 +76,8 @@ export function useDictation(o: DictationOptions): {
     });
     listener.current = l;
     setActive(true);
-    void l.begin(latest.current.lang, [], !!latest.current.once).then((ok) => {
+    // the listening language chosen in Settings wins over the app's language
+    void l.begin(listeningLang(latest.current.lang), [], !!latest.current.once).then((ok) => {
       if (!ok && listener.current === l) {
         listener.current = null;
         setActive(false);

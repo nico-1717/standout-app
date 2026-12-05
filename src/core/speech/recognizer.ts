@@ -40,11 +40,7 @@ export interface EngineStart {
   interim: boolean;
   /** quante trascrizioni alternative chiedere (più occasioni di trovare «wrong» come quinta) */
   alternatives: number;
-  /**
-   * 'dictation': free speech (diary, smart bar, to buy) — the phone's dictation model and NO voice processing, which
-   * lowers the microphone quality and the speaker volume. 'commands': the hands-free game, where the phone also talks,
-   * so the echo of its own voice is removed.
-   */
+  /** 'dictation': free speech (diary, smart bar, to buy), with the phone's dictation model. 'commands': the voice mode. */
   purpose: 'dictation' | 'commands';
 }
 
@@ -145,10 +141,10 @@ export const phoneEngine: SpeechEngine = {
       addsPunctuation: false,
       // free speech: the phone's dictation model, like the keyboard microphone
       iosTaskHint: dictation ? 'dictation' : 'unspecified',
-      // only in the hands-free game the phone talks while listening: there its own voice must not come back into
-      // the microphone (the system removes it, the echo filter does the rest). Elsewhere voice processing only makes
-      // the microphone worse and the speaker quieter.
-      iosVoiceProcessingEnabled: !dictation,
+      // never iOS voice processing: it makes the microphone hear worse and the speaker play quieter, and every time
+      // the listening reopens it switches on again, so the voice reading the cards goes up and down. The phone's own
+      // voice is recognised by the echo filter of the voice mode (as on the website).
+      iosVoiceProcessingEnabled: false,
     });
   },
   release() {

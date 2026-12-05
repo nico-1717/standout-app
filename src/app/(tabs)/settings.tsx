@@ -14,6 +14,7 @@ import { SpaceCard } from '@/features/account/SpaceCard';
 import { RemindersCard } from '@/features/reminders/RemindersCard';
 import { SyncBadge } from '@/ui/SyncBadge';
 import { BarEditor } from '@/features/settings/BarEditor';
+import { VOICE_LANGS } from '@/core/settings/localPrefs';
 
 type NavItem = {
   id: string;
@@ -237,6 +238,38 @@ export default function SettingsScreen() {
               onValueChange={(v) => updateLocalPrefs({ highContrast: v })}
               accessibilityLabel={t('stile.alto_contrasto')}
             />
+          </View>
+        </Card>
+        <Card index={9} style={{ padding: 16, gap: 10 }}>
+          <View style={{ gap: 2 }}>
+            <Text style={{ color: th.text, fontWeight: '700' }}>{t('stile.lingua_ascolto')}</Text>
+            <Text style={{ color: th.text2, fontSize: 13 }}>{t('stile.lingua_ascolto_desc')}</Text>
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {VOICE_LANGS.map((l) => {
+              const on = localPrefs.fcVoiceLang === l;
+              return (
+                <Pressable
+                  key={l || 'app'}
+                  testID={`listen-lang-${l || 'app'}`}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: on }}
+                  onPress={() => updateLocalPrefs({ fcVoiceLang: l })}
+                  style={{
+                    paddingVertical: 7,
+                    paddingHorizontal: 12,
+                    borderRadius: 999,
+                    backgroundColor: on ? th.brand : th.surface2,
+                  }}
+                >
+                  <Text
+                    style={{ color: on ? '#FFFFFF' : th.text, fontWeight: '600', fontSize: 13 }}
+                  >
+                    {l === '' ? t('app.voce_lingua_app') : l}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
         </Card>
         <Card index={9} style={{ padding: 16, gap: 10 }}>
