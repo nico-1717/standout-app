@@ -19,6 +19,7 @@ import { AppProvider, useApp } from '@/core/app/AppProvider';
 import { AppLock } from '@/core/lock/AppLock';
 import { useAutoUpdate } from '@/core/updates/autoUpdate';
 import { ThemeProvider, useTheme } from '@/core/theme/ThemeProvider';
+import { AppSplash } from '@/ui/AppSplash';
 import { ScreenError } from '@/ui/ScreenError';
 
 /** Se una schermata si rompe, l'app resta aperta e dice l'errore (invece di chiudersi). */
@@ -129,16 +130,20 @@ export default function RootLayout() {
     Kalam_400Regular,
     PatrickHand_400Regular,
   });
-  if (!loaded && !fontError) return null;
+  const fontsReady = loaded || !!fontError;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <SafeAreaProvider>
-        <AppLock>
-          <AppProvider>
-            <Themed />
-          </AppProvider>
-        </AppLock>
-      </SafeAreaProvider>
+      {fontsReady ? (
+        <SafeAreaProvider>
+          <AppLock>
+            <AppProvider>
+              <Themed />
+            </AppProvider>
+          </AppLock>
+        </SafeAreaProvider>
+      ) : null}
+      {/* the opening stays in the same place while the fonts load, so it plays once */}
+      <AppSplash />
     </GestureHandlerRootView>
   );
 }
