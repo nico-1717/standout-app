@@ -26,7 +26,7 @@ export function SpeakButton({
   testID?: string;
   size?: number;
   /** plain = solo l'icona; square = il tasto quadrato del gioco (fcv-speak); round = il tondino degli esempi */
-  look?: 'plain' | 'square' | 'round';
+  look?: 'plain' | 'square' | 'round' | 'circle';
   /** il colore del tasto (square/round) */
   accent?: string;
 }) {
@@ -42,7 +42,9 @@ export function SpeakButton({
       ? { width: 46, height: 46, borderRadius: 14 }
       : look === 'round'
         ? { width: 26, height: 26, borderRadius: 13 }
-        : null;
+        : look === 'circle'
+          ? { width: 30, height: 30, borderRadius: 15 }
+          : null;
   return (
     <Pressable
       testID={testID}
@@ -72,8 +74,8 @@ export function SpeakButton({
       }
     >
       <Svg
-        width={look === 'square' ? 21 : look === 'round' ? 14 : size}
-        height={look === 'square' ? 21 : look === 'round' ? 14 : size}
+        width={look === 'square' ? 21 : look === 'round' ? 14 : look === 'circle' ? 16 : size}
+        height={look === 'square' ? 21 : look === 'round' ? 14 : look === 'circle' ? 16 : size}
         viewBox="0 0 24 24"
         fill="none"
         stroke={color}

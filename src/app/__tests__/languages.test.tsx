@@ -254,9 +254,13 @@ describe('Deck page (the same page as a study category)', () => {
     await again();
 
     // the two sides carry the languages' names, like the website
-    expect(screen.getByTestId(`fcd-q-${w.uuid}`)).toHaveTextContent(/German/);
-    expect(screen.getByTestId(`fcd-a-${w.uuid}`)).toHaveTextContent(/Italian/);
-    expect(screen.getByTestId(`fcd-q-${w.uuid}`)).toHaveTextContent(/Brot/);
+    expect(screen.getByTestId(`fcd-w-${w.uuid}`)).toHaveTextContent(/German/);
+    expect(screen.getByTestId(`fcd-w-${w.uuid}`)).toHaveTextContent(/Italian/);
+    expect(screen.getByTestId(`fcd-w-${w.uuid}-word`)).toHaveTextContent('Brot');
+    expect(screen.getByTestId(`fcd-w-${w.uuid}-translation`)).toHaveTextContent('pane');
+    // a button to hear each side
+    expect(screen.getByTestId(`fcd-w-${w.uuid}-speak-q`)).toBeTruthy();
+    expect(screen.getByTestId(`fcd-w-${w.uuid}-speak-a`)).toBeTruthy();
 
     await fireEvent.press(screen.getByTestId(`fcd-learn-toggle-${w.uuid}`));
     await fireEvent.press(screen.getByTestId(`fcd-fav-${w.uuid}`));
@@ -360,7 +364,11 @@ describe('Deck page (the same page as a study category)', () => {
       'Ich esse Brot',
     ]);
     await view.rerender(wrap(<LangDeckScreen />));
-    expect(screen.getByTestId(`fcd-card-${words[0]!.uuid}`)).toHaveTextContent(/food from flour/);
+    const first = words[0]!.uuid;
+    expect(screen.getByTestId(`fcd-w-${first}-meaning`)).toHaveTextContent(/food from flour/);
+    // every example is shown, with the word in evidence
+    expect(screen.getByTestId(`fcd-w-${first}-examples`)).toHaveTextContent(/Examples \(1\)/i);
+    expect(screen.getByTestId(`fcd-w-${first}-examples`)).toHaveTextContent(/Ich esse Brot/);
   });
 
   test('adds a sub-category', async () => {

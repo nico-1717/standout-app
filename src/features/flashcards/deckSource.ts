@@ -152,8 +152,8 @@ export function vocabSource(s: Services, course: string): DeckSource {
       new Map(
         uuids
           .map((u) => [u, r.examples(u)] as const)
-          .filter(([, ex]) => ex.length > 0)
-          .map(([u, ex]) => [u, ex.map(({ gap_text: _gap, ...e }) => e)] as const),
+          // the words' examples keep their gap_text (the part hidden in the game, shown in evidence)
+          .filter(([, ex]) => ex.length > 0),
       ),
     learnt: () => r.learnt(),
     favorites: () => r.favorites(),

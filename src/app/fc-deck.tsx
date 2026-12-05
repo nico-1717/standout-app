@@ -13,6 +13,7 @@ import { PasteImport } from '@/features/flashcards/PasteImport';
 import { MAX_LINK_JOBS, attachLinkImages, type LinkJob } from '@/features/flashcards/linkImages';
 import type { ImportedCard } from '@/features/flashcards/smartImport';
 import { langFlag, langName } from '@/features/languages/langs';
+import { VocabCardBody } from '@/features/languages/VocabCardBody';
 import { DeckIcon } from '@/features/flashcards/DeckIcon';
 import {
   DashedBar,
@@ -558,6 +559,24 @@ export default function DeckScreen() {
               {t('fc.vis_n_sottocarte', { n: childCounts.get(c.uuid) ?? 0 })}
             </Text>
           </View>
+        ) : vocab && langCourse ? (
+          <VocabCardBody
+            testID={`fcd-w-${c.uuid}`}
+            word={plainText(c.question_desc)}
+            translation={c.answer_desc}
+            image={c.question_image}
+            meaning={repo.extra(c.uuid)?.meaning ?? null}
+            notes={repo.extra(c.uuid)?.notes ?? null}
+            examples={(examples.get(c.uuid) ?? []).map((e) => ({
+              uuid: e.uuid,
+              example_text: e.example_text,
+              gap_text: 'gap_text' in e ? (e.gap_text as string | null) : null,
+              example_image: e.example_image,
+            }))}
+            learn={langCourse.learn_lang}
+            known={langCourse.known_lang}
+            onPress={pressCard}
+          />
         ) : (
           <>
             <DeckCardSide
@@ -579,7 +598,6 @@ export default function DeckScreen() {
               full={localPrefs.fcFullCards}
               onPress={pressCard}
             />
-            {vocab ? <WordExtra extra={repo.extra(c.uuid)} th={th} t={t} /> : null}
             <DeckExamples
               testID={`fcd-ex-${c.uuid}`}
               examples={examples.get(c.uuid) ?? []}
@@ -1976,29 +1994,3 @@ const wordInput = (th: Theme) => ({
   color: th.text,
   fontSize: 16,
 });
-
-/** Meaning and notes of a word, under its translation (the website shows them on the answer side). */
-function WordExtra({
-  extra,
-  th,
-  t,
-}: {
-  extra: { meaning: string | null; notes: string | null } | null;
-  th: Theme;
-  t: (k: string) => string;
-}) {
-  const meaning = extra?.meaning?.trim();
-  const notes = extra?.notes?.trim();
-  if (!meaning && !notes) return null;
-  return (
-    <View style={{ gap: 4 }}>
-      {meaning ? (
-        <Text style={{ color: th.text2, fontSize: 13.5 }}>
-          <Text style={{ fontWeight: '800' }}>{t('fcv.indizio_significato')}: </Text>
-          {meaning}
-        </Text>
-      ) : null}
-      {notes ? <Text style={{ color: th.text3, fontSize: 13 }}>{notes}</Text> : null}
-    </View>
-  );
-}
