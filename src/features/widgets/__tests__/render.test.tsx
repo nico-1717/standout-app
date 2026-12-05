@@ -78,10 +78,19 @@ const act = (name: string, props: object) => {
 };
 
 it('draws every layout without crashing', () => {
+  const line = (t: string) => [
+    {
+      pre: '• ',
+      runs: [
+        { t, b: 1 },
+        { t: ' x²', x: 1, i: 1, u: 1, c: '#f00' },
+      ],
+    },
+  ];
   const cards = [
-    { id: 'c1', deck: 'd1', q: 'Q1', a: 'A1' },
-    { id: 'c2', deck: 'd1', q: 'Q2', a: 'A2' },
-    { id: 'c3', deck: 'd2', q: 'Q3', a: '' },
+    { id: 'c1', deck: 'd1', q: line('Q1'), a: line('A1') },
+    { id: 'c2', deck: 'd1', q: line('Q2'), a: line('A2') },
+    { id: 'c3', deck: 'd2', q: line('Q3'), a: [] },
   ];
   const fc = {
     decks: [
@@ -94,12 +103,64 @@ it('draws every layout without crashing', () => {
     showAnswer: false,
   };
   run('Flashcards', fc);
+  run('Flashcards', { ...fc, showAnswer: true });
+  run('Flashcards', { ...fc, deckId: 'd2', showAnswer: true });
   run('Flashcards', { decks: [], deckId: '', cards: [], index: 0, showAnswer: false });
-  run('Projects', {
-    activeCount: 2,
-    rows: [{ id: 'p', name: 'Alpha', color: '#0f0', seconds: 5400 }],
-  });
-  run('Projects', { activeCount: 0, rows: [] });
+  const projects = {
+    planned: true,
+    groups: [
+      {
+        id: 'p',
+        name: 'Alpha',
+        color: '#0f0',
+        minutes: 90,
+        doneMinutes: 30,
+        subs: [
+          { id: 's1', name: 'One', done: false },
+          { id: 's2', name: 'Two', done: true },
+        ],
+      },
+      { id: 'q', name: 'Beta', color: '#00f', minutes: 0, doneMinutes: 0, subs: [] },
+    ],
+    pending: [],
+  };
+  run('Projects', projects);
+  run('Projects', { planned: false, groups: [], pending: [] });
+  const pills = {
+    takenCount: 1,
+    totalCount: 2,
+    rows: [
+      { id: 'a', name: 'Vitamin D', time: '08:00', status: 'pending', late: true },
+      { id: 'b', name: 'Iron', time: '20:00', status: 'pending', late: false },
+      { id: 'c', name: 'Zinc', time: '07:00', status: 'taken', late: false },
+      { id: 'd', name: 'B12', time: '07:00', status: 'skipped', late: false },
+    ],
+    pending: [],
+  };
+  run('PillsToday', pills);
+  run('PillsToday', { takenCount: 0, totalCount: 0, rows: [], pending: [] });
+  const habits = {
+    total: 3,
+    done: 1,
+    rows: [
+      { id: 'h1', name: 'Water', icon: '💧', color: '#0af', state: 2 },
+      { id: 'h2', name: 'Read', icon: '📖', color: '#fa0', state: 0 },
+      { id: 'h3', name: 'Run', icon: '', color: '#f0a', state: 1 },
+    ],
+    week: [],
+    weekLabels: [],
+    todayIndex: 0,
+    pending: [],
+  };
+  run('HabitsList', habits);
+  const focus = {
+    todaySeconds: 3600,
+    days: Array.from({ length: 7 }, (_, i) => ({ label: 'M', seconds: i * 600, today: i === 6 })),
+    running: false,
+    projects: [{ id: 'p1', name: 'Thesis', color: '#f0f' }],
+  };
+  run('PomodoroStart', focus);
+  run('PomodoroStart', { ...focus, projects: [] });
   run('QuickNote', { body: 'hello' });
   run('QuickNote', { body: '' });
   run('HabitsRing', {
@@ -114,7 +175,10 @@ it('draws every layout without crashing', () => {
   run('TodoList', {
     dueCount: 1,
     openCount: 2,
-    rows: [{ id: 't', title: 'x', time: '', late: false }],
+    rows: [
+      { id: 't', title: 'x', time: '10:00', late: true, done: false },
+      { id: 'u', title: 'y', time: '', late: false, done: true },
+    ],
     pending: [],
   });
   run('TodoList', { dueCount: 0, openCount: 0, rows: [], pending: [] });
@@ -149,6 +213,7 @@ it('draws every layout without crashing', () => {
     todaySeconds: 3600,
     days: Array.from({ length: 7 }, (_, i) => ({ label: 'M', seconds: i * 600, today: i === 6 })),
     running: false,
+    projects: [],
   });
   // taps return only changes to the stored data
   const taps = act('Flashcards', fc);
@@ -157,4 +222,58 @@ it('draws every layout without crashing', () => {
   expect(taps).toContainEqual({ showAnswer: true });
   expect(taps).toContainEqual({ index: 1, showAnswer: false });
   expect(act('Flashcards', { ...fc, index: 1 })).toContainEqual({ index: 0, showAnswer: false });
+
+  // to do: a tap crosses the task out and keeps it; a second tap brings it back
+  const todo = {
+    dueCount: 1,
+    openCount: 1,
+    rows: [
+      { id: 't', title: 'x', time: '10:00', late: true, done: false },
+      { id: 'u', title: 'y', time: '', late: false, done: true },
+    ],
+    pending: [],
+  };
+  const [tick, untick] = act('TodoList', todo) as {
+    rows: { done: boolean }[];
+    openCount: number;
+    pending: unknown[];
+  }[];
+  expect(tick!.rows.map((r) => r.done)).toEqual([true, true]);
+  expect(tick!.openCount).toBe(0);
+  expect(tick!.pending).toEqual([{ id: 't', done: true }]);
+  expect(untick!.rows.map((r) => r.done)).toEqual([false, false]);
+  expect(untick!.pending).toEqual([{ id: 'u', done: false }]);
+
+  // pills: skip and take, with the time of the tap
+  const pillTaps = act('PillsToday', pills) as {
+    rows: { id: string; status: string }[];
+    takenCount: number;
+    pending: { id: string; status: string; at: number }[];
+  }[];
+  const taken = pillTaps.find((x) => x.pending[0]!.id === 'b' && x.pending[0]!.status === 'taken')!;
+  expect(taken.takenCount).toBe(2);
+  expect(taken.pending[0]!.at).toBeGreaterThan(0);
+  const lateTaken = pillTaps.find(
+    (x) => x.pending[0]!.id === 'a' && x.pending[0]!.status === 'taken',
+  )!;
+  expect(lateTaken.takenCount).toBe(1); // a late dose of another day does not change today's count
+  const undo = pillTaps.find((x) => x.pending[0]!.id === 'c')!;
+  expect(undo.pending[0]!.status).toBe('pending');
+  expect(undo.takenCount).toBe(0);
+
+  // projects: ticking a sub-project
+  const subTaps = act('Projects', projects) as {
+    groups: { subs: { id: string; done: boolean }[] }[];
+    pending: unknown[];
+  }[];
+  expect(subTaps[0]!.groups[0]!.subs).toEqual([
+    { id: 's1', name: 'One', done: true },
+    { id: 's2', name: 'Two', done: true },
+  ]);
+  expect(subTaps[0]!.pending).toEqual([{ id: 's1', done: true }]);
+
+  // habits: the big button ticks the habit
+  const habitTaps = act('HabitsList', habits) as { done: number; pending: unknown[] }[];
+  expect(habitTaps[1]!.done).toBe(2);
+  expect(habitTaps[1]!.pending).toEqual([{ id: 'h2', done: true }]);
 });

@@ -24,9 +24,12 @@ const mockChanged = jest.fn(() => {
 });
 
 const mockPush = jest.fn();
+const mockSetParams = jest.fn();
+let mockRouteParams: { smart?: string } = {};
 const mockUpdateSettings = jest.fn();
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: mockPush, back: jest.fn() }),
+  useRouter: () => ({ push: mockPush, back: jest.fn(), setParams: mockSetParams }),
+  useLocalSearchParams: () => mockRouteParams,
 }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -118,6 +121,8 @@ describe.each(['standard', 'paper'] as const)('Planner day screen (%s)', (style)
     mockZoom = 'm30';
     mockUpdateSettings.mockClear();
     mockChanged.mockClear();
+    mockSetParams.mockClear();
+    mockRouteParams = {};
     jest.restoreAllMocks();
   });
 
@@ -503,6 +508,14 @@ describe.each(['standard', 'paper'] as const)('Planner day screen (%s)', (style)
     await fireEvent.press(screen.getByTestId(`routine-del-${group}`));
     expect(alert).toHaveBeenCalled();
     expect(repo.rows()).toHaveLength(0);
+  });
+  test('opened from the calendar widget: today, the day view and the smart bar, the link used once', async () => {
+    setup();
+    mockRouteParams = { smart: 'type' };
+    await renderIt();
+    expect(screen.getByTestId('day-bar')).toBeTruthy();
+    expect(screen.getByTestId('smart-input')).toBeTruthy();
+    expect(mockSetParams).toHaveBeenCalledWith({ smart: undefined });
   });
   test('smart bar: a phrase becomes an event on the right day, and says what it understood', async () => {
     const repo = setup();

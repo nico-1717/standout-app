@@ -144,15 +144,15 @@
               "displayName": "Focused time",
               "description": "Focused hours in the last 7 days",
               "ios": {
-                "supportedFamilies": ["systemMedium", "accessoryRectangular"]
+                "supportedFamilies": ["systemSmall", "systemMedium", "accessoryRectangular"]
               }
             },
             {
               "name": "PillsToday",
               "displayName": "Pills",
-              "description": "The pills still to take today",
+              "description": "Mark your pills as taken or skipped",
               "ios": {
-                "supportedFamilies": ["systemSmall", "systemMedium"]
+                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"]
               }
             },
             {
@@ -166,7 +166,7 @@
             {
               "name": "Projects",
               "displayName": "Projects",
-              "description": "Your projects in progress and the time focused",
+              "description": "Today's projects with their sub-projects to tick",
               "ios": {
                 "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"]
               }
@@ -182,9 +182,9 @@
             {
               "name": "PomodoroStart",
               "displayName": "Start focus",
-              "description": "Start a Pomodoro",
+              "description": "Pick a project and start a Pomodoro",
               "ios": {
-                "supportedFamilies": ["systemSmall"]
+                "supportedFamilies": ["systemSmall", "systemMedium"]
               }
             }
           ]
@@ -200,7 +200,7 @@
         "projectId": "aa78fe12-a65e-40b5-a0a9-a7b2f325dc56"
       }
     },
-    "runtimeVersion": "2026-12-widgets-2",
+    "runtimeVersion": "2026-12-widgets-3",
     "updates": {
       "url": "https://u.expo.dev/aa78fe12-a65e-40b5-a0a9-a7b2f325dc56",
       "fallbackToCacheTimeout": 0

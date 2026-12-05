@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Animated from 'react-native-reanimated';
 import { GestureDetector } from 'react-native-gesture-handler';
@@ -92,6 +92,22 @@ export default function PlannerScreen() {
   }, [loadWeather]);
   const [date, setDate] = useState(today);
   const [mode, setMode] = useState<'day' | 'week' | 'month'>('day');
+  // opened from the calendar widget's + (type) or microphone (speak): today, day view, the smart bar ready
+  const { smart: smartParam } = useLocalSearchParams<{ smart?: string }>();
+  const [wake, setWake] = useState<'type' | 'mic' | null>(null);
+  const [seenSmart, setSeenSmart] = useState<string | undefined>(undefined);
+  if (smartParam !== seenSmart) {
+    setSeenSmart(smartParam);
+    if (smartParam === 'type' || smartParam === 'mic') {
+      setMode('day');
+      setDate(localToday());
+      setWake(smartParam);
+    }
+  }
+  useEffect(() => {
+    // the link is used once: the next tap on the widget works again
+    if (smartParam) router.setParams({ smart: undefined });
+  }, [smartParam, router]);
   const [note, setNote] = useState<SmartNote | null>(null);
   const [unclear, setUnclear] = useState(false);
   const noteSeq = useRef(0);
@@ -565,7 +581,12 @@ export default function PlannerScreen() {
       onLayout={(e) => measured(d, 'bar', e.nativeEvent.layout.height)}
       style={{ paddingHorizontal: 12, paddingBottom: 6, backgroundColor: pt.page }}
     >
-      <SmartBar pt={pt} onSubmit={smartSubmit} />
+      <SmartBar
+        pt={pt}
+        onSubmit={smartSubmit}
+        wake={cur ? wake : null}
+        onWoken={() => setWake(null)}
+      />
       {cur && unclear ? (
         <Text
           testID="smart-unclear"

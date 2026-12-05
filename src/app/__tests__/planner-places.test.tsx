@@ -16,7 +16,10 @@ let mockServices: unknown;
 const mockAccount = { placeSearch: jest.fn(), placeDetails: jest.fn() };
 let mockOpenURL: jest.SpyInstance;
 
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn(), back: jest.fn() }) }));
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: jest.fn(), back: jest.fn(), setParams: jest.fn() }),
+  useLocalSearchParams: () => ({}),
+}));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));

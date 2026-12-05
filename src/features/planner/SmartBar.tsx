@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Keyboard, Pressable, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -10,10 +10,17 @@ import type { PlannerTheme } from './plannerTheme';
 import type { SmartParsed } from './smart';
 
 /** La barra intelligente (.pl-smart): si scrive (o si detta) «domani pranzo 15» e nasce l'evento. */
-export function SmartBar(p: { pt: PlannerTheme; onSubmit: (text: string) => boolean }) {
+export function SmartBar(p: {
+  pt: PlannerTheme;
+  onSubmit: (text: string) => boolean;
+  /** opened from the widget: put the cursor in the field ('type') or start listening ('mic') */
+  wake?: 'type' | 'mic' | null;
+  onWoken?: () => void;
+}) {
   const { t, i18n } = useTranslation();
   const { pt } = p;
   const [text, setText] = useState('');
+  const input = useRef<ComponentRef<typeof TextInput> | null>(null);
   const go = (value: string) => {
     if (!value.trim()) return;
     // se la frase non basta per un titolo, il testo resta lì per correggerlo
@@ -31,6 +38,18 @@ export function SmartBar(p: { pt: PlannerTheme; onSubmit: (text: string) => bool
     onFinal: setText,
     onStop: (heard) => go(heard),
   });
+  const { wake, onWoken } = p;
+  useEffect(() => {
+    if (!wake) return;
+    // a short wait: the screen is still opening when the app is launched from the widget
+    const timer = setTimeout(() => {
+      if (wake === 'mic') mic.start();
+      else input.current?.focus();
+      onWoken?.();
+    }, 450);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when a new wake arrives
+  }, [wake]);
   const round = {
     width: 30,
     height: 30,
@@ -55,6 +74,7 @@ export function SmartBar(p: { pt: PlannerTheme; onSubmit: (text: string) => bool
       }}
     >
       <TextInput
+        ref={input}
         testID="smart-input"
         value={text}
         onChangeText={setText}

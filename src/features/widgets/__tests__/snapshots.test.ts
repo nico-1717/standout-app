@@ -147,9 +147,10 @@ describe('widgets: pills', () => {
     const snap = pillsSnapshot(pills, NOW);
     expect(snap.totalCount).toBe(2);
     expect(snap.takenCount).toBe(1);
-    expect(snap.rows.map((r) => [r.time, r.taken])).toEqual([
-      ['08:00', true],
-      ['20:00', false],
+    // the ones still to take come first
+    expect(snap.rows.map((r) => [r.time, r.status])).toEqual([
+      ['20:00', 'pending'],
+      ['08:00', 'taken'],
     ]);
   });
 });
@@ -171,7 +172,9 @@ describe('widgets: flashcards', () => {
     expect(snap.decks.map((d) => d.name)).toEqual(['History', 'Maths']);
     expect(snap.deckId).toBe(maths);
     // the card of the deck inside Maths belongs to Maths
-    expect(snap.cards.filter((c) => c.deck === maths).map((c) => c.q)).toEqual(['2 + 2']);
+    expect(snap.cards.filter((c) => c.deck === maths).map((c) => c.q[0]!.runs[0]!.t)).toEqual([
+      '2 + 2',
+    ]);
     expect(snap.cards.filter((c) => c.deck === history)).toHaveLength(1);
   });
 
@@ -205,9 +208,22 @@ describe('widgets: projects and note', () => {
     projects.setStatus(done, 'completed');
     expect(a).toBeTruthy();
 
+    const sub = projects.create({ name: 'Beta chapter', parent: b })!;
+    const subDone = projects.create({ name: 'Beta intro', parent: b })!;
+    projects.setStatus(subDone, 'completed');
+
+    // no plan for today: the main projects in progress, favourites first, with their sub-projects
     const snap = projectsSnapshot(projects);
-    expect(snap.activeCount).toBe(2);
-    expect(snap.rows.map((r) => r.name)).toEqual(['Beta', 'Alpha']);
+    expect(snap.planned).toBe(false);
+    expect(snap.groups.map((g) => g.name)).toEqual(['Beta', 'Alpha']);
+    // a finished sub-project stays, ticked
+    expect(snap.groups[0]!.subs).toHaveLength(2);
+    expect(snap.groups[0]!.subs).toEqual(
+      expect.arrayContaining([
+        { id: sub, name: 'Beta chapter', done: false },
+        { id: subDone, name: 'Beta intro', done: true },
+      ]),
+    );
   });
 
   it('shows the note without the spaces around it', () => {

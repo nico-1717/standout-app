@@ -27,7 +27,7 @@ const mockUpdate = jest.fn((patch: Partial<PomodoroSettings>) => {
 
 let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ back: mockBack, push: jest.fn() }),
+  useRouter: () => ({ back: mockBack, push: jest.fn(), setParams: jest.fn() }),
   useLocalSearchParams: () => mockParams,
   useFocusEffect: (cb: () => void | (() => void)) => {
     const { useEffect } = jest.requireActual('react');
@@ -144,6 +144,24 @@ describe('Pomodoro screen', () => {
     const s = pomodoro.active();
     expect(s).toMatchObject({ project_uuid: a, planned_duration_min: 10, mode: 0 });
     expect(mockUpdate).toHaveBeenCalledWith({ last_mode: 0, last_pomodoro_duration_min: 10 });
+  });
+
+  test('from the Start focus widget: the focus starts at once on the project chosen there', async () => {
+    const { pomodoro, projects } = setup();
+    const a = projects.create({ name: 'Thesis' })!;
+    mockParams = { project: a, auto: 'now' };
+    await renderIt();
+    expect(pomodoro.active()).toMatchObject({ project_uuid: a });
+  });
+
+  test('from the widget with a focus already running: nothing new starts', async () => {
+    const { pomodoro, projects } = setup();
+    const a = projects.create({ name: 'Thesis' })!;
+    const running = pomodoro.start({ mode: 1 })!;
+    mockParams = { project: a, auto: 'now' };
+    await renderIt();
+    expect(pomodoro.active()?.uuid).toBe(running);
+    expect(pomodoro.active()?.project_uuid).toBeNull();
   });
 
   test('a finished pomodoro shows the extra time counting up, and tapping it adds it to the session', async () => {

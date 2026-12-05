@@ -1,8 +1,9 @@
 import type { Services } from '@/core/app/AppProvider';
 import { isSuccess, stateOf } from '@/features/habits/logic';
+import { localStamp } from '@/features/pills/repo';
 
-import { habitsListWidget, todoListWidget } from './widgets';
-import type { WidgetAction } from './snapshots';
+import { habitsListWidget, pillsTodayWidget, projectsWidget, todoListWidget } from './widgets';
+import type { PillAction, WidgetAction } from './snapshots';
 
 /**
  * Taps made on the home screen. The widget already shows the result; here the app saves it in its database.
@@ -10,7 +11,7 @@ import type { WidgetAction } from './snapshots';
  * Returns how many changes it made.
  */
 export async function applyWidgetActions(
-  s: Pick<Services, 'habits' | 'tasks'>,
+  s: Pick<Services, 'habits' | 'tasks' | 'pills' | 'projects'>,
   today: string,
 ): Promise<number> {
   let changes = 0;
@@ -26,12 +27,40 @@ export async function applyWidgetActions(
   }
   const todos = await pendingOf(() => todoListWidget.getTimeline());
   for (const a of todos) {
-    if (a.done && s.tasks.get(a.id)?.is_done === 0) {
-      s.tasks.update(a.id, { is_done: true });
+    const task = s.tasks.get(a.id);
+    if (task && (task.is_done === 1) !== a.done) {
+      s.tasks.update(a.id, { is_done: a.done });
       changes++;
     }
   }
+  const subs = await pendingOf(() => projectsWidget.getTimeline());
+  for (const a of subs) {
+    const p = s.projects.get(a.id);
+    if (p && (p.status === 'completed') !== a.done) {
+      s.projects.setStatus(a.id, a.done ? 'completed' : 'in_progress');
+      changes++;
+    }
+  }
+  for (const a of await pillActions()) {
+    const dose = s.pills.dose(a.id);
+    if (!dose || dose.status === a.status) continue;
+    s.pills.setStatus(
+      a.id,
+      a.status,
+      a.status === 'taken' ? localStamp(new Date(a.at)) : undefined,
+    );
+    changes++;
+  }
   return changes;
+}
+
+async function pillActions(): Promise<PillAction[]> {
+  try {
+    const entries = await pillsTodayWidget.getTimeline();
+    return entries.flatMap((e) => e.props.pending ?? []);
+  } catch {
+    return [];
+  }
 }
 
 async function pendingOf(

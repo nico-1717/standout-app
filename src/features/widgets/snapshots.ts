@@ -8,17 +8,21 @@ import {
 } from '@/features/habits/logic';
 import type { Habit, HabitLog } from '@/features/habits/logic';
 import type { HabitsRepo } from '@/features/habits/repo';
-import { plainText } from '@/features/flashcards/cardList';
 import { deckBranch } from '@/features/flashcards/logic';
 import type { FlashcardsRepo } from '@/features/flashcards/repo';
 import type { QuickNoteStore } from '@/features/notes/quickNote';
 import type { PlannerRepo } from '@/features/planner/repo';
 import type { PillsRepo } from '@/features/pills/repo';
+import type { PlanRepo } from '@/features/plan/repo';
+import { todayView } from '@/features/plan/view';
 import type { PomodoroRepo } from '@/features/pomodoro/repo';
 import type { ProjectsRepo } from '@/features/projects/repo';
 import { elapsedSeconds } from '@/features/pomodoro/logic';
 import { groupOf, localNow, localToday, sortLikeSite, visibleTasks } from '@/features/tasks/groups';
 import type { TasksRepo } from '@/features/tasks/repo';
+
+import { docToRich, isEmptyRich } from './richText';
+import type { RichLine } from './richText';
 
 /**
  * What the home screen widgets show. Plain data only (it is sent to the widget as JSON): the app builds
@@ -51,7 +55,7 @@ export type HabitsSnapshot = {
 /** A tap on the home screen: the widget shows it at once, the app saves it the next time it runs. */
 export type WidgetAction = { id: string; done: boolean };
 
-export type TodoRow = { id: string; title: string; time: string; late: boolean };
+export type TodoRow = { id: string; title: string; time: string; late: boolean; done: boolean };
 
 export type TodoSnapshot = {
   /** open tasks that are late or due today */
@@ -94,14 +98,20 @@ export type FocusSnapshot = {
   days: { label: string; seconds: number; today: boolean }[];
   /** a session is running now */
   running: boolean;
+  /** the projects you can start a focus on from the widget (recent first) */
+  projects: { id: string; name: string; color: string }[];
 };
 
-export type PillRow = { id: string; name: string; time: string; taken: boolean; late: boolean };
+export type PillStatus = 'pending' | 'taken' | 'skipped';
+export type PillRow = { id: string; name: string; time: string; status: PillStatus; late: boolean };
+/** A pill marked on the home screen: what was chosen and when (ms), so the app saves the right time. */
+export type PillAction = { id: string; status: PillStatus; at: number };
 
 export type PillsSnapshot = {
   takenCount: number;
   totalCount: number;
   rows: PillRow[];
+  pending: PillAction[];
 };
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -171,17 +181,24 @@ export function todoSnapshot(tasks: TasksRepo, now: Date = new Date(), maxRows =
     const g = groupOf(t, today, clock);
     return g === 'ritardo' || g === 'oggi';
   });
-  return {
-    dueCount: due.length,
-    openCount: open.length,
-    rows: open.slice(0, maxRows).map((t) => ({
-      id: t.uuid,
-      title: t.title,
-      time: t.due_time ? t.due_time.slice(0, 5) : '',
-      late: groupOf(t, today, clock) === 'ritardo',
-    })),
-    pending: [],
-  };
+  // what was ticked today stays in the list, crossed out, after the open ones
+  const doneToday = tasks
+    .list('todo')
+    .filter(
+      (t) => t.is_done && !t.parent_uuid && t.done_at && localToday(new Date(t.done_at)) === today,
+    );
+  const rows: TodoRow[] = open.slice(0, maxRows).map((t) => ({
+    id: t.uuid,
+    title: t.title,
+    time: t.due_time ? t.due_time.slice(0, 5) : '',
+    late: groupOf(t, today, clock) === 'ritardo',
+    done: false,
+  }));
+  for (const t of doneToday) {
+    if (rows.length >= maxRows) break;
+    rows.push({ id: t.uuid, title: t.title, time: '', late: false, done: true });
+  }
+  return { dueCount: due.length, openCount: open.length, rows, pending: [] };
 }
 
 export function calendarSnapshot(
@@ -254,7 +271,11 @@ export function calendarSnapshot(
   };
 }
 
-export function focusSnapshot(pomodoro: PomodoroRepo, now: Date = new Date()): FocusSnapshot {
+export function focusSnapshot(
+  pomodoro: PomodoroRepo,
+  now: Date = new Date(),
+  projects?: ProjectsRepo,
+): FocusSnapshot {
   const today = localToday(now);
   const from = addDays(today, -6);
   const sessions = pomodoro.between(from, today);
@@ -275,7 +296,40 @@ export function focusSnapshot(pomodoro: PomodoroRepo, now: Date = new Date()): F
     todaySeconds: seconds.get(today) ?? 0,
     days,
     running: pomodoro.active() !== null,
+    projects: projects ? focusProjects(pomodoro, projects, now) : [],
   };
+}
+
+/** The projects for "Start focus": the ones focused on in the last 30 days (most recent first), then favourites. */
+function focusProjects(
+  pomodoro: PomodoroRepo,
+  projects: ProjectsRepo,
+  now: Date,
+  max = 6,
+): FocusSnapshot['projects'] {
+  const today = localToday(now);
+  const open = new Map(
+    projects
+      .all()
+      .filter((p) => p.status !== 'completed')
+      .map((p) => [p.uuid, p]),
+  );
+  const order: string[] = [];
+  const recent = pomodoro
+    .between(addDays(today, -30), today)
+    .slice()
+    .sort((a, b) => (a.start_time < b.start_time ? 1 : -1));
+  for (const s of recent) {
+    const id = s.project_uuid;
+    if (id && open.has(id) && !order.includes(id)) order.push(id);
+  }
+  for (const p of open.values()) if (p.is_favorite && !order.includes(p.uuid)) order.push(p.uuid);
+  for (const p of open.values())
+    if (p.status === 'in_progress' && !order.includes(p.uuid)) order.push(p.uuid);
+  return order.slice(0, max).map((id) => {
+    const p = open.get(id)!;
+    return { id, name: p.name, color: p.color || '#8E8E93' };
+  });
 }
 
 export function pillsSnapshot(
@@ -290,14 +344,18 @@ export function pillsSnapshot(
       id: d.uuid,
       name: d.name,
       time: d.due_time.slice(0, 5),
-      taken: false,
+      status: 'pending' as const,
       late: true,
     })),
-    ...day.doses.map((d) => ({
+    // the ones still to take first, then the ones already marked
+    ...[
+      ...day.doses.filter((d) => d.status === 'pending'),
+      ...day.doses.filter((d) => d.status !== 'pending'),
+    ].map((d) => ({
       id: d.uuid,
       name: d.name,
       time: d.due_time.slice(0, 5),
-      taken: d.status === 'taken',
+      status: d.status,
       late: false,
     })),
   ];
@@ -305,13 +363,14 @@ export function pillsSnapshot(
     takenCount: day.doses.filter((d) => d.status === 'taken').length,
     totalCount: day.doses.length,
     rows: rows.slice(0, maxRows),
+    pending: [],
   };
 }
 
 /* ---------------- flashcards: a few random cards, the deck is chosen on the widget ---------------- */
 
 export type WidgetDeck = { id: string; name: string; color: string };
-export type WidgetCard = { id: string; deck: string; q: string; a: string };
+export type WidgetCard = { id: string; deck: string; q: RichLine[]; a: RichLine[] };
 
 export type FlashcardsSnapshot = {
   /** the main decks you can choose from (the first one is shown when nothing was chosen) */
@@ -324,12 +383,8 @@ export type FlashcardsSnapshot = {
   showAnswer: boolean;
 };
 
-const CARD_TEXT_MAX = 220;
 const CARDS_PER_DECK = 10;
 const DECKS_MAX = 4;
-
-const clip = (text: string): string =>
-  text.length > CARD_TEXT_MAX ? text.slice(0, CARD_TEXT_MAX - 1).trimEnd() + '…' : text;
 
 /** Fisher-Yates on a copy; `random` is only replaced in tests. */
 function shuffled<T>(items: readonly T[], random: () => number): T[] {
@@ -361,9 +416,9 @@ export function flashcardsSnapshot(
     const pool: WidgetCard[] = [];
     for (const id of deckBranch(all, d.uuid)) {
       for (const c of flashcards.cards(id)) {
-        const q = plainText(c.question_desc);
-        if (q === '') continue;
-        pool.push({ id: c.uuid, deck: d.uuid, q: clip(q), a: clip(plainText(c.answer_desc)) });
+        const q = docToRich(c.question_desc, 240, 8);
+        if (isEmptyRich(q)) continue;
+        pool.push({ id: c.uuid, deck: d.uuid, q, a: docToRich(c.answer_desc) });
       }
     }
     if (pool.length === 0) continue;
@@ -374,27 +429,80 @@ export function flashcardsSnapshot(
   return { decks, deckId, cards, index: 0, showAnswer: false };
 }
 
-/* ---------------- projects ---------------- */
+/* ---------------- projects: today's projects, each with its sub-projects to tick ---------------- */
 
-export type ProjectRow = { id: string; name: string; color: string; seconds: number };
-export type ProjectsSnapshot = { activeCount: number; rows: ProjectRow[] };
+export type ProjectSub = { id: string; name: string; done: boolean };
+export type ProjectGroup = {
+  id: string;
+  name: string;
+  color: string;
+  /** minutes planned today and minutes already focused (0 when the project is not in today's plan) */
+  minutes: number;
+  doneMinutes: number;
+  subs: ProjectSub[];
+};
+export type ProjectsSnapshot = {
+  /** true: the projects planned for today; false: no plan today, so the projects in progress */
+  planned: boolean;
+  groups: ProjectGroup[];
+  /** sub-projects ticked in the widget that the app has not saved yet */
+  pending: WidgetAction[];
+};
 
-/** The projects in progress (favourites first), with the time focused on each one (sub-projects included). */
-export function projectsSnapshot(projects: ProjectsRepo, maxRows = 8): ProjectsSnapshot {
-  const totals = projects.totals();
-  const active = projects
-    .all()
-    .filter((p) => p.status === 'in_progress')
-    .sort((a, b) => b.is_favorite - a.is_favorite);
-  return {
-    activeCount: active.length,
-    rows: active.slice(0, maxRows).map((p) => ({
-      id: p.uuid,
-      name: p.name,
-      color: p.color || '#8E8E93',
-      seconds: totals.get(p.uuid) ?? 0,
-    })),
-  };
+/**
+ * The projects of today's plan (the same blocks as the plan's "Today"), each with its direct sub-projects;
+ * without a plan for today, the projects in progress (favourites first). Sub-projects finished today stay,
+ * ticked, so a tap on the widget does not make them disappear.
+ */
+export function projectsSnapshot(
+  projects: ProjectsRepo,
+  plan?: PlanRepo,
+  maxGroups = 4,
+  maxSubs = 8,
+): ProjectsSnapshot {
+  const all = projects.all();
+  const childrenOf = (id: string): ProjectSub[] =>
+    all
+      .filter((p) => p.parent_uuid === id)
+      .map((p) => ({ id: p.uuid, name: p.name, done: p.status === 'completed' }))
+      .slice(0, maxSubs);
+  const byId = new Map(all.map((p) => [p.uuid, p]));
+  const groups: ProjectGroup[] = [];
+  if (plan) {
+    try {
+      for (const b of todayView(plan, all).blocks) {
+        if (groups.some((g) => g.id === b.project)) continue;
+        groups.push({
+          id: b.project,
+          name: b.name,
+          color: b.color || '#8E8E93',
+          minutes: b.minutes,
+          doneMinutes: b.done,
+          subs: childrenOf(b.project),
+        });
+        if (groups.length >= maxGroups) break;
+      }
+    } catch {
+      // a broken plan leaves the widget with the projects in progress
+    }
+  }
+  const planned = groups.length > 0;
+  if (!planned) {
+    const active = all
+      .filter((p) => p.status === 'in_progress' && (!p.parent_uuid || !byId.has(p.parent_uuid)))
+      .sort((a, b) => b.is_favorite - a.is_favorite);
+    for (const p of active.slice(0, maxGroups)) {
+      groups.push({
+        id: p.uuid,
+        name: p.name,
+        color: p.color || '#8E8E93',
+        minutes: 0,
+        doneMinutes: 0,
+        subs: childrenOf(p.uuid),
+      });
+    }
+  }
+  return { planned, groups, pending: [] };
 }
 
 /* ---------------- the quick note ---------------- */

@@ -82,6 +82,24 @@ export default function PomodoroScreen() {
     typeof projectParam === 'string' ? projectParam : null,
   );
   const [picking, setPicking] = useState(false);
+  /** «Start focus» on the widget: start now, on the project chosen there (null = no project) */
+  const [widgetStart, setWidgetStart] = useState<{ n: number; project: string | null } | null>(
+    null,
+  );
+  const [seenAuto, setSeenAuto] = useState<string | undefined>(undefined);
+  if (autoParam !== seenAuto) {
+    setSeenAuto(autoParam);
+    // a focus or a break already running: the widget only opens the timer
+    const busy = !!services?.pomodoro.active() || !!pomodoroSettings.current_break;
+    if (autoParam === 'now' && !busy) {
+      const chosen = typeof projectParam === 'string' && projectParam !== '' ? projectParam : null;
+      setWidgetStart((w) => ({ n: (w?.n ?? 0) + 1, project: chosen }));
+    }
+  }
+  useEffect(() => {
+    // the link is used once: the next tap on the widget works again
+    if (autoParam === 'now') router.setParams({ auto: undefined, project: undefined });
+  }, [autoParam, router]);
   const [durOpen, setDurOpen] = useState(false);
   /** il popup aperto: la scelta dello stop, la conferma dello scarto, la domanda sulla sessione brevissima, «tempo aggiunto» */
   const [popup, setPopup] = useState<null | 'stop' | 'discard' | 'short' | 'extend'>(null);
@@ -159,12 +177,14 @@ export default function PomodoroScreen() {
       void scheduleAlarm(new Date(Date.now() + left * 1000), alarmText(t('pomodoro.concluso')));
   };
 
-  const start = async () => {
+  const start = async (projectOverride?: string | null) => {
     void askPermission();
+    const projectUuid = projectOverride !== undefined ? projectOverride : project;
+    if (projectOverride !== undefined) setProject(projectOverride);
     const id = services.pomodoro.start({
       mode,
       plannedMin: mode === 0 ? minutes : undefined,
-      projectUuid: project,
+      projectUuid,
     });
     if (!id) return;
     updatePomodoroSettings(
@@ -578,7 +598,7 @@ export default function PomodoroScreen() {
         kind="play"
         testID="pomodoro-start"
         label={t('pomodoro.start')}
-        onPress={start}
+        onPress={() => void start()}
         large
         accent={accent}
       />
@@ -593,6 +613,16 @@ export default function PomodoroScreen() {
     <View style={{ flex: 1, backgroundColor: th.bg }}>
       {autoParam === '1' && fromPlan && !active && !brk ? (
         <AutoStart go={() => void start()} />
+      ) : null}
+      {widgetStart && !active && !brk ? (
+        <AutoStart
+          key={'w' + widgetStart.n}
+          go={() => {
+            const chosen = widgetStart.project;
+            setWidgetStart(null);
+            void start(chosen);
+          }}
+        />
       ) : null}
       <LinearGradient
         pointerEvents="none"

@@ -35,7 +35,15 @@ import {
 export async function syncWidgets(
   s: Pick<
     Services,
-    'habits' | 'tasks' | 'planner' | 'pomodoro' | 'pills' | 'flashcards' | 'projects' | 'notes'
+    | 'habits'
+    | 'tasks'
+    | 'planner'
+    | 'pomodoro'
+    | 'pills'
+    | 'flashcards'
+    | 'projects'
+    | 'notes'
+    | 'plan'
   >,
   onSaved?: () => void,
 ): Promise<void> {
@@ -63,12 +71,12 @@ export async function syncWidgets(
   run('todo', () => todoListWidget.updateSnapshot(todoSnapshot(s.tasks, now)));
   run('calendar', () => calendarNextWidget.updateSnapshot(calendarSnapshot(s.planner, now)));
   run('focus', () => {
-    const snap = focusSnapshot(s.pomodoro, now);
+    const snap = focusSnapshot(s.pomodoro, now, s.projects);
     focusWeekWidget.updateSnapshot(snap);
     pomodoroStartWidget.updateSnapshot(snap);
   });
   run('pills', () => pillsTodayWidget.updateSnapshot(pillsSnapshot(s.pills, now)));
-  run('projects', () => projectsWidget.updateSnapshot(projectsSnapshot(s.projects)));
+  run('projects', () => projectsWidget.updateSnapshot(projectsSnapshot(s.projects, s.plan)));
   run('note', () => quickNoteWidget.updateSnapshot(noteSnapshot(s.notes)));
   // the deck chosen on the widget is kept; the cards are new every time
   const chosen = await chosenDeck();
