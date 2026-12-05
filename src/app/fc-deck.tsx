@@ -8,6 +8,11 @@ import { useTranslation } from 'react-i18next';
 import { useApp } from '@/core/app/AppProvider';
 import { useTheme, type Theme } from '@/core/theme/ThemeProvider';
 import { CardViewer } from '@/features/flashcards/CardViewer';
+import { sourceForDeck } from '@/features/flashcards/deckSource';
+import { PasteImport } from '@/features/flashcards/PasteImport';
+import { MAX_LINK_JOBS, attachLinkImages, type LinkJob } from '@/features/flashcards/linkImages';
+import type { ImportedCard } from '@/features/flashcards/smartImport';
+import { langFlag, langName } from '@/features/languages/langs';
 import { DeckIcon } from '@/features/flashcards/DeckIcon';
 import {
   DashedBar,
@@ -75,7 +80,8 @@ const SORT_LABELS: Record<CardSort, string> = {
 /** La scheda di una categoria: nome, padre, colore, icona, esame, fissata/archiviata, note; sottocategorie e carte. */
 export default function DeckScreen() {
   const th = useTheme();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const uiLang = i18n.language.startsWith('en') ? 'en' : 'it';
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -103,11 +109,27 @@ export default function DeckScreen() {
   const [menu, setMenu] = useState<'level' | 'sort' | null>(null);
   const ht = useMemo(() => habitsTheme(th.scheme, undefined, th.style), [th.scheme, th.style]);
   const [linkProblem, setLinkProblem] = useState<string | null>(null);
+  // language categories: the + adds a word here, «insert» pastes a list of words
+  const [adding, setAdding] = useState(false);
+  const [pasting, setPasting] = useState(false);
+  const [word, setWord] = useState('');
+  const [translation, setTranslation] = useState('');
+  const [imported, setImported] = useState<number | null>(null);
+  const [pictures, setPictures] = useState<{
+    done: number;
+    total: number;
+    added: number | null;
+  } | null>(null);
 
+  // a language category is shown by this same page (as on the website): only where the data comes from changes
+  const src = useMemo(
+    () => (services && typeof id === 'string' ? sourceForDeck(services, id) : null),
+    [services, id],
+  );
   const data = useMemo(() => {
     void version;
-    if (!services || typeof id !== 'string') return null;
-    const repo = services.flashcards;
+    if (!services || !src || typeof id !== 'string') return null;
+    const repo = src;
     const deck = repo.deck(id);
     if (!deck) return null;
     const decks = repo.decks();
@@ -123,26 +145,26 @@ export default function DeckScreen() {
       deck,
       decks,
       subs,
-      examples: services.study.examplesFor([
+      examples: repo.examplesFor([
         ...cards.map((c) => c.uuid),
         ...[...subs.values()].flat().map((k) => k.uuid),
       ]),
-      subLevels: services.games.childLevels([...subs.values()].flat().map((k) => k.uuid)),
+      subLevels: repo.games.childLevels([...subs.values()].flat().map((k) => k.uuid)),
       kids: decks.filter((d) => d.parent_uuid === id).sort(compareDecks),
       cards,
       counts: repo.cardCounts(),
       canDelete: repo.canDeleteDeck(id),
-      levels: services.games.cardLevels(cards),
+      levels: repo.games.cardLevels(cards),
       childCounts,
-      learnt: services.study.learnt(),
-      favorites: services.study.favorites(),
+      learnt: repo.learnt(),
+      favorites: repo.favorites(),
       questions: repo.questionCounts(),
       branchCards: repo.branchCardCount(id),
-      games: services.games.deckStats().get(id)?.games ?? 0,
+      games: repo.games.deckStats().get(id)?.games ?? 0,
     };
-  }, [services, version, id]);
+  }, [services, src, version, id]);
 
-  if (!services || typeof id !== 'string') return null;
+  if (!services || !src || typeof id !== 'string') return null;
   if (!data) {
     // la categoria non c'è (più): si torna indietro
     return (
@@ -172,7 +194,7 @@ export default function DeckScreen() {
   const passes =
     filter === 'dup'
       ? (c: (typeof data.cards)[number]) => isDuplicateCard(c, data.questions)
-      : services.games.cardFilter(filter);
+      : src.games.cardFilter(filter);
   const byStatus = filter === 'all' ? data.cards : data.cards.filter(passes);
   const cards = filterCards(byStatus, levels, { text, level, sort });
   const perLevel = levelCounts(byStatus, levels);
@@ -181,10 +203,10 @@ export default function DeckScreen() {
     ? cards.flatMap((c) => [
         ...(isTitleCard(c, childCounts.get(c.uuid) ?? 0)
           ? []
-          : [{ uuid: c.uuid, sub: false, view: studyView(c) }]),
-        ...services.flashcards
+          : [{ uuid: c.uuid, sub: false, parent: c.uuid, view: studyView(c) }]),
+        ...src
           .subcards(c.uuid)
-          .map((sc) => ({ uuid: sc.uuid, sub: true, view: studyView(sc) })),
+          .map((sc) => ({ uuid: sc.uuid, sub: true, parent: c.uuid, view: studyView(sc) })),
       ])
     : [];
   const stopSelecting = () => {
@@ -192,7 +214,9 @@ export default function DeckScreen() {
     setPicked(new Set());
     setBulk(null);
   };
-  const repo = services.flashcards;
+  const repo = src;
+  const vocab = src.vocab;
+  const course = src.course;
   const map = deckMap(decks);
   const crumbs = deckPath(map, id);
   const rich = !!deck.notes && isRichNote(deck.notes);
@@ -201,9 +225,12 @@ export default function DeckScreen() {
 
   // il progetto collegato alla categoria (o al primo antenato collegato), come il sito
   const prjChain = [id, ...[...crumbs].reverse().map((c) => c.uuid)];
-  const prjLink = prjChain
-    .map((u) => ({ via: u !== id, uuid: repo.linkedProject(u) }))
-    .find((x) => x.uuid !== null);
+  // a language course has one project of its own, not one per category: no project chip there
+  const prjLink = vocab
+    ? undefined
+    : prjChain
+        .map((u) => ({ via: u !== id, uuid: services.flashcards.linkedProject(u) }))
+        .find((x) => x.uuid !== null);
   const prjRow = prjLink?.uuid ? services.projects.get(prjLink.uuid) : null;
   const prjParent = prjRow?.parent_uuid ? services.projects.get(prjRow.parent_uuid) : null;
   const linkedPrj = prjRow
@@ -224,7 +251,7 @@ export default function DeckScreen() {
   const chipText = { color: '#fff', fontSize: 11, fontWeight: '800' as const };
   const pickProject = (uuid: string | null) => {
     if (!uuid) return;
-    const c = repo.deckLinkConflict(id, uuid);
+    const c = services.flashcards.deckLinkConflict(id, uuid);
     if (c) {
       setLinkProblem(
         t(CONFLICT_KEY[c.kind], {
@@ -234,7 +261,7 @@ export default function DeckScreen() {
       );
       return;
     }
-    if (repo.linkDeck(uuid, id)) {
+    if (services.flashcards.linkDeck(uuid, id)) {
       changed();
       setLinkOpen(false);
     }
@@ -254,12 +281,77 @@ export default function DeckScreen() {
     setNote(null);
     changed();
   };
-  const open = (d: Deck) => router.push({ pathname: '/fc-deck', params: { id: d.uuid } });
+  const open = (d: Deck) =>
+    router.push({ pathname: vocab ? '/lang-deck' : '/fc-deck', params: { id: d.uuid } });
+  // where a card opens: the card page for study, the word page for a language
+  const openCard = (uuid: string, child: boolean, parent?: string) => {
+    if (vocab) {
+      // a sub-word is edited on its parent word's page
+      router.push({ pathname: '/lang-word', params: { id: child && parent ? parent : uuid } });
+      return;
+    }
+    router.push({ pathname: '/fc-card', params: child ? { sub: uuid } : { id: uuid } });
+  };
+  const playHere = () =>
+    router.push({
+      pathname: '/fc-setup',
+      params: course ? { preselect: id, course } : { preselect: id },
+    });
   const autoIcon = iconFromName(deck.name);
 
   const tone = catTones(deck.color);
+  // the two sides: question and answer for study, the two languages (with their flags) for a language course
+  const langCourse = course ? services.languages.course(course) : null;
+  const sideLabel = (side: 'q' | 'a') => {
+    if (!langCourse) return t(side === 'q' ? 'fc.ifc_domanda' : 'fc.ifc_risposta');
+    const code = side === 'q' ? langCourse.learn_lang : langCourse.known_lang;
+    return `${langFlag(code)} ${langName(code, uiLang, false)}`;
+  };
+  const vocabOptions = langCourse
+    ? {
+        learn: { name: langName(langCourse.learn_lang, uiLang), code: langCourse.learn_lang },
+        known: { name: langName(langCourse.known_lang, uiLang), code: langCourse.known_lang },
+      }
+    : undefined;
+  const addWord = () => {
+    if (services.languages.addWord(id, { word, translation })) {
+      setWord('');
+      setTranslation('');
+      changed();
+    }
+  };
+  const importWords = (list: ImportedCard[]) => {
+    let n = 0;
+    const jobs: LinkJob[] = [];
+    for (const c of list) {
+      const uuid = services.languages.addWord(id, {
+        word: c.q,
+        translation: c.a,
+        meaning: c.m,
+        notes: c.n,
+      });
+      if (!uuid) continue;
+      if (c.ex) services.languages.addExample(uuid, false, c.ex);
+      if (c.imgLink) jobs.push({ table: 'fc_vocab_cards', uuid, slot: 'image', url: c.imgLink });
+      n += 1;
+    }
+    if (n > 0) changed();
+    setImported(n);
+    if (jobs.length > 0) void fetchPictures(jobs);
+    return n;
+  };
+  // the pictures of the links come after, one at a time: the words are already there
+  const fetchPictures = async (jobs: LinkJob[]) => {
+    setPictures({ done: 0, total: Math.min(jobs.length, MAX_LINK_JOBS), added: null });
+    const r = await attachLinkImages(services.media, jobs, (done, total) =>
+      setPictures({ done, total, added: null }),
+    );
+    if (r.added > 0) services.scheduler.trigger(0);
+    setPictures({ done: r.total, total: r.total, added: r.added });
+    changed();
+  };
   const toggleLearnt = (uuid: string, isChild = false) => {
-    services.study.setLearnt(uuid, isChild, !learnt.has(uuid));
+    repo.setLearnt(uuid, isChild, !learnt.has(uuid));
     changed();
   };
   const addSub = () => {
@@ -301,11 +393,11 @@ export default function DeckScreen() {
     const lvl = child ? subLevels.get(c.uuid) : levels.get(c.uuid);
     const pressCard = () => {
       if (child) {
-        if (!selecting) router.push({ pathname: '/fc-card', params: { sub: c.uuid } });
+        if (!selecting) openCard(c.uuid, true, 'parent_uuid' in c ? c.parent_uuid : undefined);
         return;
       }
       if (!selecting) {
-        router.push({ pathname: '/fc-card', params: { id: c.uuid } });
+        openCard(c.uuid, false);
         return;
       }
       const next = new Set(picked);
@@ -400,7 +492,7 @@ export default function DeckScreen() {
               accessibilityState={{ selected: isFav }}
               hitSlop={6}
               onPress={() => {
-                services.study.setFavorite(c.uuid, child, !isFav);
+                repo.setFavorite(c.uuid, child, !isFav);
                 changed();
               }}
               style={{
@@ -470,7 +562,7 @@ export default function DeckScreen() {
           <>
             <DeckCardSide
               testID={`fcd-q-${c.uuid}`}
-              label={t('fc.ifc_domanda')}
+              label={sideLabel('q')}
               raw={c.question_desc}
               image={c.question_image}
               audio={c.question_audio}
@@ -480,13 +572,14 @@ export default function DeckScreen() {
             />
             <DeckCardSide
               testID={`fcd-a-${c.uuid}`}
-              label={t('fc.ifc_risposta')}
+              label={sideLabel('a')}
               raw={c.answer_desc}
               image={c.answer_image}
               audio={c.answer_audio}
               full={localPrefs.fcFullCards}
               onPress={pressCard}
             />
+            {vocab ? <WordExtra extra={repo.extra(c.uuid)} th={th} t={t} /> : null}
             <DeckExamples
               testID={`fcd-ex-${c.uuid}`}
               examples={examples.get(c.uuid) ?? []}
@@ -583,7 +676,7 @@ export default function DeckScreen() {
                     {linkedPrj.leaf}
                   </Text>
                 </Pressable>
-              ) : (
+              ) : vocab ? null : (
                 <Pressable
                   testID="fcd-project-link"
                   accessibilityRole="button"
@@ -631,7 +724,11 @@ export default function DeckScreen() {
               accessibilityRole="button"
               accessibilityLabel={t('fc.vis_partite_mazzo')}
               hitSlop={6}
-              onPress={() => router.push('/fc-history')}
+              onPress={() =>
+                router.push(
+                  course ? { pathname: '/fc-history', params: { course } } : '/fc-history',
+                )
+              }
               style={{
                 width: 38,
                 height: 38,
@@ -682,7 +779,11 @@ export default function DeckScreen() {
               accessibilityRole="button"
               accessibilityLabel={t('fc.cfc_tutte')}
               hitSlop={6}
-              onPress={() => router.dismissTo('/flashcards')}
+              onPress={() =>
+                course
+                  ? router.dismissTo({ pathname: '/lang-course', params: { id: course } })
+                  : router.dismissTo('/flashcards')
+              }
               style={{ width: 26, height: 26, alignItems: 'center', justifyContent: 'center' }}
             >
               <Glyph name="home" size={15} color={th.text2} />
@@ -758,14 +859,16 @@ export default function DeckScreen() {
             label={t('fc.app_aggiungi_carta')}
             glyph="plus"
             tone={{ from: '#FFAA4D', to: '#FF6B2C', shadow: 'rgba(255,122,26,.6)' }}
-            onPress={() => router.push({ pathname: '/fc-card', params: { deck: id } })}
+            onPress={() =>
+              vocab ? setAdding(true) : router.push({ pathname: '/fc-card', params: { deck: id } })
+            }
           />
           <RoundBtn
             th={th}
             testID="fcd-play"
             label={t('fc.cg_gioca')}
             tone={{ from: tone.light, to: tone.dark, shadow: tone.line }}
-            onPress={() => router.push({ pathname: '/fc-setup', params: { preselect: id } })}
+            onPress={playHere}
           >
             <Glyph name="play" size={16} color="#fff" fill="#fff" stroke={1.5} />
           </RoundBtn>
@@ -841,37 +944,40 @@ export default function DeckScreen() {
                     ['join', 'fcd-bulk-join', t('vocab.vi_unisci'), false],
                     ['delete', 'fcd-bulk-delete', t('comune.elimina'), true],
                   ] as const
-                ).map(([key, tid, label, danger]) => (
-                  <Pressable
-                    key={key}
-                    testID={tid}
-                    accessibilityRole="button"
-                    onPress={() => setBulk(bulk === key ? null : key)}
-                    style={{
-                      paddingVertical: 8,
-                      paddingHorizontal: 12,
-                      borderRadius: 99,
-                      backgroundColor:
-                        bulk === key
-                          ? danger
-                            ? th.red
-                            : tone.color
-                          : danger
-                            ? rgba(th.red, 0.14)
-                            : rgba(th.blue, 0.14),
-                    }}
-                  >
-                    <Text
+                )
+                  // joining cards under a father exists only in study
+                  .filter(([key]) => !(vocab && key === 'join'))
+                  .map(([key, tid, label, danger]) => (
+                    <Pressable
+                      key={key}
+                      testID={tid}
+                      accessibilityRole="button"
+                      onPress={() => setBulk(bulk === key ? null : key)}
                       style={{
-                        fontSize: 12.5,
-                        fontWeight: '800',
-                        color: bulk === key ? '#fff' : danger ? th.red : th.blue,
+                        paddingVertical: 8,
+                        paddingHorizontal: 12,
+                        borderRadius: 99,
+                        backgroundColor:
+                          bulk === key
+                            ? danger
+                              ? th.red
+                              : tone.color
+                            : danger
+                              ? rgba(th.red, 0.14)
+                              : rgba(th.blue, 0.14),
                       }}
                     >
-                      {label}
-                    </Text>
-                  </Pressable>
-                ))}
+                      <Text
+                        style={{
+                          fontSize: 12.5,
+                          fontWeight: '800',
+                          color: bulk === key ? '#fff' : danger ? th.red : th.blue,
+                        }}
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  ))}
               </ScrollView>
             ) : null}
           </View>
@@ -999,7 +1105,11 @@ export default function DeckScreen() {
             <TextButton
               testID="fcd-insert"
               label={t('fc.ifc_inserisci')}
-              onPress={() => router.push({ pathname: '/fc-insert', params: { deck: id } })}
+              onPress={() =>
+                vocab
+                  ? setPasting(true)
+                  : router.push({ pathname: '/fc-insert', params: { deck: id } })
+              }
             />
             <View style={{ gap: 6 }}>
               <SectionLabel>{t('fc.dk_data_esame')}</SectionLabel>
@@ -1498,7 +1608,7 @@ export default function DeckScreen() {
                         testID={`fcd-join-${c.uuid}`}
                         accessibilityRole="button"
                         onPress={() => {
-                          const r = repo.joinCards(c.uuid, [...picked]);
+                          const r = services.flashcards.joinCards(c.uuid, [...picked]);
                           setJoinNote(
                             [
                               t('fc.app_unite_n', { n: r.joined }),
@@ -1567,14 +1677,11 @@ export default function DeckScreen() {
                 const v = viewerDeck[i];
                 if (!v) return;
                 setViewing(false);
-                router.push({
-                  pathname: '/fc-card',
-                  params: v.sub ? { sub: v.uuid } : { id: v.uuid },
-                });
+                openCard(v.uuid, v.sub, v.parent);
               }}
               onPlay={() => {
                 setViewing(false);
-                router.push({ pathname: '/fc-setup', params: { preselect: id } });
+                playHere();
               }}
             />
           ) : null}
@@ -1612,6 +1719,87 @@ export default function DeckScreen() {
         </View>
       </ScrollView>
 
+      {vocab ? (
+        <Sheet
+          visible={adding}
+          title={t('vocab.vi_aggiungi_parola')}
+          th={ht}
+          onClose={() => setAdding(false)}
+          testID="fcd-word-sheet"
+        >
+          <View style={{ gap: 10 }}>
+            <SectionLabel>{sideLabel('q')}</SectionLabel>
+            <TextInput
+              testID="fcd-word"
+              value={word}
+              onChangeText={setWord}
+              placeholder={t('fcv.ph_parola')}
+              placeholderTextColor={th.text3}
+              autoFocus
+              style={wordInput(th)}
+            />
+            <SectionLabel>{sideLabel('a')}</SectionLabel>
+            <TextInput
+              testID="fcd-translation"
+              value={translation}
+              onChangeText={setTranslation}
+              placeholder={t('fcv.ph_traduzione')}
+              placeholderTextColor={th.text3}
+              onSubmitEditing={addWord}
+              style={wordInput(th)}
+            />
+            <PrimaryButton
+              testID="fcd-word-add"
+              label={t('vocab.vi_aggiungi_parola')}
+              disabled={!word.trim()}
+              onPress={addWord}
+            />
+            <TextButton
+              testID="fcd-word-paste"
+              label={t('fc.ibfai_sec_importa_titolo')}
+              onPress={() => {
+                setAdding(false);
+                setPasting(true);
+              }}
+            />
+          </View>
+        </Sheet>
+      ) : null}
+      {vocab ? (
+        <Sheet
+          visible={pasting}
+          title={t('fc.ibfai_sec_importa_titolo')}
+          th={ht}
+          onClose={() => {
+            setPasting(false);
+            setImported(null);
+            setPictures(null);
+          }}
+          testID="fcd-paste-sheet"
+        >
+          <View style={{ gap: 10 }}>
+            {imported !== null ? (
+              <Text testID="fcd-paste-done" style={{ color: th.green, fontWeight: '700' }}>
+                {t('fc.smi_create', { n: imported })}
+              </Text>
+            ) : null}
+            {pictures ? (
+              <Text testID="fcd-paste-pictures" style={{ color: th.text2 }}>
+                {pictures.added === null
+                  ? t('fc.smi_img_scarico', { done: pictures.done, total: pictures.total })
+                  : t('fc.smi_img_fatte', { n: pictures.added, total: pictures.total })}
+              </Text>
+            ) : null}
+            <PasteImport
+              testPrefix="fcdi"
+              vocab={vocabOptions}
+              onCreate={importWords}
+              onEdit={() => setImported(null)}
+            />
+          </View>
+        </Sheet>
+      ) : null}
+
       <DeckViewSheet
         visible={sheet}
         color={deck.color}
@@ -1623,7 +1811,8 @@ export default function DeckScreen() {
         onFullExamples={(v) => updateLocalPrefs({ fcFullExamples: v })}
         onBigEdit={() => {
           setSheet(false);
-          router.push({ pathname: '/fc-insert', params: { deck: id } });
+          if (vocab) setPasting(true);
+          else router.push({ pathname: '/fc-insert', params: { deck: id } });
         }}
         onEditDeck={() => {
           setSheet(false);
@@ -1776,5 +1965,40 @@ function ToolBtn({
         />
       ) : null}
     </Pressable>
+  );
+}
+
+const wordInput = (th: Theme) => ({
+  backgroundColor: th.surface2,
+  borderRadius: 12,
+  paddingHorizontal: 14,
+  paddingVertical: 11,
+  color: th.text,
+  fontSize: 16,
+});
+
+/** Meaning and notes of a word, under its translation (the website shows them on the answer side). */
+function WordExtra({
+  extra,
+  th,
+  t,
+}: {
+  extra: { meaning: string | null; notes: string | null } | null;
+  th: Theme;
+  t: (k: string) => string;
+}) {
+  const meaning = extra?.meaning?.trim();
+  const notes = extra?.notes?.trim();
+  if (!meaning && !notes) return null;
+  return (
+    <View style={{ gap: 4 }}>
+      {meaning ? (
+        <Text style={{ color: th.text2, fontSize: 13.5 }}>
+          <Text style={{ fontWeight: '800' }}>{t('fcv.indizio_significato')}: </Text>
+          {meaning}
+        </Text>
+      ) : null}
+      {notes ? <Text style={{ color: th.text3, fontSize: 13 }}>{notes}</Text> : null}
+    </View>
   );
 }

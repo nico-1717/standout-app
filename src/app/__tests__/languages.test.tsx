@@ -28,7 +28,7 @@ const mockChanged = jest.fn(() => {
 });
 
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: mockPush, back: mockBack }),
+  useRouter: () => ({ push: mockPush, back: mockBack, dismissTo: jest.fn() }),
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock('react-native-safe-area-context', () => ({
@@ -233,49 +233,75 @@ describe('Course page', () => {
   });
 });
 
-describe('Deck page', () => {
-  test('quick-add words, tick learnt, star, rename, colour, and delete only when empty', async () => {
+describe('Deck page (the same page as a study category)', () => {
+  test('the sides are the two languages; add a word, tick learnt, star, open it', async () => {
     const { languages } = setup();
     const c = languages.addCourse('it', 'de', 'en') as string;
     const deck = languages.createDeck(c, { name: 'Food' })!;
     mockParams = { id: deck };
     const view = await render(wrap(<LangDeckScreen />));
     const again = () => view.rerender(wrap(<LangDeckScreen />));
+    expect(screen.getByTestId('fcd-hero')).toBeTruthy();
+    expect(screen.getByTestId('fcd-empty')).toBeTruthy();
 
-    await fireEvent.changeText(screen.getByTestId('ld-word'), 'Brot');
-    await fireEvent.changeText(screen.getByTestId('ld-translation'), 'pane');
-    await fireEvent.press(screen.getByTestId('ld-word-add'));
+    await fireEvent.press(screen.getByTestId('fcd-add-card'));
+    await fireEvent.changeText(screen.getByTestId('fcd-word'), 'Brot');
+    await fireEvent.changeText(screen.getByTestId('fcd-translation'), 'pane');
+    await fireEvent.press(screen.getByTestId('fcd-word-add'));
     const w = languages.words(deck)[0]!;
     expect(w).toMatchObject({ word: 'Brot', translation: 'pane' });
+    expect(screen.getByTestId('fcd-word').props.value).toBe('');
     await again();
-    expect(screen.getByTestId('ld-word').props.value).toBe('');
 
-    await fireEvent.press(screen.getByTestId(`ld-learnt-${w.uuid}`));
-    await fireEvent.press(screen.getByTestId(`ld-fav-${w.uuid}`));
+    // the two sides carry the languages' names, like the website
+    expect(screen.getByTestId(`fcd-q-${w.uuid}`)).toHaveTextContent(/German/);
+    expect(screen.getByTestId(`fcd-a-${w.uuid}`)).toHaveTextContent(/Italian/);
+    expect(screen.getByTestId(`fcd-q-${w.uuid}`)).toHaveTextContent(/Brot/);
+
+    await fireEvent.press(screen.getByTestId(`fcd-learn-toggle-${w.uuid}`));
+    await fireEvent.press(screen.getByTestId(`fcd-fav-${w.uuid}`));
     expect(languages.learnt().has(w.uuid)).toBe(true);
     expect(languages.favorites().has(w.uuid)).toBe(true);
-    await fireEvent.press(screen.getByTestId(`ld-open-${w.uuid}`));
+    await fireEvent.press(screen.getByTestId(`fcd-card-${w.uuid}`));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/lang-word', params: { id: w.uuid } });
 
-    await fireEvent.changeText(screen.getByTestId('ld-name'), 'Eat');
-    await fireEvent(screen.getByTestId('ld-name'), 'blur');
+    // play opens the game of this course with this category chosen
+    await fireEvent.press(screen.getByTestId('fcd-play'));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/fc-setup',
+      params: { preselect: deck, course: c },
+    });
+    // a language course has no project chip per category
+    expect(screen.queryByTestId('fcd-project-link')).toBeNull();
+  });
+
+  test('rename, colour, pin and delete only when empty', async () => {
+    const { languages } = setup();
+    const c = languages.addCourse('it', 'de', 'en') as string;
+    const deck = languages.createDeck(c, { name: 'Food' })!;
+    const w = languages.addWord(deck, { word: 'Brot', translation: 'pane' })!;
+    mockParams = { id: deck };
+    const view = await render(wrap(<LangDeckScreen />));
+    const again = () => view.rerender(wrap(<LangDeckScreen />));
+    await fireEvent.press(screen.getByTestId('fcd-settings'));
+    await fireEvent.press(screen.getByTestId('fcd-edit-deck'));
+    await fireEvent.changeText(screen.getByTestId('fcd-name'), 'Eat');
+    await fireEvent(screen.getByTestId('fcd-name'), 'blur');
     expect(languages.deck(deck)!.name).toBe('Eat');
-    await fireEvent.press(screen.getByTestId('ld-color-FF3B30'));
+    await fireEvent.press(screen.getByTestId('fcd-color-FF3B30'));
     expect(languages.deck(deck)).toMatchObject({ color: '#FF3B30', color_edited: 1 });
-    await fireEvent.press(screen.getByTestId('ld-pin-switch'));
-    await fireEvent(screen.getByTestId('ld-pin-switch'), 'valueChange', true);
+    await fireEvent(screen.getByTestId('fcd-pin-switch'), 'valueChange', true);
     expect(languages.deck(deck)!.pinned).toBe(1);
 
+    // with a word inside it cannot be deleted
     await again();
-    // con una parola dentro non si cancella
-    await fireEvent.press(screen.getByTestId('ld-delete'));
-    expect(screen.getByTestId('ld-delete-hint')).toBeTruthy();
-    expect(screen.queryByTestId('ld-delete-confirm')).toBeNull();
-    languages.removeWord(w.uuid);
+    expect(screen.getByTestId('fcd-delete-hint')).toBeTruthy();
+    expect(screen.queryByTestId('fcd-delete')).toBeNull();
+    languages.removeWord(w);
     bump();
     await again();
-    await fireEvent.press(screen.getByTestId('ld-delete'));
-    await fireEvent.press(screen.getByTestId('ld-delete-confirm'));
+    await fireEvent.press(screen.getByTestId('fcd-delete'));
+    await fireEvent.press(screen.getByTestId('fcd-delete-confirm'));
     expect(languages.deck(deck)).toBeNull();
     expect(mockBack).toHaveBeenCalled();
   });
@@ -290,14 +316,15 @@ describe('Deck page', () => {
     const deck = languages.createDeck(c, { name: 'Animals' })!;
     mockParams = { id: deck };
     await render(wrap(<LangDeckScreen />));
-    await fireEvent.press(screen.getByTestId('ld-paste-toggle'));
+    await fireEvent.press(screen.getByTestId('fcd-add-card'));
+    await fireEvent.press(screen.getByTestId('fcd-word-paste'));
     await fireEvent.changeText(
-      screen.getByTestId('ldi-text'),
+      screen.getByTestId('fcdi-text'),
       'Word\tTranslation\tLink\nKatze\tgatto\thttps://a.b/k.png',
     );
-    await fireEvent.press(screen.getByTestId('ldi-create'));
+    await fireEvent.press(screen.getByTestId('fcdi-create'));
     await waitFor(() =>
-      expect(screen.getByTestId('ld-paste-pictures')).toHaveTextContent('Pictures added: 1 of 1'),
+      expect(screen.getByTestId('fcd-paste-pictures')).toHaveTextContent('Pictures added: 1 of 1'),
     );
     const w = languages.words(deck)[0]!;
     const media = (mockServices as { media: MediaQueue }).media;
@@ -307,21 +334,21 @@ describe('Deck page', () => {
     });
   });
 
-  test('pastes many words with meaning, example and notes, and an example becomes a real example', async () => {
+  test('pastes many words with meaning, example and notes; meaning shows under the translation', async () => {
     const { languages } = setup();
     const c = languages.addCourse('it', 'de', 'en') as string;
     const deck = languages.createDeck(c, { name: 'Food' })!;
     mockParams = { id: deck };
-    await render(wrap(<LangDeckScreen />));
-    expect(screen.queryByTestId('ldi-text')).toBeNull();
-    await fireEvent.press(screen.getByTestId('ld-paste-toggle'));
+    const view = await render(wrap(<LangDeckScreen />));
+    await fireEvent.press(screen.getByTestId('fcd-add-card'));
+    await fireEvent.press(screen.getByTestId('fcd-word-paste'));
     await fireEvent.changeText(
-      screen.getByTestId('ldi-text'),
+      screen.getByTestId('fcdi-text'),
       'Word\tTranslation\tMeaning\tExample\tNotes\nBrot\tpane\tfood from flour\tIch esse Brot\tneuter\nKäse\tformaggio\t\t\t',
     );
-    expect(screen.getByTestId('ldi-count')).toHaveTextContent('2 cards');
-    await fireEvent.press(screen.getByTestId('ldi-create'));
-    expect(screen.getByTestId('ld-paste-done')).toHaveTextContent(/Cards created: 2/);
+    expect(screen.getByTestId('fcdi-count')).toHaveTextContent('2 cards');
+    await fireEvent.press(screen.getByTestId('fcdi-create'));
+    expect(screen.getByTestId('fcd-paste-done')).toHaveTextContent(/Cards created: 2/);
     const words = languages.words(deck);
     expect(words.map((w) => w.word)).toEqual(['Brot', 'Käse']);
     expect(words[0]).toMatchObject({
@@ -332,17 +359,19 @@ describe('Deck page', () => {
     expect(languages.examples(words[0]!.uuid).map((e) => e.example_text)).toEqual([
       'Ich esse Brot',
     ]);
-    expect(languages.examples(words[1]!.uuid)).toEqual([]);
+    await view.rerender(wrap(<LangDeckScreen />));
+    expect(screen.getByTestId(`fcd-card-${words[0]!.uuid}`)).toHaveTextContent(/food from flour/);
   });
 
-  test('adds a sub-deck', async () => {
+  test('adds a sub-category', async () => {
     const { languages } = setup();
     const c = languages.addCourse('it', 'de', 'en') as string;
     const deck = languages.createDeck(c, { name: 'Food' })!;
     mockParams = { id: deck };
     await render(wrap(<LangDeckScreen />));
-    await fireEvent.changeText(screen.getByTestId('ld-sub-input'), 'Fruit');
-    await fireEvent.press(screen.getByTestId('ld-sub-add'));
+    await fireEvent.press(screen.getByTestId('fcd-sub-new'));
+    await fireEvent.changeText(screen.getByTestId('fcd-sub-input'), 'Fruit');
+    await fireEvent.press(screen.getByTestId('fcd-sub-add'));
     expect(languages.decks(c).find((d) => d.name === 'Fruit')!.parent_uuid).toBe(deck);
   });
 });
