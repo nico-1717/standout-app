@@ -13,6 +13,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { whenAppReady } from './appReady';
+
 /** Same colour and size as the native splash in app.json (expo-splash-screen), so the hand-over is invisible. */
 export const SPLASH_BG = '#F6EDDC';
 export const SPLASH_SIZE = 260;
@@ -42,7 +44,7 @@ void SplashScreen.preventAutoHideAsync().catch(() => undefined);
  * the S and up to its tip; the logo gives a small beat and everything fades into the app. About 1.8 s; with
  * Reduce Motion the arrow appears at once.
  */
-export function AppSplash() {
+export function AppSplash({ onShown }: { onShown?: () => void } = {}) {
   const [done, setDone] = useState(false);
   const wipe = useSharedValue(WIPE_START);
   const beat = useSharedValue(1);
@@ -50,33 +52,52 @@ export function AppSplash() {
 
   useEffect(() => {
     const finish = () => setDone(true);
-    wipe.value = withDelay(
-      120,
-      withTiming(WIPE_END, {
-        duration: 950,
-        easing: Easing.inOut(Easing.cubic),
-        reduceMotion: ReduceMotion.System,
-      }),
-    );
-    beat.value = withDelay(
-      1080,
-      withSequence(
-        withTiming(1.045, { duration: 150, easing: Easing.out(Easing.quad) }),
-        withTiming(1, { duration: 220, easing: Easing.inOut(Easing.quad) }),
-      ),
-    );
-    fade.value = withDelay(
-      1500,
-      withTiming(0, { duration: 300, easing: Easing.in(Easing.quad) }, (ok) => {
-        if (ok) runOnJS(finish)();
-      }),
-    );
+    let started = false;
+    const play = () => {
+      if (started) return;
+      started = true;
+      // one frame of rest after the app is built, then the arrow
+      requestAnimationFrame(() => {
+        wipe.value = withDelay(
+          60,
+          withTiming(WIPE_END, {
+            duration: 950,
+            easing: Easing.inOut(Easing.cubic),
+            reduceMotion: ReduceMotion.System,
+          }),
+        );
+        beat.value = withDelay(
+          1020,
+          withSequence(
+            withTiming(1.045, { duration: 150, easing: Easing.out(Easing.quad) }),
+            withTiming(1, { duration: 220, easing: Easing.inOut(Easing.quad) }),
+          ),
+        );
+        fade.value = withDelay(
+          1440,
+          withTiming(0, { duration: 300, easing: Easing.in(Easing.quad) }, (ok) => {
+            if (ok) runOnJS(finish)();
+          }),
+        );
+      });
+    };
+    const stop = whenAppReady(play);
+    const late = setTimeout(play, 2500);
     // whatever happens to the animation, the app is never covered for long
-    const guard = setTimeout(finish, 3500);
-    return () => clearTimeout(guard);
+    const guard = setTimeout(finish, 6000);
+    return () => {
+      stop();
+      clearTimeout(late);
+      clearTimeout(guard);
+    };
   }, [wipe, beat, fade]);
 
-  const windowStyle = useAnimatedStyle(() => ({ width: Math.max(0, wipe.value) }));
+  // only transforms move (no layout): the window slides forward and its content slides back by the same amount,
+  // so the arrow stays still and only the edge of the window travels along it
+  const windowStyle = useAnimatedStyle(() => ({ transform: [{ translateX: wipe.value }] }));
+  const contentStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: BOX - wipe.value }, { rotate: `${-ANGLE}deg` }],
+  }));
   const logoStyle = useAnimatedStyle(() => ({
     transform: [{ scale: beat.value * (1 + (1 - fade.value) * 0.08) }],
   }));
@@ -88,19 +109,22 @@ export function AppSplash() {
       testID="app-splash"
       pointerEvents="none"
       style={[StyleSheet.absoluteFill, styles.veil, veilStyle]}
-      onLayout={() => void SplashScreen.hideAsync().catch(() => undefined)}
+      onLayout={() => {
+        void SplashScreen.hideAsync().catch(() => undefined);
+        onShown?.();
+      }}
     >
       <Animated.View style={[styles.logo, logoStyle]}>
         {/* the arrow, behind: shown up to the moving front */}
         <View style={styles.turned}>
           <Animated.View style={[styles.window, windowStyle]}>
-            <View style={styles.unturned}>
+            <Animated.View style={[styles.unturned, contentStyle]}>
               <Animated.Image
                 source={require('../../assets/images/splash-arrow.png')}
                 style={styles.arrow}
                 resizeMode="contain"
               />
-            </View>
+            </Animated.View>
             <LinearGradient
               colors={[SPLASH_BG + '00', SPLASH_BG]}
               start={{ x: 0, y: 0.5 }}
@@ -138,15 +162,8 @@ const styles = StyleSheet.create({
     height: BOX,
     transform: [{ rotate: `${ANGLE}deg` }],
   },
-  window: { position: 'absolute', left: 0, top: 0, height: BOX, overflow: 'hidden' },
-  unturned: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    width: BOX,
-    height: BOX,
-    transform: [{ rotate: `${-ANGLE}deg` }],
-  },
+  window: { position: 'absolute', left: -BOX, top: 0, width: BOX, height: BOX, overflow: 'hidden' },
+  unturned: { position: 'absolute', left: 0, top: 0, width: BOX, height: BOX },
   arrow: {
     position: 'absolute',
     left: (BOX - SPLASH_SIZE) / 2,

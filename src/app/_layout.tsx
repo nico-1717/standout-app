@@ -19,6 +19,8 @@ import { AppProvider, useApp } from '@/core/app/AppProvider';
 import { AppLock } from '@/core/lock/AppLock';
 import { useAutoUpdate } from '@/core/updates/autoUpdate';
 import { ThemeProvider, useTheme } from '@/core/theme/ThemeProvider';
+import { useState } from 'react';
+
 import { AppSplash } from '@/ui/AppSplash';
 import { ScreenError } from '@/ui/ScreenError';
 
@@ -131,9 +133,11 @@ export default function RootLayout() {
     PatrickHand_400Regular,
   });
   const fontsReady = loaded || !!fontError;
+  // the opening goes on screen first (so the native splash leaves at once), the app is built under it after
+  const [splashUp, setSplashUp] = useState(false);
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      {fontsReady ? (
+      {fontsReady && splashUp ? (
         <SafeAreaProvider>
           <AppLock>
             <AppProvider>
@@ -143,7 +147,7 @@ export default function RootLayout() {
         </SafeAreaProvider>
       ) : null}
       {/* the opening stays in the same place while the fonts load, so it plays once */}
-      <AppSplash />
+      <AppSplash onShown={() => setSplashUp(true)} />
     </GestureHandlerRootView>
   );
 }

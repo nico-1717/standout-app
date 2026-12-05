@@ -17,7 +17,7 @@ describe('the opening animation', () => {
     await act(async () => splash.props.onLayout?.({ nativeEvent: { layout: {} } }));
     expect(SplashScreen.hideAsync).toHaveBeenCalled();
     await act(async () => {
-      jest.advanceTimersByTime(3600);
+      jest.advanceTimersByTime(6100);
     });
     expect(screen.queryByTestId('app-splash')).toBeNull();
     jest.useRealTimers();

@@ -76,6 +76,7 @@ import i18n, { pickLanguage } from '../i18n';
 import { getLocales } from 'expo-localization';
 import { DEFAULT_LOCAL_PREFS, LocalPrefsStore, type LocalPrefs } from '../settings/localPrefs';
 import { setListeningLang } from '../speech/listeningLang';
+import { markAppReady } from '@/ui/appReady';
 import { DEFAULT_SETTINGS, SettingsStore, type Settings } from '../settings/settings';
 import type { UiStyle } from '@/features/buy/buyTheme';
 import { CategoriesRepo } from '@/features/buy/categoriesRepo';
@@ -212,6 +213,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
   const [authState, setAuthState] = useState<AuthState>(auth.getState());
   const [services, setServices] = useState<Services | null>(null);
+  // the opening animation draws its arrow once the app is ready under it
+  useEffect(() => {
+    if (services) markAppReady();
+  }, [services]);
   const [fatal, setFatal] = useState<'cipher' | null>(null);
   const [version, setVersion] = useState(0);
   const [syncInfo, setSyncInfo] = useState<SyncStatusInfo>(IDLE);
