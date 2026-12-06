@@ -164,7 +164,7 @@ const HabitsList = (
   const columns = small ? 1 : 2;
   const shown = props.rows.slice(0, perColumn * columns);
   const more = props.rows.length - shown.length;
-  const check = small ? 28 : 30;
+  const check = family === 'systemLarge' ? 30 : 24;
   const row = (r: HabitsSnapshot['rows'][number]) => (
     <Button
       key={r.id}
@@ -188,26 +188,24 @@ const HabitsList = (
         modifiers={[frame({ maxWidth: 10000, minHeight: check + 4, maxHeight: check + 4 })]}
       >
         <Text modifiers={[font({ size: small ? 16 : 18 })]}>{r.icon || '•'}</Text>
-        <Text
-          modifiers={[
-            font({ size: small ? 12 : 13, weight: 'semibold' }),
-            foregroundStyle(r.state === 2 ? sub : text),
-            lineLimit(1),
-          ]}
-        >
-          {r.name}
-        </Text>
-        {r.period ? (
+        <VStack alignment="leading" spacing={0}>
           <Text
             modifiers={[
-              font({ size: 10.5, weight: 'semibold' }),
-              foregroundStyle(sub),
+              font({ size: small ? 12 : 13, weight: 'semibold' }),
+              foregroundStyle(r.state === 2 ? sub : text),
               lineLimit(1),
             ]}
           >
-            {`${r.period.base + (r.state === 2 ? 1 : 0)}/${r.period.target} ${r.period.kind === 'weekly' ? 'wk' : 'mo'}`}
+            {r.name}
           </Text>
-        ) : null}
+          {r.period ? (
+            <Text
+              modifiers={[font({ size: 10, weight: 'medium' }), foregroundStyle(sub), lineLimit(1)]}
+            >
+              {`${r.period.base + (r.state === 2 ? 1 : 0)}/${r.period.target} ${r.period.kind === 'weekly' ? 'this week' : 'this month'}`}
+            </Text>
+          ) : null}
+        </VStack>
         <Spacer />
         <ZStack modifiers={[frame({ width: check, height: check })]}>
           <Circle
@@ -767,8 +765,8 @@ const PillsToday = (
   const green = '#30D158';
   const family = environment.widgetFamily;
   const small = family === 'systemSmall';
-  const rows = props.rows.slice(0, family === 'systemLarge' ? 7 : small ? 2 : 3);
-  const size = small ? 26 : 30;
+  const rows = props.rows.slice(0, family === 'systemLarge' ? 7 : 3);
+  const size = small ? 24 : 30;
   const mark = (r: PillsSnapshot['rows'][number], status: 'pending' | 'taken' | 'skipped') => {
     const before = r.status;
     const counts = !r.late;
