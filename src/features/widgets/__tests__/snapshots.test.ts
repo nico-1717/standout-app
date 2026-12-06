@@ -47,6 +47,42 @@ describe('widgets: habits', () => {
     expect(snap.week[1]!.days).toEqual([0, 2, 0, 3, 3, 3, 3]);
   });
 
+  it('adds the weekly and monthly habits after the daily ones, with their progress', () => {
+    const habits = new HabitsRepo(memoryDb(), undefined, undefined, () => TODAY);
+    const daily = habits.create({ name: 'Water', start_date: '2026-11-01' });
+    const gym = habits.create({
+      name: 'Gym',
+      start_date: '2026-11-01',
+      frequency_type: 'weekly',
+      times_per_week: 3,
+    });
+    const tax = habits.create({
+      name: 'Review',
+      start_date: '2026-11-01',
+      frequency_type: 'monthly',
+      times_per_month: 4,
+    });
+    habits.checkIn(gym, '2026-11-16', 'toggle'); // Monday of this week
+    habits.checkIn(gym, TODAY, 'toggle');
+    habits.checkIn(tax, '2026-11-03', 'toggle');
+
+    const snap = habitsSnapshot(habits, TODAY);
+    expect(snap.rows.map((r) => r.name)).toEqual(['Water', 'Gym', 'Review']);
+    expect(snap.rows[1]).toMatchObject({
+      state: 2,
+      period: { kind: 'weekly', base: 1, target: 3 },
+    });
+    expect(snap.rows[2]).toMatchObject({
+      state: 0,
+      period: { kind: 'monthly', base: 1, target: 4 },
+    });
+    // the ring and the count are about the daily habits only
+    expect(snap.total).toBe(1);
+    expect(snap.done).toBe(0);
+    expect(daily).toBeTruthy();
+    expect(snap.week.map((w) => w.name)).toEqual(['Water', 'Gym', 'Review']);
+  });
+
   it('is empty without habits', () => {
     const habits = new HabitsRepo(memoryDb(), undefined, undefined, () => TODAY);
     expect(habitsSnapshot(habits, TODAY)).toMatchObject({ total: 0, done: 0, rows: [], week: [] });

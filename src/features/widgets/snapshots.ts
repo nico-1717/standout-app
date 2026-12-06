@@ -3,6 +3,8 @@ import {
   dailyFor,
   isoWeekday,
   isSuccess,
+  ofKind,
+  periodProgress,
   stateOf,
   weekStart,
 } from '@/features/habits/logic';
@@ -36,12 +38,14 @@ export type HabitRow = {
   color: string;
   /** 0 = nothing yet, 1 = started, 2 = done */
   state: 0 | 1 | 2;
+  /** weekly and monthly habits: how many times done in the period without today, and the goal */
+  period?: { kind: 'weekly' | 'monthly'; base: number; target: number };
 };
 
 export type HabitsSnapshot = {
   total: number;
   done: number;
-  /** the habits due today (first ones only) */
+  /** the habits to tick today: the daily ones first, then the weekly and the monthly ones (first ones only) */
   rows: HabitRow[];
   /** last 7 days (Monday first), one row per habit: 0 empty, 1 started, 2 done, 3 not due or in the future */
   week: { id: string; name: string; color: string; days: (0 | 1 | 2 | 3)[] }[];
@@ -136,21 +140,40 @@ export function habitsSnapshot(habits: HabitsRepo, today: string, maxRows = 12):
   const monday = weekStart(today);
   const logs = habits.logsBetween(monday, addDays(monday, 6));
   const byKey = new Map<string, HabitLog>(logs.map((l) => [`${l.habit_uuid}|${l.log_date}`, l]));
-  const due = dailyFor(all, today);
-  const rows: HabitRow[] = due.map((h) => {
+  const daily = dailyFor(all, today);
+  const periodic = [...ofKind(all, 'weekly'), ...ofKind(all, 'monthly')].filter(
+    (h) => today >= h.start_date && (!h.end_date || today <= h.end_date),
+  );
+  const due = [...daily, ...periodic];
+  const rowOf = (h: Habit): HabitRow => {
     const s = stateOf(h, today, byKey.get(`${h.uuid}|${today}`) ?? null, today);
-    return {
+    const row: HabitRow = {
       id: h.uuid,
       name: h.name,
       icon: h.icon,
       color: h.color,
       state: isSuccess(h, s) ? 2 : s.status === 'partial' ? 1 : 0,
     };
-  });
-  const done = rows.filter((r) => r.state === 2).length;
+    if (h.frequency_type === 'weekly' || h.frequency_type === 'monthly') {
+      const by = habits.statusByDate(h.uuid);
+      const dates = Object.keys(by).filter((d) => by[d] === 'done');
+      const p = periodProgress(h, today, dates);
+      const todayDone = by[today] === 'done' ? 1 : 0;
+      row.period = {
+        kind: h.frequency_type,
+        base: Math.max(0, p.done - todayDone),
+        target: p.target,
+      };
+    }
+    return row;
+  };
+  const rows: HabitRow[] = due.map(rowOf);
+  // the ring and the "x/y" count are about the daily habits only
+  const dailyRows = rows.filter((r) => !r.period);
+  const done = dailyRows.filter((r) => r.state === 2).length;
   const todayIndex = isoWeekday(today) - 1;
   return {
-    total: rows.length,
+    total: dailyRows.length,
     done,
     rows: rows.slice(0, maxRows),
     week: due.slice(0, maxRows).map((h: Habit) => ({

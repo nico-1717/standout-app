@@ -173,7 +173,9 @@ const HabitsList = (
       onPress={() => {
         const done = r.state !== 2;
         const waiting = (props.pending ?? []).filter((a) => a.id !== r.id);
-        const doneCount = props.rows.filter((x) => (x.id === r.id ? done : x.state === 2)).length;
+        const doneCount = props.rows.filter(
+          (x) => !x.period && (x.id === r.id ? done : x.state === 2),
+        ).length;
         return {
           rows: props.rows.map((x) => (x.id === r.id ? { ...x, state: done ? 2 : 0 } : x)),
           done: doneCount,
@@ -195,6 +197,17 @@ const HabitsList = (
         >
           {r.name}
         </Text>
+        {r.period ? (
+          <Text
+            modifiers={[
+              font({ size: 10.5, weight: 'semibold' }),
+              foregroundStyle(sub),
+              lineLimit(1),
+            ]}
+          >
+            {`${r.period.base + (r.state === 2 ? 1 : 0)}/${r.period.target} ${r.period.kind === 'weekly' ? 'wk' : 'mo'}`}
+          </Text>
+        ) : null}
         <Spacer />
         <ZStack modifiers={[frame({ width: check, height: check })]}>
           <Circle
