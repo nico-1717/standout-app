@@ -291,11 +291,14 @@ export function buildCommands(dicts: CommandDicts, siteLang: string, vocab: bool
     }
   };
 
+  // words the recognizer writes when it mishears a command: they are accepted, but never suggested to the microphone
+  const MISHEARD = new Set(['password', 'pass word', 'passwords', 'passport']);
   const hints: CommandSet['hints'] = (lang) => {
     const l = lang.slice(0, 2);
     const out: string[] = [];
     for (const i of intents) {
       for (const f of list(dicts[l]?.[`cmd_${i}`])) {
+        if (MISHEARD.has(f)) continue;
         if (f.split(' ').length <= 3 && out.length < 80) out.push(f);
       }
     }

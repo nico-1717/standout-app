@@ -79,7 +79,10 @@ export class VoiceSession {
           const action = this.brain.hear(r);
           if (action) this.run(action);
         },
-        onState: (s) => d.onState?.(s),
+        onState: (s) => {
+          if (s === 'listening') this.brain.newSession();
+          d.onState?.(s);
+        },
         onFatal: (why) => {
           this.halt();
           d.onFatal?.(why);

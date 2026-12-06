@@ -36,6 +36,11 @@ export interface VoiceView {
 
 /** Lo stesso comando due volte di fila entro questo tempo è lo stesso comando (interim + final). */
 export const DEDUPE_MS = 1800;
+/**
+ * After a vote, the same vote is not valid again for this long: the recognizer often sends the same words twice
+ * (a quick guess, then the final text), and the second one must not vote the NEXT card.
+ */
+export const GRADE_DEDUPE_MS = 4000;
 /** Un comando ancora «a metà» (interim) parte subito solo se è netto e corto. */
 export const INTERIM_SCORE = 0.97;
 export const INTERIM_LOOSE_SCORE = 0.99;
@@ -84,6 +89,8 @@ const keyOf = (a: VoiceAction): string => (a.kind === 'grade' ? `grade:${a.corre
 export class VoiceBrain {
   private lastKey = '';
   private lastAt = 0;
+  /** the words already used for a command in this listening session: they come back in later results */
+  private spent: string[] = [];
 
   constructor(
     private readonly commands: CommandSet,
@@ -93,19 +100,59 @@ export class VoiceBrain {
   ) {}
 
   /** Cosa fare con quello che ho sentito. `null` = niente (non era un comando, era l'eco, era un doppione). */
-  hear(r: EngineResult): VoiceAction | null {
+  hear(raw: EngineResult): VoiceAction | null {
     const view = this.view();
     const allowed = allowedIntents(view.phase, view.vocab);
     if (!allowed.length) return null;
+    const r = this.unspent(raw);
+    if (!r) return null;
     const action = r.isFinal ? this.final(r, view, allowed) : this.interim(r, view, allowed);
-    return action && this.fresh(action) ? action : null;
+    if (!action || !this.fresh(action)) return null;
+    this.spent = raw.alternatives.map(normalize).filter(Boolean);
+    return action;
+  }
+
+  /** A new listening session starts: what was said before is gone from the transcript. */
+  newSession(): void {
+    this.spent = [];
+  }
+
+  /**
+   * The recognizer keeps the words of a command in its next results (the quick guess, then the final text, or the
+   * whole sentence so far). Take away what was already used, so it cannot act twice, on the next card too.
+   * `null` = nothing new was said.
+   */
+  private unspent(r: EngineResult): EngineResult | null {
+    if (!this.spent.length) return r;
+    const left: string[] = [];
+    let isNew = false;
+    for (const alt of r.alternatives) {
+      const n = normalize(alt);
+      if (!n) continue;
+      const used = this.spent.find((s) => n === s || n.startsWith(`${s} `));
+      if (!used) {
+        left.push(alt);
+        isNew = true;
+        continue;
+      }
+      const rest = n.slice(used.length).trim();
+      if (rest) {
+        left.push(rest);
+        isNew = true;
+      }
+    }
+    // the main text is not the old one at all: someone is speaking again
+    const first = normalize(r.alternatives[0] ?? '');
+    if (first && !this.spent.some((s) => first === s || first.startsWith(`${s} `))) this.spent = [];
+    return isNew && left.length ? { ...r, alternatives: left } : null;
   }
 
   /** Dopo un comando, lo stesso per un attimo non vale: la schermata cambia fase e il riconoscitore ripete. */
   private fresh(a: VoiceAction): boolean {
     const t = this.now();
     const key = keyOf(a);
-    if (key === this.lastKey && t - this.lastAt < DEDUPE_MS) return false;
+    const window = a.kind === 'grade' ? GRADE_DEDUPE_MS : DEDUPE_MS;
+    if (key === this.lastKey && t - this.lastAt < window) return false;
     this.lastKey = key;
     this.lastAt = t;
     return true;

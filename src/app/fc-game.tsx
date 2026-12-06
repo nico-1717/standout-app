@@ -683,6 +683,110 @@ export default function GameScreen() {
     );
   };
 
+  /** A card of an already played position: like the open one, with the answer shown and its verdict on top of the buttons. */
+  const answeredCard = (it: Item): ReactNode => {
+    const st = stateOf(it.play.user_answer);
+    const voted = st === 'correct' || st === 'wrong';
+    const titleOnly = it.play.user_answer === 'Titolo';
+    return (
+      <GameCard key={it.play.uuid} gold={kit.isFavorite(it.target)}>
+        <View style={{ height: 14 }} />
+        {items.length > 1 || it.isChild ? <CardTitle label={label(it)} child={it.isChild} /> : null}
+        <SectionTitle {...sideTag(it, 'q')} />
+        <CardImage name={it.questionImage} zoom />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <DocView
+              testID={`fcg-prev-question-${it.play.uuid}`}
+              raw={it.question}
+              size={big(it) ? 28 : 19}
+              weight={big(it) ? '700' : undefined}
+            />
+          </View>
+          {it.questionVoice && localPrefs.fcReadMode !== 'no' ? (
+            <SpeakButton
+              text={it.question ?? ''}
+              lang={it.questionVoice.lang}
+              once={it.questionVoice.once}
+              look="square"
+              accent={accent}
+            />
+          ) : null}
+        </View>
+        {titleOnly ? null : (
+          <View style={{ marginTop: 16 }}>
+            <AnswerSlot label={<SectionTitle {...sideTag(it, 'a')} tight />}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <DocView
+                    testID={`fcg-prev-answer-${it.play.uuid}`}
+                    raw={it.answer}
+                    size={big(it) ? 30 : 17}
+                    weight={big(it) ? '800' : undefined}
+                  />
+                </View>
+                {it.answerVoice && localPrefs.fcReadMode !== 'no' ? (
+                  <SpeakButton
+                    text={it.answer ?? ''}
+                    lang={it.answerVoice.lang}
+                    once={it.answerVoice.once}
+                    look="square"
+                    accent={accent}
+                  />
+                ) : null}
+              </View>
+              <CardImage name={it.answerImage} zoom />
+              <CardAudio name={it.answerAudio} />
+            </AnswerSlot>
+          </View>
+        )}
+        {voted ? (
+          <Pressable
+            testID={`fcg-verdict-${it.play.uuid}`}
+            accessibilityRole="button"
+            accessibilityLabel={t('fc.gm_cambia_verdetto')}
+            onPress={() => {
+              games.changeVerdict(
+                game,
+                pos,
+                it.target,
+                it.isChild,
+                st === 'correct' ? 'wrong' : 'correct',
+              );
+              refresh();
+            }}
+            style={{
+              alignSelf: 'flex-start',
+              marginTop: 14,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              paddingVertical: 8,
+              paddingHorizontal: 14,
+              borderRadius: 11,
+              backgroundColor: st === 'correct' ? th.greenSoft : th.redSoft,
+            }}
+          >
+            <Text
+              style={{
+                color: st === 'correct' ? th.green : th.red,
+                fontSize: 13.5,
+                fontWeight: '800',
+              }}
+            >
+              {st === 'correct' ? '✓' : '✕'}{' '}
+              {t(st === 'correct' ? 'fc.lbl_corretto' : 'fc.lbl_errato')}
+            </Text>
+          </Pressable>
+        ) : st === 'seen' ? (
+          <Text style={{ color: th.text2, fontSize: 13, marginTop: 14 }}>
+            {t('fc.gm_solo_vista')}
+          </Text>
+        ) : null}
+      </GameCard>
+    );
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: th.bg }}>
       {/* l'intestazione (.app-header): la strada, poi anello, contatore e i tasti tondi */}
@@ -928,86 +1032,11 @@ export default function GameScreen() {
               ) : null}
             </GameCard>
           </SwipeCard>
-        ) : father ? (
-          <GameCard gold={false}>
-            <DocView testID="fcg-question" raw={father.question} size={19} />
-            {father.play.user_answer !== 'Titolo' ? (
-              <View style={{ marginTop: 16 }}>
-                <AnswerSlot label={<SectionTitle {...sideTag(father, 'a')} tight />}>
-                  <DocView testID="fcg-answer" raw={father.answer} size={17} />
-                </AnswerSlot>
-              </View>
-            ) : null}
-          </GameCard>
         ) : null}
 
-        {/* le carte già votate di questa posizione: il verdetto si può cambiare */}
+        {/* a position already played: every card as it was (question, answer), each with its verdict that can be changed */}
         {allAnswered ? (
-          <View style={{ gap: 8, marginTop: 16 }}>
-            {items.map((it) => {
-              const st = stateOf(it.play.user_answer);
-              const voted = st === 'correct' || st === 'wrong';
-              if (!voted && st !== 'seen') return null;
-              return (
-                <View
-                  key={it.play.uuid}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 10,
-                    padding: 12,
-                    borderRadius: 16,
-                    backgroundColor: th.surface,
-                    borderWidth: 0.5,
-                    borderColor: th.hairline,
-                  }}
-                >
-                  <Text style={{ color: th.text, flex: 1 }} numberOfLines={1}>
-                    {(it.question ?? '').replace(/\s+/g, ' ').slice(0, 60) || label(it)}
-                  </Text>
-                  {voted ? (
-                    <Pressable
-                      testID={`fcg-verdict-${it.play.uuid}`}
-                      accessibilityRole="button"
-                      accessibilityLabel={t('fc.gm_cambia_verdetto')}
-                      onPress={() => {
-                        games.changeVerdict(
-                          game,
-                          pos,
-                          it.target,
-                          it.isChild,
-                          st === 'correct' ? 'wrong' : 'correct',
-                        );
-                        refresh();
-                      }}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 6,
-                        paddingVertical: 8,
-                        paddingHorizontal: 14,
-                        borderRadius: 11,
-                        backgroundColor: st === 'correct' ? th.greenSoft : th.redSoft,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          color: st === 'correct' ? th.green : th.red,
-                          fontSize: 13.5,
-                          fontWeight: '800',
-                        }}
-                      >
-                        {st === 'correct' ? '✓' : '✕'}{' '}
-                        {t(st === 'correct' ? 'fc.lbl_corretto' : 'fc.lbl_errato')}
-                      </Text>
-                    </Pressable>
-                  ) : (
-                    <Text style={{ color: th.text2, fontSize: 13 }}>{t('fc.gm_solo_vista')}</Text>
-                  )}
-                </View>
-              );
-            })}
-          </View>
+          <View style={{ gap: 14 }}>{items.map((it) => answeredCard(it))}</View>
         ) : null}
 
         {/* «‹ Indietro» e, a posizione finita, «Avanti ›» (.nav-row) */}

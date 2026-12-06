@@ -71,7 +71,11 @@ describe('voice game brain', () => {
     expect(s.say('correct')).not.toBeNull();
     s.wait(500);
     expect(s.say('correct')).toBeNull();
+    // a vote is not repeated for a few seconds, and it works again once the person speaks again
     s.wait(2000);
+    expect(s.say('correct')).toBeNull();
+    s.wait(3000);
+    s.brain.newSession();
     expect(s.say('correct')).not.toBeNull();
   });
 
@@ -131,6 +135,50 @@ describe('voice game brain', () => {
     expect(s.part('correct')).not.toBeNull();
     s.state.phase = 'answer'; // la schermata non ha ancora cambiato fase
     expect(s.say('correct')).toBeNull();
+  });
+});
+
+describe('voice game brain: a vote never repeats on the next card', () => {
+  test('the final text of the same vote, later, does not vote the next card', () => {
+    const s = setup({ phase: 'answer' });
+    expect(s.part('wrong')).toEqual({ kind: 'grade', correct: false });
+    // the next card is on screen: the study deck would take a vote even before the answer
+    s.state.phase = 'question';
+    s.wait(2500);
+    expect(s.say('wrong')).toBeNull();
+    expect(s.say('wrong', 'rong')).toBeNull();
+  });
+
+  test('a loose guess, then the final with another spelling, is still one vote', () => {
+    const s = setup({ phase: 'answer' });
+    expect(s.part('rong')).toEqual({ kind: 'grade', correct: false });
+    s.state.phase = 'question';
+    s.wait(3000);
+    expect(s.say('wrong')).toBeNull();
+  });
+
+  test('the words already used are taken away from a longer sentence, the new ones count', () => {
+    const s = setup({ phase: 'answer' });
+    expect(s.part('wrong')).toEqual({ kind: 'grade', correct: false });
+    s.state.phase = 'question';
+    s.wait(1000);
+    expect(s.say('wrong show the answer')).toEqual({ kind: 'reveal' });
+  });
+
+  test('in a new listening session the same word counts again', () => {
+    const s = setup({ phase: 'answer' });
+    expect(s.say('correct')).toEqual({ kind: 'grade', correct: true });
+    s.state.phase = 'answer';
+    s.wait(5000);
+    s.brain.newSession();
+    expect(s.say('correct')).toEqual({ kind: 'grade', correct: true });
+  });
+
+  test('"password" is accepted for "answer" but is not suggested to the microphone', () => {
+    const c = buildCommands(dicts, 'en', false);
+    expect(c.hints('en-US')).toContain('answer');
+    expect(c.hints('en-US')).not.toContain('password');
+    expect(setup().say('password')).toEqual({ kind: 'reveal' });
   });
 });
 
