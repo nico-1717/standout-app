@@ -83,6 +83,16 @@ describe('widgets: habits', () => {
     expect(snap.week.map((w) => w.name)).toEqual(['Water', 'Gym', 'Review']);
   });
 
+  it('gives each habit its streak, with today when it is done', () => {
+    const habits = new HabitsRepo(memoryDb(), undefined, undefined, () => TODAY);
+    const id = habits.create({ name: 'Water', start_date: '2026-11-01' });
+    habits.checkIn(id, '2026-11-16', 'toggle');
+    habits.checkIn(id, '2026-11-17', 'toggle');
+    expect(habitsSnapshot(habits, TODAY).rows[0]).toMatchObject({ state: 0, streak: 2 });
+    habits.checkIn(id, TODAY, 'toggle');
+    expect(habitsSnapshot(habits, TODAY).rows[0]).toMatchObject({ state: 2, streak: 3 });
+  });
+
   it('is empty without habits', () => {
     const habits = new HabitsRepo(memoryDb(), undefined, undefined, () => TODAY);
     expect(habitsSnapshot(habits, TODAY)).toMatchObject({ total: 0, done: 0, rows: [], week: [] });

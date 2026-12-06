@@ -3,6 +3,7 @@ import {
   dailyFor,
   isoWeekday,
   isSuccess,
+  currentStreak,
   ofKind,
   periodProgress,
   stateOf,
@@ -38,6 +39,8 @@ export type HabitRow = {
   color: string;
   /** 0 = nothing yet, 1 = started, 2 = done */
   state: 0 | 1 | 2;
+  /** the streak in days (weeks or months for weekly and monthly habits); with today's tick if it is done */
+  streak: number;
   /** weekly and monthly habits: how many times done in the period without today, and the goal */
   period?: { kind: 'weekly' | 'monthly'; base: number; target: number };
 };
@@ -153,6 +156,7 @@ export function habitsSnapshot(habits: HabitsRepo, today: string, maxRows = 12):
       icon: h.icon,
       color: h.color,
       state: isSuccess(h, s) ? 2 : s.status === 'partial' ? 1 : 0,
+      streak: currentStreak(h, habits.statusByDate(h.uuid), today),
     };
     if (h.frequency_type === 'weekly' || h.frequency_type === 'monthly') {
       const by = habits.statusByDate(h.uuid);

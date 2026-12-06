@@ -177,7 +177,11 @@ const HabitsList = (
           (x) => !x.period && (x.id === r.id ? done : x.state === 2),
         ).length;
         return {
-          rows: props.rows.map((x) => (x.id === r.id ? { ...x, state: done ? 2 : 0 } : x)),
+          rows: props.rows.map((x) =>
+            x.id === r.id
+              ? { ...x, state: done ? 2 : 0, streak: Math.max(0, x.streak + (done ? 1 : -1)) }
+              : x,
+          ),
           done: doneCount,
           pending: waiting.concat([{ id: r.id, done }]),
         } as never;
@@ -207,7 +211,28 @@ const HabitsList = (
           ) : null}
         </VStack>
         <Spacer />
-        <ZStack modifiers={[frame({ width: check, height: check })]}>
+        {r.streak > 0 && !small ? (
+          <Text
+            modifiers={[
+              font({ size: 11, weight: 'bold' }),
+              foregroundStyle(r.state === 2 ? '#FF9F0A' : sub),
+              padding({ horizontal: 6, vertical: 2 }),
+              background(r.state === 2 ? '#FF9F0A33' : track, shapes.capsule()),
+              lineLimit(1),
+            ]}
+          >
+            {`🔥${r.streak}${r.period ? (r.period.kind === 'weekly' ? 'w' : 'm') : ''}`}
+          </Text>
+        ) : null}
+        <ZStack modifiers={[frame({ width: check + 6, height: check + 6 })]}>
+          {r.state === 2 ? (
+            <Circle
+              modifiers={[
+                frame({ width: check + 6, height: check + 6 }),
+                foregroundStyle(r.color + '40'),
+              ]}
+            />
+          ) : null}
           <Circle
             modifiers={[
               frame({ width: check, height: check }),
@@ -832,7 +857,7 @@ const PillsToday = (
                 modifiers={[buttonStyle('plain')]}
                 onPress={() => mark(r, 'skipped')}
               >
-                <ZStack modifiers={[frame({ width: size, height: size })]}>
+                <ZStack modifiers={[frame({ width: size + 6, height: size + 6 })]}>
                   <Circle
                     modifiers={[frame({ width: size, height: size }), foregroundStyle(chip)]}
                   />
@@ -848,18 +873,19 @@ const PillsToday = (
                 modifiers={[buttonStyle('plain')]}
                 onPress={() => mark(r, 'taken')}
               >
-                <ZStack modifiers={[frame({ width: size, height: size })]}>
+                <ZStack modifiers={[frame({ width: size + 6, height: size + 6 })]}>
                   <Circle
-                    modifiers={[frame({ width: size, height: size }), foregroundStyle(green)]}
-                  />
-                  <Text
                     modifiers={[
-                      font({ size: size * 0.48, weight: 'heavy' }),
-                      foregroundStyle('#FFFFFF'),
+                      frame({ width: size, height: size }),
+                      foregroundStyle(green + '88'),
                     ]}
-                  >
-                    ✓
-                  </Text>
+                  />
+                  <Circle
+                    modifiers={[
+                      frame({ width: size - 5, height: size - 5 }),
+                      foregroundStyle(dark ? '#1C1C1E' : '#FFFFFF'),
+                    ]}
+                  />
                 </ZStack>
               </Button>
             </HStack>
@@ -869,16 +895,30 @@ const PillsToday = (
               modifiers={[buttonStyle('plain')]}
               onPress={() => mark(r, 'pending')}
             >
-              <Text
-                modifiers={[
-                  font({ size: 12, weight: 'bold' }),
-                  foregroundStyle(r.status === 'taken' ? green : sub),
-                  padding({ horizontal: 8, vertical: 4 }),
-                  background(chip, shapes.capsule()),
-                ]}
-              >
-                Undo
-              </Text>
+              <ZStack modifiers={[frame({ width: size + 6, height: size + 6 })]}>
+                {r.status === 'taken' ? (
+                  <Circle
+                    modifiers={[
+                      frame({ width: size + 6, height: size + 6 }),
+                      foregroundStyle(green + '40'),
+                    ]}
+                  />
+                ) : null}
+                <Circle
+                  modifiers={[
+                    frame({ width: size, height: size }),
+                    foregroundStyle(r.status === 'taken' ? green : chip),
+                  ]}
+                />
+                <Text
+                  modifiers={[
+                    font({ size: size * 0.48, weight: 'heavy' }),
+                    foregroundStyle(r.status === 'taken' ? '#FFFFFF' : sub),
+                  ]}
+                >
+                  {r.status === 'taken' ? '✓' : '✕'}
+                </Text>
+              </ZStack>
             </Button>
           )}
         </HStack>
