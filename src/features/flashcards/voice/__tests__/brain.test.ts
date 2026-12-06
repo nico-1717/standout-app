@@ -82,6 +82,7 @@ describe('voice game brain', () => {
   test('different commands are not blocked by the previous one', () => {
     const s = setup({ phase: 'answer' });
     expect(s.say('wrong')).toEqual({ kind: 'grade', correct: false });
+    s.wait(2100);
     expect(s.say('repeat')).toEqual({ kind: 'repeat' });
   });
 
@@ -161,8 +162,32 @@ describe('voice game brain: a vote never repeats on the next card', () => {
     const s = setup({ phase: 'answer' });
     expect(s.part('wrong')).toEqual({ kind: 'grade', correct: false });
     s.state.phase = 'question';
-    s.wait(1000);
+    s.wait(2100);
     expect(s.say('wrong show the answer')).toEqual({ kind: 'reveal' });
+  });
+
+  test('the other spellings of a vote that was taken do not show the next word card', () => {
+    const s = setup({ phase: 'answer', vocab: true });
+    expect(s.part('wrong')).toEqual({ kind: 'grade', correct: false });
+    s.state.phase = 'question';
+    s.wait(300);
+    // the final text arrives with its other alternatives: nothing on the new card
+    expect(s.say('wrong', 'long', 'rong', 'ron')).toBeNull();
+    s.wait(1000);
+    expect(s.say('long', 'rong')).toBeNull();
+    // the person speaks again, a while later
+    s.wait(3000);
+    expect(s.say('answer')).toEqual({ kind: 'reveal' });
+  });
+
+  test('nothing counts while the next card is being read right after a vote', () => {
+    const s = setup({ phase: 'answer', vocab: true });
+    expect(s.say('correct')).toEqual({ kind: 'grade', correct: true });
+    s.state.phase = 'question';
+    s.wait(1500);
+    expect(s.say('answer')).toBeNull();
+    s.wait(1000);
+    expect(s.say('answer')).toEqual({ kind: 'reveal' });
   });
 
   test('in a new listening session the same word counts again', () => {

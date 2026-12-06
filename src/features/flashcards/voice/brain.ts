@@ -41,6 +41,11 @@ export const DEDUPE_MS = 1800;
  * (a quick guess, then the final text), and the second one must not vote the NEXT card.
  */
 export const GRADE_DEDUPE_MS = 4000;
+/**
+ * Right after a vote the next card is being read: nothing said for this long counts. What the recognizer still sends
+ * (the end of the vote, its other spellings) would otherwise show or vote the next card without the person saying a word.
+ */
+export const GRADE_SETTLE_MS = 2000;
 /** Un comando ancora «a metà» (interim) parte subito solo se è netto e corto. */
 export const INTERIM_SCORE = 0.97;
 export const INTERIM_LOOSE_SCORE = 0.99;
@@ -91,6 +96,7 @@ export class VoiceBrain {
   private lastAt = 0;
   /** the words already used for a command in this listening session: they come back in later results */
   private spent: string[] = [];
+  private settledUntil = 0;
 
   constructor(
     private readonly commands: CommandSet,
@@ -104,11 +110,13 @@ export class VoiceBrain {
     const view = this.view();
     const allowed = allowedIntents(view.phase, view.vocab);
     if (!allowed.length) return null;
+    if (this.now() < this.settledUntil) return null;
     const r = this.unspent(raw);
     if (!r) return null;
     const action = r.isFinal ? this.final(r, view, allowed) : this.interim(r, view, allowed);
     if (!action || !this.fresh(action)) return null;
     this.spent = raw.alternatives.map(normalize).filter(Boolean);
+    if (action.kind === 'grade') this.settledUntil = this.now() + GRADE_SETTLE_MS;
     return action;
   }
 
@@ -124,27 +132,17 @@ export class VoiceBrain {
    */
   private unspent(r: EngineResult): EngineResult | null {
     if (!this.spent.length) return r;
-    const left: string[] = [];
-    let isNew = false;
-    for (const alt of r.alternatives) {
-      const n = normalize(alt);
-      if (!n) continue;
-      const used = this.spent.find((s) => n === s || n.startsWith(`${s} `));
-      if (!used) {
-        left.push(alt);
-        isNew = true;
-        continue;
-      }
-      const rest = n.slice(used.length).trim();
-      if (rest) {
-        left.push(rest);
-        isNew = true;
-      }
-    }
-    // the main text is not the old one at all: someone is speaking again
     const first = normalize(r.alternatives[0] ?? '');
-    if (first && !this.spent.some((s) => first === s || first.startsWith(`${s} `))) this.spent = [];
-    return isNew && left.length ? { ...r, alternatives: left } : null;
+    if (!first) return r;
+    const used = this.spent.find((s) => first === s || first.startsWith(`${s} `));
+    if (!used) {
+      // the main text is not the old one at all: someone is speaking again
+      this.spent = [];
+      return r;
+    }
+    // the other alternatives are other spellings of the same old words: they must not count either
+    const rest = first.slice(used.length).trim();
+    return rest ? { ...r, alternatives: [rest] } : null;
   }
 
   /** Dopo un comando, lo stesso per un attimo non vale: la schermata cambia fase e il riconoscitore ripete. */
