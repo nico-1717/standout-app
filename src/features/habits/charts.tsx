@@ -260,7 +260,13 @@ export function CalendarGrid(p: {
                     styles.calCell,
                     done && { backgroundColor: p.color },
                     partial && { backgroundColor: alpha(p.color, 0.3) },
-                    failed && { backgroundColor: th.red },
+                    // as on the website: a failed day is a red tint with a red ring, so it never looks like a done day
+                    // (a habit to avoid often has a red colour of its own)
+                    failed && {
+                      backgroundColor: alpha(th.red, 0.22),
+                      borderWidth: 1.5,
+                      borderColor: th.red,
+                    },
                     c.state === 'skipped' && { backgroundColor: th.surface3 },
                     c.today && { borderWidth: 2, borderColor: p.color },
                     !done &&
@@ -277,7 +283,7 @@ export function CalendarGrid(p: {
                     style={{
                       fontSize: 14,
                       fontWeight: '700',
-                      color: done || failed ? '#fff' : c.due ? th.text : th.text3,
+                      color: done ? '#fff' : failed ? th.red : c.due ? th.text : th.text3,
                     }}
                   >
                     {c.num}

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react-native';
 
-import { Bars } from '../charts';
+import { Bars, CalendarGrid } from '../charts';
 import { habitsTheme } from '../habitsTheme';
 import { HBars, LineChart, Radar } from '../overview';
 
@@ -46,5 +46,33 @@ describe('habit charts are readable by a screen reader', () => {
     expect(screen.getByLabelText('Health: 40%')).toBeTruthy();
     expect(screen.getByLabelText('A: 100%, B: 50%, C: 25%')).toBeTruthy();
     expect(screen.getByLabelText('20% → 90%')).toBeTruthy();
+  });
+});
+
+describe('calendar: a failed day never looks like a done day', () => {
+  test('even when the habit colour is red', async () => {
+    const cell = (day: string, state: 'done' | 'failed') => ({
+      day,
+      num: Number(day.slice(-2)),
+      state,
+      due: true,
+      future: false,
+      today: false,
+    });
+    await render(
+      <CalendarGrid
+        th={th}
+        color={th.red}
+        dowLabels={['M', 'T', 'W', 'T', 'F', 'S', 'S']}
+        cells={[cell('2026-11-01', 'done'), cell('2026-11-02', 'failed')]}
+        onTap={() => {}}
+        onLong={() => {}}
+      />,
+    );
+    const flat = (id: string) =>
+      Object.assign({}, ...[screen.getByTestId(id).props.style].flat(5).filter(Boolean));
+    expect(flat('cal-2026-11-01').backgroundColor).toBe(th.red);
+    expect(flat('cal-2026-11-02').backgroundColor).not.toBe(th.red);
+    expect(flat('cal-2026-11-02').borderWidth).toBeGreaterThan(0);
   });
 });
