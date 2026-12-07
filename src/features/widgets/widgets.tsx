@@ -23,6 +23,7 @@ import {
   gaugeStyle,
   italic,
   lineLimit,
+  minimumScaleFactor,
   monospacedDigit,
   padding,
   shapes,
@@ -670,7 +671,6 @@ const FocusWeek = (
   const dark = environment.colorScheme === 'dark';
   const text = dark ? '#F5F5F7' : '#1C1C1E';
   const sub = dark ? '#98989F' : '#6E6E73';
-  const track = dark ? '#2C2C2E' : '#EFEFF4';
   const orange = '#FF9F0A';
   const minutes = (s: number) => Math.round(s / 60);
   const label = (s: number) => {
@@ -690,33 +690,70 @@ const FocusWeek = (
     );
   }
   const small = family === 'systemSmall';
-  const peak = Math.max(1200, ...props.days.map((d) => minutes(d.seconds) * 60));
-  const top = peak <= 1200 ? 20 : peak <= 2400 ? 40 : Math.ceil(peak / 1200) * 20;
-  const tall = small ? 64 : 70;
-  const bar = small ? 11 : 20;
+  const mins = props.days.map((d) => minutes(d.seconds));
+  const maxMin = Math.max(0, ...mins);
+  // the axis: a round step and a few lines, so the top is just above the longest day
+  const steps = [15, 30, 60, 120, 180, 240, 360, 480, 720];
+  const counts = small ? [2] : [4, 3, 2];
+  let step = 60;
+  let n = counts[counts.length - 1] as number;
+  let best = 1000000;
+  for (const c of counts) {
+    for (const s of steps) {
+      if (s * c >= maxMin && s * c < best) {
+        best = s * c;
+        step = s;
+        n = c;
+      }
+    }
+  }
+  if (best === 1000000) {
+    n = counts[counts.length - 1] as number;
+    step = Math.ceil(maxMin / n / 60) * 60;
+  }
+  const top = step * n;
+  const axis = (m: number) =>
+    m === 0
+      ? '0'
+      : m < 60
+        ? m + 'm'
+        : m % 60 === 0
+          ? m / 60 + 'h'
+          : Math.floor(m / 60) + 'h' + (m % 60);
+  const ticks = Array.from({ length: n + 1 }, (_, i) => step * (n - i));
+  const line = dark ? '#3A3A3C' : '#E5E5EA';
+  const stub = dark ? '#3A3A3C' : '#D1D1D6';
+  const axisW = small ? 22 : 30;
+  const labelH = small ? 10 : 11;
+  const grid = small ? 72 : 66;
+  const room = small ? 0 : 12;
+  const plot = grid - labelH;
+  const bar = small ? 9 : 22;
+  const rowGap = (grid - (n + 1) * labelH) / n;
   return (
     <VStack
       alignment="leading"
-      spacing={small ? 4 : 6}
+      spacing={small ? 4 : 5}
       modifiers={[
         containerBackground(dark ? '#1C1C1E' : '#FFFFFF', 'widget'),
         widgetURL('standout:///pomodoro'),
       ]}
     >
       {small ? (
-        <VStack alignment="leading" spacing={0}>
+        <HStack>
           <Text modifiers={[font({ size: 12, weight: 'bold' }), foregroundStyle(orange)]}>
-            Focus today
+            Focus
           </Text>
+          <Spacer />
           <Text
             modifiers={[
-              font({ size: 20, weight: 'bold', design: 'rounded' }),
+              font({ size: 12, weight: 'semibold', design: 'rounded' }),
               foregroundStyle(text),
             ]}
           >
             {label(props.todaySeconds)}
           </Text>
-        </VStack>
+        </HStack>
       ) : (
         <HStack>
           <Text modifiers={[font({ size: 13, weight: 'bold' }), foregroundStyle(orange)]}>
@@ -731,44 +768,89 @@ const FocusWeek = (
           </Text>
         </HStack>
       )}
-      <Spacer />
-      <HStack alignment="bottom" spacing={0}>
+      <ZStack
+        modifiers={[frame({ maxWidth: 10000, minHeight: grid + room, maxHeight: grid + room })]}
+      >
+        <VStack
+          spacing={0}
+          modifiers={[frame({ maxWidth: 10000, minHeight: grid + room, maxHeight: grid + room })]}
+        >
+          {room > 0 ? <Spacer modifiers={[frame({ height: room })]} /> : null}
+          <VStack spacing={rowGap}>
+            {ticks.map((t, i) => (
+              <HStack key={'t' + i} spacing={4} modifiers={[frame({ height: labelH })]}>
+                <Text
+                  modifiers={[
+                    font({ size: small ? 8 : 9, weight: 'medium' }),
+                    foregroundStyle(sub),
+                    lineLimit(1),
+                    frame({ width: axisW, alignment: 'trailing' }),
+                  ]}
+                >
+                  {axis(t)}
+                </Text>
+                <Rectangle
+                  modifiers={[
+                    frame({ maxWidth: 10000, minHeight: 1, maxHeight: 1 }),
+                    foregroundStyle(line),
+                  ]}
+                />
+              </HStack>
+            ))}
+          </VStack>
+        </VStack>
+        <HStack
+          alignment="bottom"
+          spacing={0}
+          modifiers={[
+            padding({ leading: axisW + 4 }),
+            frame({ maxWidth: 10000, minHeight: grid + room, maxHeight: grid + room }),
+          ]}
+        >
+          {props.days.map((d, i) => {
+            const m = mins[i] as number;
+            const h = m > 0 ? Math.max(3, Math.min(plot, (m / top) * plot)) : 2;
+            return (
+              <VStack key={'f' + i} spacing={2} modifiers={[frame({ maxWidth: 1000 })]}>
+                <Spacer />
+                {small || m === 0 ? null : (
+                  <Text
+                    modifiers={[
+                      font({ size: 9, weight: d.today ? 'bold' : 'medium' }),
+                      foregroundStyle(d.today ? text : sub),
+                      lineLimit(1),
+                      minimumScaleFactor(0.7),
+                    ]}
+                  >
+                    {axis(m)}
+                  </Text>
+                )}
+                <RoundedRectangle
+                  cornerRadius={bar / 4}
+                  modifiers={[
+                    frame({ width: bar, height: h }),
+                    foregroundStyle(m === 0 ? stub : d.today ? orange : orange + 'B3'),
+                  ]}
+                />
+                <Spacer modifiers={[frame({ height: labelH / 2 - 2 })]} />
+              </VStack>
+            );
+          })}
+        </HStack>
+      </ZStack>
+      <HStack spacing={0} modifiers={[padding({ leading: axisW + 4 })]}>
         {props.days.map((d, i) => (
-          <VStack key={'f' + i} spacing={3} modifiers={[frame({ maxWidth: 1000 })]}>
-            <ZStack modifiers={[frame({ width: bar, height: tall, alignment: 'bottom' })]}>
-              <RoundedRectangle
-                cornerRadius={bar / 4}
-                modifiers={[frame({ width: bar, height: tall }), foregroundStyle(track)]}
-              />
-              <RoundedRectangle
-                cornerRadius={bar / 4}
-                modifiers={[
-                  frame({
-                    width: bar,
-                    height: Math.max(3, Math.min(tall, (minutes(d.seconds) / top) * tall)),
-                  }),
-                  foregroundStyle(d.today ? orange : orange + '99'),
-                ]}
-              />
-            </ZStack>
-            <Text
-              modifiers={[
-                font({ size: small ? 9 : 10, weight: d.today ? 'bold' : 'medium' }),
-                foregroundStyle(d.today ? text : sub),
-              ]}
-            >
-              {d.label}
-            </Text>
-          </VStack>
+          <Text
+            key={'d' + i}
+            modifiers={[
+              font({ size: small ? 9 : 10, weight: d.today ? 'bold' : 'medium' }),
+              foregroundStyle(d.today ? text : sub),
+              frame({ maxWidth: 1000 }),
+            ]}
+          >
+            {d.label}
+          </Text>
         ))}
-        {small ? null : (
-          <VStack alignment="trailing" spacing={0}>
-            <Text modifiers={[font({ size: 9 }), foregroundStyle(sub)]}>{top + 'm'}</Text>
-            <Spacer />
-            <Text modifiers={[font({ size: 9 }), foregroundStyle(sub)]}>0m</Text>
-            <Spacer modifiers={[frame({ height: 14 })]} />
-          </VStack>
-        )}
       </HStack>
     </VStack>
   );
@@ -790,8 +872,10 @@ const PillsToday = (
   const green = '#30D158';
   const family = environment.widgetFamily;
   const small = family === 'systemSmall';
-  const rows = props.rows.slice(0, family === 'systemLarge' ? 7 : 3);
-  const size = small ? 24 : 30;
+  const medium = family === 'systemMedium';
+  // small and medium keep the rows low: medium uses two columns, so six pills fit
+  const rows = props.rows.slice(0, family === 'systemLarge' ? 7 : medium ? 6 : 3);
+  const size = small ? 22 : medium ? 24 : 30;
   const mark = (r: PillsSnapshot['rows'][number], status: 'pending' | 'taken' | 'skipped') => {
     const before = r.status;
     const counts = !r.late;
@@ -807,10 +891,113 @@ const PillsToday = (
         .concat([{ id: r.id, status, at: Date.now() }]),
     } as never;
   };
+  const pad = small || medium ? 3 : 6;
+  const pillRow = (r: PillsSnapshot['rows'][number]) => (
+    <HStack key={r.id} spacing={small ? 4 : 6} modifiers={[frame({ maxWidth: 10000 })]}>
+      <VStack
+        alignment="leading"
+        spacing={0}
+        modifiers={[frame({ maxWidth: 10000, alignment: 'leading' })]}
+      >
+        <Text
+          modifiers={[
+            font({ size: small || medium ? 12 : 13, weight: 'semibold' }),
+            foregroundStyle(r.status === 'pending' ? text : sub),
+            strikethrough({ isActive: r.status === 'skipped', pattern: 'solid' }),
+            lineLimit(1),
+            minimumScaleFactor(0.65),
+          ]}
+        >
+          {r.name}
+        </Text>
+        <Text
+          modifiers={[
+            font({ size: small || medium ? 10 : 11, weight: 'medium' }),
+            foregroundStyle(r.late && r.status === 'pending' ? red : sub),
+            lineLimit(1),
+            minimumScaleFactor(0.7),
+          ]}
+        >
+          {r.status === 'taken'
+            ? r.time + ' · taken'
+            : r.status === 'skipped'
+              ? r.time + ' · skipped'
+              : r.time}
+        </Text>
+      </VStack>
+      {r.status === 'pending' ? (
+        <HStack spacing={small ? 2 : 6}>
+          <Button
+            target={'s:' + r.id}
+            modifiers={[buttonStyle('plain')]}
+            onPress={() => mark(r, 'skipped')}
+          >
+            <ZStack modifiers={[frame({ width: size + pad, height: size + pad })]}>
+              <Circle modifiers={[frame({ width: size, height: size }), foregroundStyle(chip)]} />
+              <Text
+                modifiers={[font({ size: size * 0.42, weight: 'heavy' }), foregroundStyle(sub)]}
+              >
+                ✕
+              </Text>
+            </ZStack>
+          </Button>
+          <Button
+            target={'k:' + r.id}
+            modifiers={[buttonStyle('plain')]}
+            onPress={() => mark(r, 'taken')}
+          >
+            <ZStack modifiers={[frame({ width: size + pad, height: size + pad })]}>
+              <Circle
+                modifiers={[frame({ width: size, height: size }), foregroundStyle(green + '88')]}
+              />
+              <Circle
+                modifiers={[
+                  frame({ width: size - 5, height: size - 5 }),
+                  foregroundStyle(dark ? '#1C1C1E' : '#FFFFFF'),
+                ]}
+              />
+            </ZStack>
+          </Button>
+        </HStack>
+      ) : (
+        <Button
+          target={'u:' + r.id}
+          modifiers={[buttonStyle('plain')]}
+          onPress={() => mark(r, 'pending')}
+        >
+          <ZStack modifiers={[frame({ width: size + pad, height: size + pad })]}>
+            {r.status === 'taken' ? (
+              <Circle
+                modifiers={[
+                  frame({ width: size + pad, height: size + pad }),
+                  foregroundStyle(green + '40'),
+                ]}
+              />
+            ) : null}
+            <Circle
+              modifiers={[
+                frame({ width: size, height: size }),
+                foregroundStyle(r.status === 'taken' ? green : chip),
+              ]}
+            />
+            <Text
+              modifiers={[
+                font({ size: size * 0.48, weight: 'heavy' }),
+                foregroundStyle(r.status === 'taken' ? '#FFFFFF' : sub),
+              ]}
+            >
+              {r.status === 'taken' ? '✓' : '✕'}
+            </Text>
+          </ZStack>
+        </Button>
+      )}
+    </HStack>
+  );
+  const half = rows.length > 3 ? Math.ceil(rows.length / 2) : rows.length;
   return (
     <VStack
       alignment="leading"
-      spacing={small ? 5 : 7}
+      spacing={small || medium ? 5 : 7}
       modifiers={[
         containerBackground(dark ? '#1C1C1E' : '#FFFFFF', 'widget'),
         widgetURL('standout:///pills'),
@@ -823,106 +1010,20 @@ const PillsToday = (
           {`${props.takenCount}/${props.totalCount}`}
         </Text>
       </HStack>
-      {rows.map((r) => (
-        <HStack key={r.id} spacing={6} modifiers={[frame({ maxWidth: 10000 })]}>
-          <VStack alignment="leading" spacing={0}>
-            <Text
-              modifiers={[
-                font({ size: small ? 12 : 13, weight: 'semibold' }),
-                foregroundStyle(r.status === 'pending' ? text : sub),
-                strikethrough({ isActive: r.status === 'skipped', pattern: 'solid' }),
-                lineLimit(1),
-              ]}
-            >
-              {r.name}
-            </Text>
-            <Text
-              modifiers={[
-                font({ size: 11, weight: 'medium' }),
-                foregroundStyle(r.late && r.status === 'pending' ? red : sub),
-              ]}
-            >
-              {r.status === 'taken'
-                ? r.time + ' · taken'
-                : r.status === 'skipped'
-                  ? r.time + ' · skipped'
-                  : r.time}
-            </Text>
+      {medium ? (
+        <HStack alignment="top" spacing={14}>
+          <VStack alignment="leading" spacing={5} modifiers={[frame({ maxWidth: 10000 })]}>
+            {rows.slice(0, half).map(pillRow)}
           </VStack>
-          <Spacer />
-          {r.status === 'pending' ? (
-            <HStack spacing={6}>
-              <Button
-                target={'s:' + r.id}
-                modifiers={[buttonStyle('plain')]}
-                onPress={() => mark(r, 'skipped')}
-              >
-                <ZStack modifiers={[frame({ width: size + 6, height: size + 6 })]}>
-                  <Circle
-                    modifiers={[frame({ width: size, height: size }), foregroundStyle(chip)]}
-                  />
-                  <Text
-                    modifiers={[font({ size: size * 0.42, weight: 'heavy' }), foregroundStyle(sub)]}
-                  >
-                    ✕
-                  </Text>
-                </ZStack>
-              </Button>
-              <Button
-                target={'k:' + r.id}
-                modifiers={[buttonStyle('plain')]}
-                onPress={() => mark(r, 'taken')}
-              >
-                <ZStack modifiers={[frame({ width: size + 6, height: size + 6 })]}>
-                  <Circle
-                    modifiers={[
-                      frame({ width: size, height: size }),
-                      foregroundStyle(green + '88'),
-                    ]}
-                  />
-                  <Circle
-                    modifiers={[
-                      frame({ width: size - 5, height: size - 5 }),
-                      foregroundStyle(dark ? '#1C1C1E' : '#FFFFFF'),
-                    ]}
-                  />
-                </ZStack>
-              </Button>
-            </HStack>
-          ) : (
-            <Button
-              target={'u:' + r.id}
-              modifiers={[buttonStyle('plain')]}
-              onPress={() => mark(r, 'pending')}
-            >
-              <ZStack modifiers={[frame({ width: size + 6, height: size + 6 })]}>
-                {r.status === 'taken' ? (
-                  <Circle
-                    modifiers={[
-                      frame({ width: size + 6, height: size + 6 }),
-                      foregroundStyle(green + '40'),
-                    ]}
-                  />
-                ) : null}
-                <Circle
-                  modifiers={[
-                    frame({ width: size, height: size }),
-                    foregroundStyle(r.status === 'taken' ? green : chip),
-                  ]}
-                />
-                <Text
-                  modifiers={[
-                    font({ size: size * 0.48, weight: 'heavy' }),
-                    foregroundStyle(r.status === 'taken' ? '#FFFFFF' : sub),
-                  ]}
-                >
-                  {r.status === 'taken' ? '✓' : '✕'}
-                </Text>
-              </ZStack>
-            </Button>
-          )}
+          {rows.length > half ? (
+            <VStack alignment="leading" spacing={5} modifiers={[frame({ maxWidth: 10000 })]}>
+              {rows.slice(half).map(pillRow)}
+            </VStack>
+          ) : null}
         </HStack>
-      ))}
+      ) : (
+        rows.map(pillRow)
+      )}
       {rows.length === 0 ? (
         <Text modifiers={[font({ size: 13, weight: 'semibold' }), foregroundStyle(green)]}>
           {props.totalCount > 0 ? 'All taken' : 'No pills today'}
@@ -1070,6 +1171,7 @@ const Flashcards = (
     color: string,
     weight: 'regular' | 'semibold',
     maxLines: number,
+    limit: number,
   ) => (
     <VStack
       alignment="leading"
@@ -1079,7 +1181,7 @@ const Flashcards = (
       {lines.slice(0, maxLines).map((l, li) => (
         <Text
           key={'l' + li}
-          modifiers={[font({ size, weight }), foregroundStyle(color), lineLimit(3)]}
+          modifiers={[font({ size, weight }), foregroundStyle(color), lineLimit(limit)]}
         >
           {[
             <Text key="p" modifiers={[foregroundStyle(sub)]}>
@@ -1148,6 +1250,7 @@ const Flashcards = (
           <Spacer />
         </HStack>
       )}
+      <Spacer />
       {card ? (
         <VStack
           alignment="leading"
@@ -1156,7 +1259,13 @@ const Flashcards = (
         >
           {props.showAnswer && small
             ? null
-            : rich(card.q, text, 'semibold', small ? 4 : large ? 6 : 3)}
+            : rich(
+                card.q,
+                text,
+                'semibold',
+                large ? 10 : small ? 4 : 3,
+                large ? 14 : small ? 4 : 3,
+              )}
           {props.showAnswer ? (
             <VStack
               alignment="leading"
@@ -1172,7 +1281,13 @@ const Flashcards = (
                 />
               )}
               {card.a.length > 0 ? (
-                rich(card.a, text, 'regular', small ? 5 : large ? 10 : 3)
+                rich(
+                  card.a,
+                  text,
+                  'regular',
+                  large ? 12 : small ? 5 : 3,
+                  large ? 16 : small ? 5 : 3,
+                )
               ) : (
                 <Text modifiers={[font({ size }), foregroundStyle(sub)]}>
                   No text in the answer
@@ -1196,7 +1311,8 @@ const Flashcards = (
               modifiers={[
                 font({ size: 12, weight: 'bold' }),
                 foregroundStyle(props.showAnswer ? text : '#FFFFFF'),
-                padding({ horizontal: 10, vertical: 5 }),
+                lineLimit(1),
+                padding({ horizontal: small ? 8 : 10, vertical: 5 }),
                 background(props.showAnswer ? chipOff : accent, shapes.capsule()),
               ]}
             >
@@ -1222,7 +1338,8 @@ const Flashcards = (
                 modifiers={[
                   font({ size: 12, weight: 'bold' }),
                   foregroundStyle(accent),
-                  padding({ horizontal: 10, vertical: 5 }),
+                  lineLimit(1),
+                  padding({ horizontal: small ? 8 : 10, vertical: 5 }),
                   background(chipOff, shapes.capsule()),
                 ]}
               >
