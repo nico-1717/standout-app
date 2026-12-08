@@ -105,7 +105,7 @@ export type CalendarSnapshot = {
   monthLabel: string;
   weekdayLabels: string[];
   /** 6 weeks of the month grid, Monday first: day number, or 0 for a day outside the month */
-  weeks: { day: number; today: boolean; hasEvent: boolean }[][];
+  weeks: { day: number; today: boolean; hasEvent: boolean; color?: string }[][];
   /** the next events from now on (up to 4) */
   next: CalendarEvent[];
 };
@@ -293,23 +293,37 @@ export function calendarSnapshot(
   const daysInMonth = new Date(year, month, 0).getDate();
   const gridStart = `${year}-${pad(month)}-01`;
   const gridEnd = `${year}-${pad(month)}-${pad(daysInMonth)}`;
-  const inMonth = planner.visibleEventsInRange(gridStart, gridEnd);
+  // the colour of an event is the same as in the planner: its own, else its category's
+  const categories = planner.categories();
+  const colorOf = (e: { color: string | null; categoryUuid?: string | null }): string => {
+    const c = e.color ?? categories.find((x) => x.uuid === e.categoryUuid)?.color ?? null;
+    return c && /^#[0-9a-fA-F]{6}$/.test(c) ? c : defaultColor;
+  };
+  const inMonth = planner
+    .visibleEventsInRange(gridStart, gridEnd)
+    .slice()
+    .sort((a, b) => (a.date !== b.date ? (a.date < b.date ? -1 : 1) : a.start < b.start ? -1 : 1));
   const withEvents = new Set<number>();
+  // the day takes the colour of its first event
+  const dayColor = new Map<number, string>();
   for (const e of inMonth) {
     let d = e.date < gridStart ? gridStart : e.date;
     const last = e.endDate && e.endDate < gridEnd ? e.endDate : gridEnd;
     while (d <= last) {
-      withEvents.add(Number(d.slice(8, 10)));
+      const n = Number(d.slice(8, 10));
+      withEvents.add(n);
+      if (!dayColor.has(n)) dayColor.set(n, colorOf(e));
       d = addDays(d, 1);
     }
   }
-  const cells: { day: number; today: boolean; hasEvent: boolean }[] = [];
+  const cells: CalendarSnapshot['weeks'][number] = [];
   for (let i = 0; i < lead; i++) cells.push({ day: 0, today: false, hasEvent: false });
   for (let d = 1; d <= daysInMonth; d++) {
     cells.push({
       day: d,
       today: `${year}-${pad(month)}-${pad(d)}` === today,
       hasEvent: withEvents.has(d),
+      color: dayColor.get(d),
     });
   }
   while (cells.length % 7 !== 0) cells.push({ day: 0, today: false, hasEvent: false });
@@ -345,7 +359,7 @@ export function calendarSnapshot(
       date: e.date,
       start: e.allDay ? '' : e.start.slice(0, 5),
       end: e.allDay ? '' : e.end.slice(0, 5),
-      color: e.color ?? defaultColor,
+      color: colorOf(e),
     })),
   };
 }

@@ -618,10 +618,32 @@ const CalendarNext = (
               key={'c' + wi + ci}
               modifiers={[frame({ width: cell, height: large ? 30 : 15 })]}
             >
+              {c.color ? (
+                <ZStack modifiers={[frame({ width: large ? 28 : 15, height: large ? 28 : 15 })]}>
+                  <Circle
+                    modifiers={[
+                      frame({ width: large ? 28 : 15, height: large ? 28 : 15 }),
+                      foregroundStyle(c.color),
+                    ]}
+                  />
+                  <Circle
+                    modifiers={[
+                      frame({
+                        width: (large ? 28 : 15) - (large ? 4 : 3),
+                        height: (large ? 28 : 15) - (large ? 4 : 3),
+                      }),
+                      foregroundStyle(dark ? '#1C1C1E' : '#FFFFFF'),
+                    ]}
+                  />
+                </ZStack>
+              ) : null}
               {c.today ? (
                 <Circle
                   modifiers={[
-                    frame({ width: large ? 26 : 14, height: large ? 26 : 14 }),
+                    frame({
+                      width: c.color ? (large ? 22 : 11) : large ? 26 : 14,
+                      height: c.color ? (large ? 22 : 11) : large ? 26 : 14,
+                    }),
                     foregroundStyle(blue),
                   ]}
                 />
@@ -687,7 +709,7 @@ const CalendarNext = (
               {e.title}
             </Text>
             <Text modifiers={[font({ size: 10 }), foregroundStyle(sub), lineLimit(1)]}>
-              {(e.date === props.today ? 'Today' : e.date.slice(5)) +
+              {(e.date === props.today ? 'Today' : e.date.slice(5).replace('-', '/')) +
                 (e.start ? ' · ' + e.start : '')}
             </Text>
           </VStack>

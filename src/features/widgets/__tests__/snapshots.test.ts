@@ -152,6 +152,33 @@ describe('widgets: calendar', () => {
     expect(snap.next[0]!.color).toBe('#34A853');
     expect(snap.next[0]!.start).toBe('12:30');
   });
+
+  it('gives a day the colour of its first event, from the event or its category', () => {
+    const planner = new PlannerRepo(memoryDb());
+    const cat = planner.addCategory('Sport', '#FF9F0A');
+    planner.create({
+      title: 'Match',
+      date: '2026-11-25',
+      start: '20:00',
+      end: '21:00',
+      categoryUuid: cat,
+    });
+    planner.create({
+      title: 'Late',
+      date: '2026-11-25',
+      start: '22:00',
+      end: '23:00',
+      color: '#34A853',
+    });
+    planner.create({ title: 'Plain', date: '2026-11-26', start: '09:00', end: '10:00' });
+
+    const snap = calendarSnapshot(planner, NOW);
+    const days = snap.weeks.flat();
+    expect(days.find((c) => c.day === 25)!.color).toBe('#FF9F0A');
+    expect(days.find((c) => c.day === 26)!.color).toBe('#4285F4');
+    expect(days.find((c) => c.day === 27)!.color).toBeUndefined();
+    expect(snap.next[0]!.color).toBe('#FF9F0A');
+  });
 });
 
 describe('widgets: focused time', () => {
