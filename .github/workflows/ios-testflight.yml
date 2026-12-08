@@ -1,4 +1,4 @@
-name: iOS build for TestFlight
+name: iOS build for TestFlight (Expo cloud, uses the build quota)
 # The button: GitHub > Actions > "iOS build for TestFlight" > Run workflow.
 # The build itself runs on Expo's servers (EAS); this job only starts it and sends it to TestFlight when ready.
 # The Apple signing files and the upload key already live on Expo, so the only secret needed is EXPO_TOKEN.

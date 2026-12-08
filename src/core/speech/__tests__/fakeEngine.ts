@@ -5,6 +5,8 @@ export class FakeEngine implements SpeechEngine {
   granted = true;
   isAvailable = true;
   starts: EngineStart[] = [];
+  update?: (lang: string, hints: string[]) => void;
+  keepsAlive?: boolean;
   aborts = 0;
   releases = 0;
   private cb = {

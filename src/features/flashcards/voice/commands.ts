@@ -27,6 +27,19 @@ export interface Match {
   loose?: boolean;
 }
 
+/** «not correct», «non corretto»: a command right after these words is not that command. */
+export const NEGATIONS: ReadonlySet<string> = new Set([
+  'not',
+  'no',
+  'non',
+  'never',
+  'isn',
+  't',
+  'nicht',
+  'pas',
+  'nunca',
+]);
+
 /** Soglie di riconoscimento (tarabili qui in un punto solo, come sul sito). */
 export const MATCH_SIM_MIN = 0.72;
 export const MATCH_WEIGHTED_MIN = 0.6;
@@ -182,6 +195,8 @@ export interface CommandSet {
   matchLoose: (transcript: string, allowed: readonly Intent[]) => Match | null;
   /** quali comandi si accettano "alla larga" in questa fase */
   looseIntents: (phase: Phase) => Intent[];
+  /** the command whose phrase is exactly this text (no fuzzy matching): for the last words of a sentence */
+  exact: (text: string, phase: Phase) => Intent | null;
   /** le frasi corte della lingua, da suggerire al microfono */
   hints: (lang: string) => string[];
   fillers: string[];
@@ -242,8 +257,10 @@ export function buildCommands(dicts: CommandDicts, siteLang: string, vocab: bool
       for (const ph of entry.phrases) {
         let score = similarity(cleaned, ph.text);
         if (uCount >= ph.words) {
-          const escaped = ph.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          if (new RegExp(`(^|\\s)${escaped}(\\s|$)`).test(cleaned)) score = Math.max(score, 0.97);
+          const at = ` ${cleaned} `.indexOf(` ${ph.text} `);
+          // the phrase is inside the sentence, and not after «not» («that was not correct»)
+          const before = at > 0 ? cleaned.slice(0, at).trim().split(' ').pop() : '';
+          if (at >= 0 && !(before && NEGATIONS.has(before))) score = Math.max(score, 0.97);
         }
         const lenRatio = Math.min(1, (ph.words + 2) / Math.max(uCount, 1));
         const weighted = score * (0.55 + 0.45 * lenRatio);
@@ -259,7 +276,11 @@ export function buildCommands(dicts: CommandDicts, siteLang: string, vocab: bool
     const words = clean.split(' ').filter(Boolean);
     if (words.length > 4) return null; // una frase lunga non è un comando
     const cand = [clean];
-    for (const w of words) if (w.length >= 2 && !cand.includes(w)) cand.push(w);
+    words.forEach((w, i) => {
+      // «not correct»: the word after a negation is not the command
+      const negated = i > 0 && NEGATIONS.has(words[i - 1]!);
+      if (w.length >= 2 && !negated && !cand.includes(w)) cand.push(w);
+    });
     if (words.length > 1) cand.push(words.join('')); // «core ect» → «coreect»
     const scored = allowed.map((intent) => {
       let m = 0;
@@ -305,5 +326,15 @@ export function buildCommands(dicts: CommandDicts, siteLang: string, vocab: bool
     return out;
   };
 
-  return { match, matchLoose, looseIntents, hints, fillers };
+  const exact: CommandSet['exact'] = (text, phase) => {
+    const clean = stripFillers(normalize(text));
+    if (!clean) return null;
+    for (const entry of index) {
+      if (CHECKPOINT_ONLY.includes(entry.intent) && !inSheet(phase)) continue;
+      if (entry.phrases.some((p) => p.text === clean)) return entry.intent;
+    }
+    return null;
+  };
+
+  return { match, matchLoose, looseIntents, exact, hints, fillers };
 }

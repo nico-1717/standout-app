@@ -230,8 +230,27 @@ const HabitsList = (
   const small = family === 'systemSmall';
   const perColumn = family === 'systemLarge' ? 7 : 3;
   const columns = small ? 1 : 2;
-  const shown = props.rows.slice(0, perColumn * columns);
-  const more = props.rows.length - shown.length;
+  // the small one shows one group at a time: today's habits, the week's or the month's (the button switches)
+  const kinds = (['today', 'week', 'month'] as const).filter(
+    (k) =>
+      k === 'today' ||
+      props.rows.some((r) => r.period?.kind === (k === 'week' ? 'weekly' : 'monthly')),
+  );
+  const view = small && kinds.includes(props.view ?? 'today') ? (props.view ?? 'today') : 'today';
+  const nextView = kinds[(kinds.indexOf(view) + 1) % kinds.length] ?? 'today';
+  const pool = !small
+    ? props.rows
+    : props.rows.filter((r) =>
+        view === 'today' ? !r.period : r.period?.kind === (view === 'week' ? 'weekly' : 'monthly'),
+      );
+  const periodDone = (r: HabitsSnapshot['rows'][number]) =>
+    !!r.period && r.period.base + (r.state === 2 ? 1 : 0) >= r.period.target;
+  const count =
+    view === 'today'
+      ? `${props.done}/${props.total}`
+      : `${pool.filter(periodDone).length}/${pool.length}`;
+  const shown = pool.slice(0, perColumn * columns);
+  const more = pool.length - shown.length;
   const rowH = family === 'systemLarge' ? 36 : 30;
   const red = '#FF453A';
   const stateFor = (goal: number, count: number): 0 | 1 | 2 =>
@@ -385,10 +404,32 @@ const HabitsList = (
       ]}
     >
       <HStack>
-        <Text modifiers={[font({ size: 13, weight: 'bold' }), foregroundStyle(green)]}>Habits</Text>
+        {small && kinds.length > 1 ? (
+          <Button
+            target="view"
+            modifiers={[buttonStyle('plain')]}
+            onPress={() => ({ view: nextView }) as never}
+          >
+            <Text
+              modifiers={[
+                font({ size: 12, weight: 'bold' }),
+                foregroundStyle(green),
+                lineLimit(1),
+                padding({ horizontal: 8, vertical: 3 }),
+                background(green + '26', shapes.capsule()),
+              ]}
+            >
+              {(view === 'today' ? 'Today' : view === 'week' ? 'Week' : 'Month') + ' ›'}
+            </Text>
+          </Button>
+        ) : (
+          <Text modifiers={[font({ size: 13, weight: 'bold' }), foregroundStyle(green)]}>
+            Habits
+          </Text>
+        )}
         <Spacer />
         <Text modifiers={[font({ size: 13, weight: 'semibold' }), foregroundStyle(sub)]}>
-          {more > 0 ? `${props.done}/${props.total} · +${more}` : `${props.done}/${props.total}`}
+          {more > 0 ? `${count} · +${more}` : count}
         </Text>
       </HStack>
       {shown.length === 0 ? (

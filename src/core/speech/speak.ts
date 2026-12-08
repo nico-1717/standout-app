@@ -141,7 +141,12 @@ export async function speak(
   }
 }
 
+/**
+ * Stops the voice, only if it is speaking: stopping an idle voice right before a new sentence makes iPhone stumble on
+ * the first word (it starts, stops, and starts again).
+ */
 export const stopSpeaking = (): void => {
+  if (!busy) return;
   busy = false;
   void Speech.stop();
 };

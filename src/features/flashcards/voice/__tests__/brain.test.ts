@@ -207,6 +207,44 @@ describe('voice game brain: a vote never repeats on the next card', () => {
   });
 });
 
+describe('voice game brain: a new sentence or the end of the last one', () => {
+  test('after a pause, the new words count on their own', () => {
+    const s = setup({ phase: 'question', vocab: true, expected: ['apple'] });
+    expect(s.part('i think it is something like')).toBeNull();
+    s.wait(1000);
+    // the recognizer glued «answer» to the old sentence: after the pause it is read on its own
+    expect(s.part('i think it is something like answer')).toEqual({ kind: 'reveal' });
+  });
+
+  test('without a pause the words are the same sentence', () => {
+    const s = setup({ phase: 'answer' });
+    expect(s.part('this is honestly not what i would call')).toBeNull();
+    s.wait(200);
+    expect(
+      s.part('this is honestly not what i would call a proper description of the thing'),
+    ).toBeNull();
+  });
+
+  test('the last words of a sentence can be the command', () => {
+    const s = setup({ phase: 'question', vocab: true, expected: ['apple'] });
+    expect(s.say('uhm i really do not remember it answer')).toEqual({ kind: 'reveal' });
+    const t = setup({ phase: 'answer' });
+    expect(t.say('yes i knew that one correct')).toEqual({ kind: 'grade', correct: true });
+  });
+
+  test('«not correct» is never a correct', () => {
+    const s = setup({ phase: 'answer' });
+    expect(s.say('that was not correct')).not.toEqual({ kind: 'grade', correct: true });
+  });
+
+  test('the words after the pause can be the answer too', () => {
+    const s = setup({ phase: 'question', vocab: true, expected: ['apple'] });
+    expect(s.part('let me think')).toBeNull();
+    s.wait(1200);
+    expect(s.part('let me think apple')).toEqual({ kind: 'said-answer' });
+  });
+});
+
 describe('voice game brain: words (vocabulary)', () => {
   const expected = answerVariants('to give up / give in');
 

@@ -73,6 +73,8 @@ export interface EngineResult {
   /** le trascrizioni, la più probabile per prima */
   alternatives: string[];
   isFinal: boolean;
+  /** which model heard it, when several listen to the same audio (iOS 26: «speech» and «dictation») */
+  source?: string;
 }
 
 /** Quello che serve dal riconoscimento del telefono: separato per poterlo provare senza telefono. */
@@ -88,6 +90,13 @@ export interface SpeechEngine {
   onEnd(cb: () => void): () => void;
   /** the microphone is off: give the audio back to playback (full volume, loudspeaker) */
   release?(): void;
+  /**
+   * Change the language or the expected words WITHOUT closing the session (the audio goes on): the voice reading the
+   * cards is never cut. Engines without it are closed and reopened.
+   */
+  update?(lang: string, hints: string[]): void;
+  /** the session never ends by itself (no renewal needed) */
+  keepsAlive?: boolean;
 }
 
 /** How many listeners are on right now: while one is on, the audio stays set up for the microphone. */
@@ -285,7 +294,7 @@ export class Listener {
       this.engine.onStart(() => {
         this.running = true;
         this.set('listening');
-        if (this.continuous()) {
+        if (this.continuous() && !this.engine.keepsAlive) {
           // renewed before Apple closes it: a fresh session also forgets the words already said
           this.clearRefresh();
           this.refresh = setTimeout(() => {
@@ -331,7 +340,9 @@ export class Listener {
       hints.some((h, i) => h !== this.hints[i]);
     this.lang = lang;
     this.hints = hints;
-    if (changed && this.running) this.engine.abort();
+    if (!changed || !this.wanted) return;
+    if (this.engine.update) this.engine.update(lang, hints);
+    else if (this.running) this.engine.abort();
   }
 
   private continuous(): boolean {

@@ -62,10 +62,12 @@ export async function syncWidgets(
       if (__DEV__) console.warn(`widget ${name}`, e);
     }
   };
+  // the group chosen on the small habits widget (today, week, month) is kept
+  const habitsView = await chosenHabitsView();
   run('habits', () => {
     const snap = habitsSnapshot(s.habits, localToday(now));
     habitsRingWidget.updateSnapshot(snap);
-    habitsListWidget.updateSnapshot(snap);
+    habitsListWidget.updateSnapshot(habitsView ? { ...snap, view: habitsView } : snap);
     habitsWeekWidget.updateSnapshot(snap);
   });
   run('todo', () => todoListWidget.updateSnapshot(todoSnapshot(s.tasks, now)));
@@ -104,5 +106,14 @@ async function chosenImportant(): Promise<boolean> {
     return entries[entries.length - 1]?.props.onlyImportant === true;
   } catch {
     return false;
+  }
+}
+
+async function chosenHabitsView(): Promise<'today' | 'week' | 'month' | undefined> {
+  try {
+    const entries = await habitsListWidget.getTimeline();
+    return entries[entries.length - 1]?.props.view;
+  } catch {
+    return undefined;
   }
 }

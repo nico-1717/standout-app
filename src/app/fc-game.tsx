@@ -533,7 +533,7 @@ export default function GameScreen() {
   let voiceKey = 'idle';
   let voiceScript: Segment[] = [];
   let voiceHint: string | null = null;
-  // where the microphone listens: on a word card still to answer, the language of the answer (as on the website)
+  // where the microphone listens: on a word card, the language of the answer (as on the website)
   let voiceListen = voiceLang;
   let voiceExpected: string[] = [];
   const sayRightWrong = () =>
@@ -569,6 +569,8 @@ export default function GameScreen() {
       voiceKey = `boss:${bossAt.index}:a`;
       voiceScript = segment(bossCard.reveal, bossCard.revealLang ?? (kit.vocab ? null : voiceLang));
       voiceHint = sayRightWrong();
+      // the same language as the question: the microphone is not switched while the answer is read
+      if (kit.vocab && bossCard.revealLang) voiceListen = bossCard.revealLang;
     }
   } else if (current) {
     voicePhase = shown ? 'answer' : 'question';
@@ -583,9 +585,11 @@ export default function GameScreen() {
           answerVoice: current.answerVoice ?? fallback,
         };
     voiceScript = shown ? answerSegments(readable, reading) : questionSegments(readable, reading);
-    if (kit.vocab && !shown) {
-      voiceExpected = answerVariants(current.answer ?? '');
+    if (kit.vocab) {
+      // a word card listens in the answer's language from the question to the vote (as on the website): the
+      // microphone is not switched while the card is read
       if (current.answerVoice?.lang) voiceListen = current.answerVoice.lang;
+      if (!shown) voiceExpected = answerVariants(current.answer ?? '');
     }
     voiceHint = shown ? sayRightWrong() : t('fc.vg_di_risposta', { risposta: say('risposta') });
   }

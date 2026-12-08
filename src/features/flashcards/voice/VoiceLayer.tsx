@@ -11,12 +11,8 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
-import {
-  phoneEngine,
-  type FatalReason,
-  type ListenerState,
-  type SpeechEngine,
-} from '@/core/speech/recognizer';
+import { gameEngine } from '@/core/speech/liveEngine';
+import { type FatalReason, type ListenerState, type SpeechEngine } from '@/core/speech/recognizer';
 import { speak, stopSpeaking } from '@/core/speech/speak';
 import { useTheme } from '@/core/theme/ThemeProvider';
 
@@ -80,7 +76,7 @@ export function VoiceLayer(props: VoiceLayerProps) {
   useEffect(() => {
     if (!active) return;
     const s = new VoiceSession({
-      engine: latest.current.engine ?? phoneEngine,
+      engine: latest.current.engine ?? gameEngine(),
       speak,
       stopSpeaking,
       commands: buildCommands(voiceDicts, lang.slice(0, 2), vocab),

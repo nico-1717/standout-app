@@ -7,6 +7,7 @@ import type { EngineResult } from '@/core/speech/recognizer';
 
 import {
   EchoFilter,
+  NEGATIONS,
   normalize,
   saidTheAnswer,
   type CommandSet,
@@ -46,6 +47,14 @@ export const GRADE_DEDUPE_MS = 4000;
  * (the end of the vote, its other spellings) would otherwise show or vote the next card without the person saying a word.
  */
 export const GRADE_SETTLE_MS = 2000;
+/**
+ * A pause this long between two results, while the text keeps growing, starts a NEW sentence: what comes after it is
+ * also read on its own («hmm I think it's… [pause] answer» → «answer»).
+ */
+export const SENTENCE_PAUSE_MS = 800;
+/** The last words of a sentence can be a command on their own («I really don't remember, answer»). */
+export const TAIL_MAX_WORDS = 4;
+
 /** Un comando ancora «a metà» (interim) parte subito solo se è netto e corto. */
 export const INTERIM_SCORE = 0.97;
 export const INTERIM_LOOSE_SCORE = 0.99;
@@ -97,6 +106,11 @@ export class VoiceBrain {
   /** the words already used for a command in this listening session: they come back in later results */
   private spent: string[] = [];
   private settledUntil = 0;
+  /**
+   * Per model (iOS 26 has two listening to the same audio): the text heard last, when it last changed (a long gap
+   * before new words means a new sentence), and the text said before the pause.
+   */
+  private follow = new Map<string, { prevText: string; prevChange: number; base: string }>();
 
   constructor(
     private readonly commands: CommandSet,
@@ -110,10 +124,11 @@ export class VoiceBrain {
     const view = this.view();
     const allowed = allowedIntents(view.phase, view.vocab);
     if (!allowed.length) return null;
+    const rest = this.track(raw);
     if (this.now() < this.settledUntil) return null;
     const r = this.unspent(raw);
     if (!r) return null;
-    const action = r.isFinal ? this.final(r, view, allowed) : this.interim(r, view, allowed);
+    const action = this.decide(r, rest, view, allowed);
     if (!action || !this.fresh(action)) return null;
     this.spent = raw.alternatives.map(normalize).filter(Boolean);
     if (action.kind === 'grade') this.settledUntil = this.now() + GRADE_SETTLE_MS;
@@ -123,6 +138,77 @@ export class VoiceBrain {
   /** A new listening session starts: what was said before is gone from the transcript. */
   newSession(): void {
     this.spent = [];
+    this.follow.clear();
+  }
+
+  /**
+   * Two ways to read what was heard: as the end of the sentence already started, or (after a pause, or in its last
+   * words) as a new sentence. The newest words win: they are what the person wants now.
+   */
+  private decide(
+    r: EngineResult,
+    rest: string,
+    view: VoiceView,
+    allowed: readonly Intent[],
+  ): VoiceAction | null {
+    const first = normalize(r.alternatives[0] ?? '');
+    // 1. the words after a pause, as a sentence of their own
+    if (rest && rest !== first) {
+      const alone = { ...r, alternatives: [rest] };
+      const a = r.isFinal ? this.final(alone, view, allowed) : this.interim(alone, view, allowed);
+      if (a) return a;
+    }
+    // 2. the last words, when they are exactly a command
+    const tail = this.tail(r.alternatives, view, allowed);
+    if (tail) return tail;
+    // 3. the whole sentence
+    return r.isFinal ? this.final(r, view, allowed) : this.interim(r, view, allowed);
+  }
+
+  /** Follows the text as it grows; returns the words said after a pause (or '' if there was none). */
+  private track(raw: EngineResult): string {
+    const t = normalize(raw.alternatives[0] ?? '');
+    const now = this.now();
+    if (!t) return '';
+    const key = raw.source ?? '';
+    const f = this.follow.get(key) ?? { prevText: '', prevChange: now, base: '' };
+    this.follow.set(key, f);
+    if (f.base && !t.startsWith(`${f.base} `)) f.base = '';
+    if (
+      f.prevText &&
+      t !== f.prevText &&
+      t.startsWith(`${f.prevText} `) &&
+      now - f.prevChange >= SENTENCE_PAUSE_MS
+    ) {
+      f.base = f.prevText;
+    }
+    if (t !== f.prevText) {
+      f.prevText = t;
+      f.prevChange = now;
+    }
+    return f.base ? t.slice(f.base.length).trim() : '';
+  }
+
+  /** The last 1–4 words of a sentence that are exactly a command (and not «not correct»). */
+  private tail(
+    alts: readonly string[],
+    view: VoiceView,
+    allowed: readonly Intent[],
+  ): VoiceAction | null {
+    for (const alt of alts.slice(0, 3)) {
+      if (!alt.trim() || this.echo.isEcho(alt)) continue;
+      const words = normalize(alt).split(' ').filter(Boolean);
+      if (words.length < 2) continue;
+      for (let k = Math.min(TAIL_MAX_WORDS, words.length - 1); k >= 1; k--) {
+        const before = words[words.length - k - 1];
+        if (before && NEGATIONS.has(before)) continue;
+        const piece = words.slice(-k).join(' ');
+        if (this.echo.isEcho(piece)) continue;
+        const intent = this.commands.exact(piece, view.phase);
+        if (intent && allowed.includes(intent)) return toAction(intent, view);
+      }
+    }
+    return null;
   }
 
   /**

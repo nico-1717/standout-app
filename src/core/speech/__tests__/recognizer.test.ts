@@ -147,6 +147,26 @@ describe('Listener', () => {
     expect(engine.starts.at(-1)!.hints[0]).toBe('apple');
   });
 
+  test('an always-on engine changes the words without closing: the voice reading the card is never cut', async () => {
+    const engine = new FakeEngine();
+    const updates: [string, string[]][] = [];
+    engine.update = (lang: string, hints: string[]) => updates.push([lang, hints]);
+    engine.keepsAlive = true;
+    const l = new Listener(engine, { onResult: () => undefined });
+    await l.begin('en-GB', ['apple']);
+    l.retune('en-GB', ['pear']);
+    l.retune('it-IT', ['corretto']);
+    jest.advanceTimersByTime(DEFAULT_TIMING.refreshMs * 2);
+    expect(updates).toEqual([
+      ['en-GB', ['pear']],
+      ['it-IT', ['corretto']],
+    ]);
+    // never closed and reopened, not even after a minute
+    expect(engine.aborts).toBe(0);
+    expect(engine.starts).toHaveLength(1);
+    l.end();
+  });
+
   test('a long game session is renewed before Apple closes it; dictation is one sentence', async () => {
     const { engine, l } = setup();
     await l.begin('it-IT', []);

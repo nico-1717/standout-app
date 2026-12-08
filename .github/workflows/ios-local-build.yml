@@ -1,0 +1,57 @@
+name: iOS build on GitHub
+# The button: GitHub > Actions > "iOS build on GitHub" > Run workflow.
+# Builds the app on a free GitHub Mac (`eas build --local`, so it does NOT use the Expo build quota), checks that the
+# native code compiles, then sends the app to TestFlight with `eas submit` (the signing files stay on Expo).
+# "Phone update" starts it by itself when the native part changes.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-local-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 150
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Check the Expo token is there
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Secret EXPO_TOKEN is missing (see docs/AGGIORNAMENTI_AUTOMATICI.md)"
+            exit 1
+          fi
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - name: Which Xcode
+        run: xcodebuild -version
+      - name: Build on this Mac
+        run: |
+          set -o pipefail
+          eas build --platform ios --profile production --local --non-interactive \
+            --output "$RUNNER_TEMP/app.ipa" 2>&1 | tee build.log
+      - name: The errors of the build
+        if: failure()
+        run: |
+          grep -n -B4 -A14 -E "error:|\*\* BUILD FAILED|❌|Error:" build.log | head -250 || true
+      - name: Send to TestFlight
+        run: eas submit --platform ios --profile production --path "$RUNNER_TEMP/app.ipa" --non-interactive
+      - name: Remember which native version is built
+        run: |
+          RT="$(npx expo-updates runtimeversion:resolve --platform ios | jq -r .runtimeVersion)"
+          echo "Built runtime: $RT"
+          git tag -f "built-runtime-$RT"
+          git push -f origin "built-runtime-$RT"

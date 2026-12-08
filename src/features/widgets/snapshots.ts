@@ -72,6 +72,8 @@ export type HabitsSnapshot = {
   todayIndex: number;
   /** the rings: today, week and month (a ring is left out when there are no habits of that kind) */
   rings: HabitRing[];
+  /** the small list widget shows one group at a time; its button switches it */
+  view?: 'today' | 'week' | 'month';
   /** taps made in the widget that the app has not saved yet: the habit and whether it should be done */
   pending: WidgetAction[];
 };
