@@ -25,7 +25,7 @@ const mockChanged = jest.fn(() => {
 
 const mockPush = jest.fn();
 const mockSetParams = jest.fn();
-let mockRouteParams: { smart?: string } = {};
+let mockRouteParams: { smart?: string; new?: string } = {};
 const mockUpdateSettings = jest.fn();
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, back: jest.fn(), setParams: mockSetParams }),
@@ -516,6 +516,13 @@ describe.each(['standard', 'paper'] as const)('Planner day screen (%s)', (style)
     expect(screen.getByTestId('day-bar')).toBeTruthy();
     expect(screen.getByTestId('smart-input')).toBeTruthy();
     expect(mockSetParams).toHaveBeenCalledWith({ smart: undefined });
+  });
+  test('opened from the calendar widget +: the new event popup for today, the link used once', async () => {
+    setup();
+    mockRouteParams = { new: '1' };
+    await renderIt();
+    expect(screen.getByTestId('sheet-title')).toBeTruthy();
+    expect(mockSetParams).toHaveBeenCalledWith({ new: undefined });
   });
   test('smart bar: a phrase becomes an event on the right day, and says what it understood', async () => {
     const repo = setup();

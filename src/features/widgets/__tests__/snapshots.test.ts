@@ -90,6 +90,20 @@ describe('widgets: habits', () => {
     expect(snap.rings[1]!.items[0]!.done).toBe(false);
   });
 
+  it('flags a habit to avoid, done until you slip, so the widget shows a ✕', () => {
+    const habits = new HabitsRepo(memoryDb(), undefined, undefined, () => TODAY);
+    const id = habits.create({ name: 'No sugar', kind: 'quit', start_date: '2026-11-01' });
+    habits.create({ name: 'Read', start_date: '2026-11-01' });
+    let snap = habitsSnapshot(habits, TODAY);
+    expect(snap.rows.map((r) => [r.name, r.quit === true, r.state])).toEqual([
+      ['No sugar', true, 2],
+      ['Read', false, 0],
+    ]);
+    habits.checkIn(id, TODAY, 'toggle'); // "I did it"
+    snap = habitsSnapshot(habits, TODAY);
+    expect(snap.rows[0]).toMatchObject({ quit: true, state: 0 });
+  });
+
   it('leaves a ring out when there are no habits of that kind', () => {
     const habits = new HabitsRepo(memoryDb(), undefined, undefined, () => TODAY);
     habits.create({ name: 'Water', start_date: '2026-11-01' });
@@ -178,6 +192,31 @@ describe('widgets: calendar', () => {
     expect(days.find((c) => c.day === 26)!.color).toBe('#4285F4');
     expect(days.find((c) => c.day === 27)!.color).toBeUndefined();
     expect(snap.next[0]!.color).toBe('#FF9F0A');
+  });
+
+  it('marks the important events, so the widget can show only those', () => {
+    const planner = new PlannerRepo(memoryDb());
+    planner.create({ title: 'Plain', date: '2026-11-25', start: '09:00', end: '10:00' });
+    planner.create({
+      title: 'Big',
+      date: '2026-11-25',
+      start: '11:00',
+      end: '12:00',
+      color: '#FF3B30',
+      importance: 'high',
+    });
+    planner.create({ title: 'Plain too', date: '2026-11-26', start: '09:00', end: '10:00' });
+
+    const snap = calendarSnapshot(planner, NOW, undefined, true);
+    expect(snap.onlyImportant).toBe(true);
+    expect(snap.next.map((e) => [e.title, e.important])).toEqual([
+      ['Plain', false],
+      ['Big', true],
+      ['Plain too', false],
+    ]);
+    const days = snap.weeks.flat();
+    expect(days.find((c) => c.day === 25)!.importantColor).toBe('#FF3B30');
+    expect(days.find((c) => c.day === 26)!.importantColor).toBeUndefined();
   });
 });
 

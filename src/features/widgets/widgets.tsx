@@ -76,6 +76,7 @@ const emptyCalendar: CalendarSnapshot = {
   weekdayLabels: ['M', 'T', 'W', 'T', 'F', 'S', 'S'],
   weeks: [],
   next: [],
+  onlyImportant: false,
 };
 const emptyFocus: FocusSnapshot = {
   todaySeconds: 0,
@@ -231,92 +232,116 @@ const HabitsList = (
   const shown = props.rows.slice(0, perColumn * columns);
   const more = props.rows.length - shown.length;
   const check = family === 'systemLarge' ? 30 : 24;
-  const row = (r: HabitsSnapshot['rows'][number]) => (
-    <Button
-      key={r.id}
-      target={'h:' + r.id}
-      modifiers={[buttonStyle('plain')]}
-      onPress={() => {
-        const done = r.state !== 2;
-        const waiting = (props.pending ?? []).filter((a) => a.id !== r.id);
-        const doneCount = props.rows.filter(
-          (x) => !x.period && (x.id === r.id ? done : x.state === 2),
-        ).length;
-        return {
-          rows: props.rows.map((x) =>
-            x.id === r.id
-              ? { ...x, state: done ? 2 : 0, streak: Math.max(0, x.streak + (done ? 1 : -1)) }
-              : x,
-          ),
-          done: doneCount,
-          pending: waiting.concat([{ id: r.id, done }]),
-        } as never;
-      }}
-    >
-      <HStack
-        spacing={6}
-        modifiers={[frame({ maxWidth: 10000, minHeight: check + 4, maxHeight: check + 4 })]}
+  const row = (r: HabitsSnapshot['rows'][number]) => {
+    // the second line: the weekly or monthly progress, or the streak when the name is short
+    const periodNote = r.period
+      ? `${r.period.base + (r.state === 2 ? 1 : 0)}/${r.period.target} ${r.period.kind === 'weekly' ? 'this week' : 'this month'}`
+      : '';
+    const flame = r.streak > 0 && !r.period && r.name.length <= 11 ? `🔥${r.streak}` : '';
+    const note = periodNote || flame;
+    // a habit to avoid glows red when you slipped; the others glow in their colour when done
+    const glow = r.quit ? r.state === 0 : r.state === 2;
+    return (
+      <Button
+        key={r.id}
+        target={'h:' + r.id}
+        modifiers={[buttonStyle('plain')]}
+        onPress={() => {
+          const done = r.state !== 2;
+          const waiting = (props.pending ?? []).filter((a) => a.id !== r.id);
+          const doneCount = props.rows.filter(
+            (x) => !x.period && (x.id === r.id ? done : x.state === 2),
+          ).length;
+          return {
+            rows: props.rows.map((x) =>
+              x.id === r.id
+                ? { ...x, state: done ? 2 : 0, streak: Math.max(0, x.streak + (done ? 1 : -1)) }
+                : x,
+            ),
+            done: doneCount,
+            pending: waiting.concat([{ id: r.id, done }]),
+          } as never;
+        }}
       >
-        <Text modifiers={[font({ size: small ? 16 : 18 })]}>{r.icon || '•'}</Text>
-        <VStack alignment="leading" spacing={0}>
-          <Text
-            modifiers={[
-              font({ size: small ? 12 : 13, weight: 'semibold' }),
-              foregroundStyle(r.state === 2 ? sub : text),
-              lineLimit(1),
-            ]}
+        <HStack
+          spacing={6}
+          modifiers={[frame({ maxWidth: 10000, minHeight: check + 4, maxHeight: check + 4 })]}
+        >
+          <Text modifiers={[font({ size: small ? 16 : 18 })]}>{r.icon || '•'}</Text>
+          <VStack
+            alignment="leading"
+            spacing={0}
+            modifiers={[frame({ maxWidth: 10000, alignment: 'leading' })]}
           >
-            {r.name}
-          </Text>
-          {r.period ? (
             <Text
-              modifiers={[font({ size: 10, weight: 'medium' }), foregroundStyle(sub), lineLimit(1)]}
+              modifiers={[
+                font({ size: family === 'systemLarge' ? 12 : 11, weight: 'semibold' }),
+                foregroundStyle(r.state === 2 && !r.quit ? sub : text),
+                lineLimit(note ? 1 : 2),
+                minimumScaleFactor(0.75),
+              ]}
             >
-              {`${r.period.base + (r.state === 2 ? 1 : 0)}/${r.period.target} ${r.period.kind === 'weekly' ? 'this week' : 'this month'}`}
+              {r.name}
             </Text>
-          ) : null}
-        </VStack>
-        <Spacer />
-        {r.streak > 0 && !small ? (
-          <Text
-            modifiers={[
-              font({ size: 11, weight: 'bold' }),
-              foregroundStyle(r.state === 2 ? '#FF9F0A' : sub),
-              padding({ horizontal: 6, vertical: 2 }),
-              background(r.state === 2 ? '#FF9F0A33' : track, shapes.capsule()),
-              lineLimit(1),
-            ]}
-          >
-            {`🔥${r.streak}${r.period ? (r.period.kind === 'weekly' ? 'w' : 'm') : ''}`}
-          </Text>
-        ) : null}
-        <ZStack modifiers={[frame({ width: check + 6, height: check + 6 })]}>
-          {r.state === 2 ? (
+            {note ? (
+              <Text
+                modifiers={[
+                  font({ size: 9, weight: 'medium' }),
+                  foregroundStyle(r.streak > 0 && !r.period ? '#FF9F0A' : sub),
+                  lineLimit(1),
+                  minimumScaleFactor(0.7),
+                ]}
+              >
+                {note}
+              </Text>
+            ) : null}
+          </VStack>
+          <ZStack modifiers={[frame({ width: check + 6, height: check + 6 })]}>
+            {glow ? (
+              <Circle
+                modifiers={[
+                  frame({ width: check + 6, height: check + 6 }),
+                  foregroundStyle((r.quit ? '#FF453A' : r.color) + '40'),
+                ]}
+              />
+            ) : null}
             <Circle
               modifiers={[
-                frame({ width: check + 6, height: check + 6 }),
-                foregroundStyle(r.color + '40'),
+                frame({ width: check, height: check }),
+                foregroundStyle(
+                  r.quit
+                    ? r.state === 0
+                      ? '#FF453A'
+                      : track
+                    : r.state === 2
+                      ? r.color
+                      : r.state === 1
+                        ? r.color + '66'
+                        : track,
+                ),
               ]}
             />
-          ) : null}
-          <Circle
-            modifiers={[
-              frame({ width: check, height: check }),
-              foregroundStyle(r.state === 2 ? r.color : r.state === 1 ? r.color + '66' : track),
-            ]}
-          />
-          <Text
-            modifiers={[
-              font({ size: check * 0.5, weight: 'heavy' }),
-              foregroundStyle(r.state === 2 ? '#FFFFFF' : sub),
-            ]}
-          >
-            ✓
-          </Text>
-        </ZStack>
-      </HStack>
-    </Button>
-  );
+            <Text
+              modifiers={[
+                font({ size: check * 0.5, weight: 'heavy' }),
+                foregroundStyle(
+                  r.quit
+                    ? r.state === 0
+                      ? '#FFFFFF'
+                      : '#FF453A99'
+                    : r.state === 2
+                      ? '#FFFFFF'
+                      : sub,
+                ),
+              ]}
+            >
+              {r.quit ? '✕' : '✓'}
+            </Text>
+          </ZStack>
+        </HStack>
+      </Button>
+    );
+  };
   const column = (from: number) => (
     <VStack spacing={4} modifiers={[frame({ maxWidth: 10000 })]}>
       {shown.slice(from, from + perColumn).map(row)}
@@ -591,20 +616,29 @@ const CalendarNext = (
     );
   }
   const large = family === 'systemLarge';
-  const cell = large ? 32 : 17;
+  const only = props.onlyImportant === true;
+  const bg = dark ? '#1C1C1E' : '#FFFFFF';
+  const amber = '#FF9F0A';
+  const cellH = large ? 24 : 15;
+  const cellFrame = large
+    ? frame({ maxWidth: 1000, minHeight: cellH, maxHeight: cellH })
+    : frame({ width: 17, height: cellH });
+  const labelFrame = large ? frame({ maxWidth: 1000 }) : frame({ width: 17 });
   const grid = (
-    <VStack spacing={large ? 6 : 1}>
-      <Text modifiers={[font({ size: large ? 16 : 12, weight: 'bold' }), foregroundStyle(text)]}>
-        {props.monthLabel}
-      </Text>
+    <VStack spacing={large ? 2 : 1}>
+      {large ? null : (
+        <Text modifiers={[font({ size: 12, weight: 'bold' }), foregroundStyle(text)]}>
+          {props.monthLabel}
+        </Text>
+      )}
       <HStack spacing={0}>
         {props.weekdayLabels.map((d, i) => (
           <Text
             key={'w' + i}
             modifiers={[
-              font({ size: large ? 11 : 8, weight: 'medium' }),
+              font({ size: large ? 10 : 8, weight: 'medium' }),
               foregroundStyle(sub),
-              frame({ width: cell }),
+              labelFrame,
             ]}
           >
             {d}
@@ -613,69 +647,86 @@ const CalendarNext = (
       </HStack>
       {props.weeks.map((w, wi) => (
         <HStack key={'r' + wi} spacing={0}>
-          {w.map((c, ci) => (
-            <ZStack
-              key={'c' + wi + ci}
-              modifiers={[frame({ width: cell, height: large ? 30 : 15 })]}
-            >
-              {c.color ? (
-                <ZStack modifiers={[frame({ width: large ? 28 : 15, height: large ? 28 : 15 })]}>
-                  <Circle
-                    modifiers={[
-                      frame({ width: large ? 28 : 15, height: large ? 28 : 15 }),
-                      foregroundStyle(c.color),
-                    ]}
-                  />
+          {w.map((c, ci) => {
+            // the day wears the colour of its first event (of the important ones, if only those show)
+            const ring = c.day > 0 ? (only ? c.importantColor : c.color) : undefined;
+            return (
+              <ZStack key={'c' + wi + ci} modifiers={[cellFrame]}>
+                {ring ? (
+                  <ZStack modifiers={[frame({ width: cellH, height: cellH })]}>
+                    <Circle
+                      modifiers={[frame({ width: cellH, height: cellH }), foregroundStyle(ring)]}
+                    />
+                    <Circle
+                      modifiers={[
+                        frame({ width: cellH - (large ? 4 : 3), height: cellH - (large ? 4 : 3) }),
+                        foregroundStyle(bg),
+                      ]}
+                    />
+                  </ZStack>
+                ) : null}
+                {c.today ? (
                   <Circle
                     modifiers={[
                       frame({
-                        width: (large ? 28 : 15) - (large ? 4 : 3),
-                        height: (large ? 28 : 15) - (large ? 4 : 3),
+                        width: ring ? cellH - 5 : cellH - 1,
+                        height: ring ? cellH - 5 : cellH - 1,
                       }),
-                      foregroundStyle(dark ? '#1C1C1E' : '#FFFFFF'),
+                      foregroundStyle(blue),
                     ]}
                   />
-                </ZStack>
-              ) : null}
-              {c.today ? (
-                <Circle
-                  modifiers={[
-                    frame({
-                      width: c.color ? (large ? 22 : 11) : large ? 26 : 14,
-                      height: c.color ? (large ? 22 : 11) : large ? 26 : 14,
-                    }),
-                    foregroundStyle(blue),
-                  ]}
-                />
-              ) : null}
-              {c.day > 0 ? (
-                <Text
-                  modifiers={[
-                    font({ size: large ? 13 : 9, weight: c.today ? 'bold' : 'regular' }),
-                    foregroundStyle(c.today ? '#FFFFFF' : text),
-                  ]}
-                >
-                  {String(c.day)}
-                </Text>
-              ) : null}
-            </ZStack>
-          ))}
+                ) : null}
+                {c.day > 0 ? (
+                  <Text
+                    modifiers={[
+                      font({ size: large ? 12 : 9, weight: c.today ? 'bold' : 'regular' }),
+                      foregroundStyle(c.today ? '#FFFFFF' : text),
+                    ]}
+                  >
+                    {String(c.day)}
+                  </Text>
+                ) : null}
+              </ZStack>
+            );
+          })}
         </HStack>
       ))}
     </VStack>
   );
-  const round = large ? 30 : 26;
+  const round = large ? 28 : 26;
   const actions = (
-    <HStack spacing={8}>
-      <Link destination="standout:///planner?smart=mic">
+    <HStack spacing={large ? 8 : 6}>
+      {/* all events or only the important ones */}
+      <Button
+        target="imp"
+        modifiers={[buttonStyle('plain')]}
+        onPress={() => ({ onlyImportant: !only }) as never}
+      >
+        <ZStack modifiers={[frame({ width: round, height: round })]}>
+          <Circle
+            modifiers={[
+              frame({ width: round, height: round }),
+              foregroundStyle(only ? amber : blue + '26'),
+            ]}
+          />
+          <Image
+            systemName={only ? 'star.fill' : 'star'}
+            size={round * 0.45}
+            color={only ? '#FFFFFF' : blue}
+          />
+        </ZStack>
+      </Button>
+      {/* the smart bar, with the keyboard open */}
+      <Link destination="standout:///planner?smart=type">
         <ZStack modifiers={[frame({ width: round, height: round })]}>
           <Circle
             modifiers={[frame({ width: round, height: round }), foregroundStyle(blue + '26')]}
           />
-          <Image systemName="mic.fill" size={round * 0.45} color={blue} />
+          <Image systemName="keyboard" size={round * 0.45} color={blue} />
         </ZStack>
       </Link>
-      <Link destination="standout:///planner?smart=type">
+      {/* the new event popup */}
+      <Link destination="standout:///planner?new=1">
         <ZStack modifiers={[frame({ width: round, height: round })]}>
           <Circle modifiers={[frame({ width: round, height: round }), foregroundStyle(blue)]} />
           <Image systemName="plus" size={round * 0.5} color="#FFFFFF" />
@@ -683,67 +734,81 @@ const CalendarNext = (
       </Link>
     </HStack>
   );
-  const events = (
-    <VStack alignment="leading" spacing={large ? 8 : 5} modifiers={[frame({ maxWidth: 10000 })]}>
+  const shown = (only ? props.next.filter((e) => e.important) : props.next).slice(
+    0,
+    large ? (props.weeks.length > 5 ? 3 : 4) : 3,
+  );
+  const eventRows = shown.map((e) => (
+    <HStack key={e.id} spacing={6}>
+      <RoundedRectangle
+        cornerRadius={2}
+        modifiers={[frame({ width: 3, height: large ? 28 : 24 }), foregroundStyle(e.color)]}
+      />
+      <VStack alignment="leading" spacing={1}>
+        <Text
+          modifiers={[
+            font({ size: large ? 13 : 12, weight: 'semibold' }),
+            foregroundStyle(text),
+            lineLimit(1),
+          ]}
+        >
+          {e.title}
+        </Text>
+        <Text modifiers={[font({ size: 10 }), foregroundStyle(sub), lineLimit(1)]}>
+          {(e.date === props.today ? 'Today' : e.date.slice(5).replace('-', '/')) +
+            (e.start ? ' · ' + e.start : '')}
+        </Text>
+      </VStack>
+    </HStack>
+  ));
+  const empty =
+    shown.length === 0 ? (
+      <Text modifiers={[font({ size: 12 }), foregroundStyle(sub)]}>
+        {only ? 'No important events soon' : 'No events soon'}
+      </Text>
+    ) : null;
+  return large ? (
+    <VStack
+      alignment="leading"
+      spacing={6}
+      modifiers={[containerBackground(bg, 'widget'), widgetURL('standout:///planner')]}
+    >
       <HStack>
-        <Text modifiers={[font({ size: 12, weight: 'bold' }), foregroundStyle(sub)]}>
-          {large ? 'NEXT EVENTS' : 'NEXT'}
+        <Text modifiers={[font({ size: 17, weight: 'bold' }), foregroundStyle(text)]}>
+          {props.monthLabel}
         </Text>
         <Spacer />
         {actions}
       </HStack>
-      {props.next.slice(0, large ? 4 : 3).map((e) => (
-        <HStack key={e.id} spacing={6}>
-          <RoundedRectangle
-            cornerRadius={2}
-            modifiers={[frame({ width: 3, height: large ? 30 : 24 }), foregroundStyle(e.color)]}
-          />
-          <VStack alignment="leading" spacing={1}>
-            <Text
-              modifiers={[
-                font({ size: 12, weight: 'semibold' }),
-                foregroundStyle(text),
-                lineLimit(1),
-              ]}
-            >
-              {e.title}
-            </Text>
-            <Text modifiers={[font({ size: 10 }), foregroundStyle(sub), lineLimit(1)]}>
-              {(e.date === props.today ? 'Today' : e.date.slice(5).replace('-', '/')) +
-                (e.start ? ' · ' + e.start : '')}
-            </Text>
-          </VStack>
-        </HStack>
-      ))}
-      {props.next.length === 0 ? (
-        <Text modifiers={[font({ size: 12 }), foregroundStyle(sub)]}>No events soon</Text>
-      ) : null}
-    </VStack>
-  );
-  return large ? (
-    <VStack
-      alignment="leading"
-      spacing={10}
-      modifiers={[
-        containerBackground(dark ? '#1C1C1E' : '#FFFFFF', 'widget'),
-        widgetURL('standout:///planner'),
-      ]}
-    >
       {grid}
-      {events}
+      <Rectangle
+        modifiers={[
+          frame({ maxWidth: 10000, minHeight: 1, maxHeight: 1 }),
+          foregroundStyle(dark ? '#38383A' : '#E5E5EA'),
+        ]}
+      />
+      <VStack alignment="leading" spacing={5} modifiers={[frame({ maxWidth: 10000 })]}>
+        {eventRows}
+        {empty}
+      </VStack>
       <Spacer />
     </VStack>
   ) : (
     <HStack
       alignment="top"
       spacing={12}
-      modifiers={[
-        containerBackground(dark ? '#1C1C1E' : '#FFFFFF', 'widget'),
-        widgetURL('standout:///planner'),
-      ]}
+      modifiers={[containerBackground(bg, 'widget'), widgetURL('standout:///planner')]}
     >
       {grid}
-      {events}
+      <VStack alignment="leading" spacing={5} modifiers={[frame({ maxWidth: 10000 })]}>
+        <HStack>
+          <Text modifiers={[font({ size: 12, weight: 'bold' }), foregroundStyle(sub)]}>NEXT</Text>
+          <Spacer />
+          {actions}
+        </HStack>
+        {eventRows}
+        {empty}
+      </VStack>
     </HStack>
   );
 };

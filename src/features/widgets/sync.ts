@@ -69,7 +69,11 @@ export async function syncWidgets(
     habitsWeekWidget.updateSnapshot(snap);
   });
   run('todo', () => todoListWidget.updateSnapshot(todoSnapshot(s.tasks, now)));
-  run('calendar', () => calendarNextWidget.updateSnapshot(calendarSnapshot(s.planner, now)));
+  // the "only important" switch chosen on the widget is kept
+  const onlyImportant = await chosenImportant();
+  run('calendar', () =>
+    calendarNextWidget.updateSnapshot(calendarSnapshot(s.planner, now, undefined, onlyImportant)),
+  );
   run('focus', () => {
     const snap = focusSnapshot(s.pomodoro, now, s.projects);
     focusWeekWidget.updateSnapshot(snap);
@@ -91,5 +95,14 @@ async function chosenDeck(): Promise<string> {
     return entries[entries.length - 1]?.props.deckId ?? '';
   } catch {
     return '';
+  }
+}
+
+async function chosenImportant(): Promise<boolean> {
+  try {
+    const entries = await calendarNextWidget.getTimeline();
+    return entries[entries.length - 1]?.props.onlyImportant === true;
+  } catch {
+    return false;
   }
 }

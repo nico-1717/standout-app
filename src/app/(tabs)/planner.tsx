@@ -93,7 +93,10 @@ export default function PlannerScreen() {
   const [date, setDate] = useState(today);
   const [mode, setMode] = useState<'day' | 'week' | 'month'>('day');
   // opened from the calendar widget's + (type) or microphone (speak): today, day view, the smart bar ready
-  const { smart: smartParam } = useLocalSearchParams<{ smart?: string }>();
+  const { smart: smartParam, new: newParam } = useLocalSearchParams<{
+    smart?: string;
+    new?: string;
+  }>();
   const [wake, setWake] = useState<'type' | 'mic' | null>(null);
   const [seenSmart, setSeenSmart] = useState<string | undefined>(undefined);
   if (smartParam !== seenSmart) {
@@ -305,6 +308,21 @@ export default function PlannerScreen() {
     [],
   );
   const openNew = useCallback((target: SheetTarget) => setSheet({ key: Date.now(), target }), []);
+  const newDone = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    // the widget's + opens the new event popup for today, once
+    if (!newParam) {
+      newDone.current = undefined;
+      return;
+    }
+    if (newDone.current === newParam) return;
+    newDone.current = newParam;
+    const day = localToday();
+    setMode('day');
+    setDate(day);
+    openNew({ mode: 'new', date: day });
+    router.setParams({ new: undefined });
+  }, [newParam, openNew, router]);
   const moveEvent = useCallback(
     (ev: EventView, startMin: number) => {
       if (repo?.moveTo(ev, startMin)) changed();

@@ -37,6 +37,8 @@ export type HabitRow = {
   name: string;
   icon: string;
   color: string;
+  /** a habit to avoid: its button is a ✕ ("I did it"), and it counts as done until you slip */
+  quit?: boolean;
   /** 0 = nothing yet, 1 = started, 2 = done */
   state: 0 | 1 | 2;
   /** the streak in days (weeks or months for weekly and monthly habits); with today's tick if it is done */
@@ -94,6 +96,8 @@ export type CalendarEvent = {
   start: string;
   end: string;
   color: string;
+  /** an important or very important event */
+  important: boolean;
 };
 
 export type CalendarSnapshot = {
@@ -105,9 +109,18 @@ export type CalendarSnapshot = {
   monthLabel: string;
   weekdayLabels: string[];
   /** 6 weeks of the month grid, Monday first: day number, or 0 for a day outside the month */
-  weeks: { day: number; today: boolean; hasEvent: boolean; color?: string }[][];
-  /** the next events from now on (up to 4) */
+  weeks: {
+    day: number;
+    today: boolean;
+    hasEvent: boolean;
+    /** the colour of the first event of the day, and of the first important one */
+    color?: string;
+    importantColor?: string;
+  }[][];
+  /** the next events from now on (up to 12: the widget shows 3 or 4, or only the important ones) */
   next: CalendarEvent[];
+  /** the switch on the widget: only the important events (and the very important ones) */
+  onlyImportant: boolean;
 };
 
 export type FocusSnapshot = {
@@ -169,6 +182,7 @@ export function habitsSnapshot(habits: HabitsRepo, today: string, maxRows = 12):
       color: h.color,
       state: isSuccess(h, s) ? 2 : s.status === 'partial' ? 1 : 0,
       streak: currentStreak(h, habits.statusByDate(h.uuid), today),
+      ...(h.kind === 'quit' ? { quit: true } : {}),
     };
     if (h.frequency_type === 'weekly' || h.frequency_type === 'monthly') {
       const by = habits.statusByDate(h.uuid);
@@ -284,6 +298,7 @@ export function calendarSnapshot(
   planner: PlannerRepo,
   now: Date = new Date(),
   defaultColor = '#4285F4',
+  onlyImportant = false,
 ): CalendarSnapshot {
   const today = localToday(now);
   const year = now.getFullYear();
@@ -306,6 +321,7 @@ export function calendarSnapshot(
   const withEvents = new Set<number>();
   // the day takes the colour of its first event
   const dayColor = new Map<number, string>();
+  const dayImportant = new Map<number, string>();
   for (const e of inMonth) {
     let d = e.date < gridStart ? gridStart : e.date;
     const last = e.endDate && e.endDate < gridEnd ? e.endDate : gridEnd;
@@ -313,6 +329,7 @@ export function calendarSnapshot(
       const n = Number(d.slice(8, 10));
       withEvents.add(n);
       if (!dayColor.has(n)) dayColor.set(n, colorOf(e));
+      if (e.importance !== 'normal' && !dayImportant.has(n)) dayImportant.set(n, colorOf(e));
       d = addDays(d, 1);
     }
   }
@@ -324,6 +341,7 @@ export function calendarSnapshot(
       today: `${year}-${pad(month)}-${pad(d)}` === today,
       hasEvent: withEvents.has(d),
       color: dayColor.get(d),
+      importantColor: dayImportant.get(d),
     });
   }
   while (cells.length % 7 !== 0) cells.push({ day: 0, today: false, hasEvent: false });
@@ -345,7 +363,7 @@ export function calendarSnapshot(
             ? 1
             : 0,
     )
-    .slice(0, 4);
+    .slice(0, 12);
   return {
     today,
     year,
@@ -360,7 +378,9 @@ export function calendarSnapshot(
       start: e.allDay ? '' : e.start.slice(0, 5),
       end: e.allDay ? '' : e.end.slice(0, 5),
       color: colorOf(e),
+      important: e.importance !== 'normal',
     })),
+    onlyImportant,
   };
 }
 
