@@ -114,6 +114,8 @@ import Speech
                 let alts = Self.texts(r.text, r.alternatives, alternatives)
                 if !alts.isEmpty { onResult(alts, r.isFinal, "speech") }
               }
+              // the results ended without being asked to: the engine stopped, the classic one takes over
+              if !backend.isFinished { onFail() }
             } catch {
               // the new engine stopped working: the classic recognizer takes over
               if !backend.isFinished { onFail() }
@@ -128,6 +130,8 @@ import Speech
                 let alts = Self.texts(r.text, r.alternatives, alternatives)
                 if !alts.isEmpty { onResult(alts, r.isFinal, "dictation") }
               }
+              // the results ended without being asked to: the engine stopped, the classic one takes over
+              if !backend.isFinished { onFail() }
             } catch {
               // the new engine stopped working: the classic recognizer takes over
               if !backend.isFinished { onFail() }
@@ -161,11 +165,8 @@ import Speech
       input.yield(AnalyzerInput(buffer: out))
     }
 
-    func setHints(_ hints: [String]) {
-      let analyzer = self.analyzer
-      let context = Self.context(hints)
-      Task { try? await analyzer.setContext(context) }
-    }
+    /// New words: never changed on a running analyzer (it can stop listening); LiveSpeech builds a new one.
+    func setHints(_ hints: [String]) {}
 
     func finish() {
       lock.lock()

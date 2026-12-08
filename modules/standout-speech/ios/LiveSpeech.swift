@@ -78,7 +78,13 @@ final class LiveSpeech {
       if lang == self.lang {
         guard hints != self.hints else { return }
         self.hints = hints
-        self.backend?.setHints(hints)
+        if self.backend is ClassicBackend {
+          // the classic recognizer takes the new words with a new request; the audio goes on
+          self.backend?.setHints(hints)
+        } else {
+          // the new engine is rebuilt with them (the classic one listens while it loads)
+          self.makeBackend()
+        }
       } else {
         self.lang = lang
         self.hints = hints
@@ -232,8 +238,6 @@ final class LiveSpeech {
               return
             }
             self.install(analyzer)
-            // the card may have changed while it was loading
-            if self.hints != hints { analyzer.setHints(self.hints) }
             self.emit("onEngine", ["engine": "analyzer", "lang": lang])
           }
         }

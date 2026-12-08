@@ -200,7 +200,7 @@
         "projectId": "aa78fe12-a65e-40b5-a0a9-a7b2f325dc56"
       }
     },
-    "runtimeVersion": "2026-12-speech-1",
+    "runtimeVersion": "2026-12-speech-2",
     "updates": {
       "url": "https://u.expo.dev/aa78fe12-a65e-40b5-a0a9-a7b2f325dc56",
       "fallbackToCacheTimeout": 0
