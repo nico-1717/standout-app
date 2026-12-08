@@ -45,6 +45,16 @@ export type HabitRow = {
   period?: { kind: 'weekly' | 'monthly'; base: number; target: number };
 };
 
+/** One ring of the habits ring widget: today's habits, the weekly ones, the monthly ones. */
+export type HabitRing = {
+  key: 'today' | 'week' | 'month';
+  /** progress: habits done today, or the times done in the week or month (never above the goal) */
+  done: number;
+  total: number;
+  /** the habits of this ring, each marked on the ring with its icon */
+  items: { id: string; icon: string; color: string; done: boolean }[];
+};
+
 export type HabitsSnapshot = {
   total: number;
   done: number;
@@ -55,6 +65,8 @@ export type HabitsSnapshot = {
   weekLabels: string[];
   /** index of today in the week (0 = Monday) */
   todayIndex: number;
+  /** the rings: today, week and month (a ring is left out when there are no habits of that kind) */
+  rings: HabitRing[];
   /** taps made in the widget that the app has not saved yet: the habit and whether it should be done */
   pending: WidgetAction[];
 };
@@ -176,6 +188,45 @@ export function habitsSnapshot(habits: HabitsRepo, today: string, maxRows = 12):
   const dailyRows = rows.filter((r) => !r.period);
   const done = dailyRows.filter((r) => r.state === 2).length;
   const todayIndex = isoWeekday(today) - 1;
+  const rings: HabitRing[] = [];
+  if (dailyRows.length > 0) {
+    rings.push({
+      key: 'today',
+      done,
+      total: dailyRows.length,
+      items: dailyRows.map((r) => ({
+        id: r.id,
+        icon: r.icon,
+        color: r.color,
+        done: r.state === 2,
+      })),
+    });
+  }
+  for (const [key, kind] of [
+    ['week', 'weekly'],
+    ['month', 'monthly'],
+  ] as const) {
+    const periodRows = rows.filter((r) => r.period?.kind === kind);
+    if (periodRows.length === 0) continue;
+    let sum = 0;
+    let goal = 0;
+    for (const r of periodRows) {
+      const p = r.period!;
+      sum += Math.min(p.target, p.base + (r.state === 2 ? 1 : 0));
+      goal += p.target;
+    }
+    rings.push({
+      key,
+      done: sum,
+      total: goal,
+      items: periodRows.map((r) => ({
+        id: r.id,
+        icon: r.icon,
+        color: r.color,
+        done: r.period!.base + (r.state === 2 ? 1 : 0) >= r.period!.target,
+      })),
+    });
+  }
   return {
     total: dailyRows.length,
     done,
@@ -194,6 +245,7 @@ export function habitsSnapshot(habits: HabitsRepo, today: string, maxRows = 12):
     })),
     weekLabels: WEEKDAYS,
     todayIndex,
+    rings,
     pending: [],
   };
 }

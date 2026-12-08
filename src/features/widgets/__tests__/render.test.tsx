@@ -11,7 +11,7 @@ const proxy = new Proxy(
       if (k === '_Fragment') return (p: unknown) => ({ t: 'Fragment', p });
       names.add(k);
       if (/^[A-Z]/.test(k)) return (p: unknown) => ({ t: k, p });
-      if (k === 'shapes') return { capsule: () => ({}) };
+      if (k === 'shapes') return { capsule: () => ({}), roundedRectangle: () => ({}) };
       return (...a: unknown[]) => ({ n: k, a });
     },
   },
@@ -36,7 +36,7 @@ jest.mock('@expo/ui/swift-ui/modifiers', () => {
     (n: string) =>
     (...a: unknown[]) => ({ n, a });
   return new Proxy(
-    { shapes: { capsule: () => ({}) } },
+    { shapes: { capsule: () => ({}), roundedRectangle: () => ({}) } },
     { get: (o: Record<string, unknown>, k: string) => o[k] ?? m(k) },
   );
 });

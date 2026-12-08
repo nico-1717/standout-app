@@ -81,6 +81,19 @@ describe('widgets: habits', () => {
     expect(snap.done).toBe(0);
     expect(daily).toBeTruthy();
     expect(snap.week.map((w) => w.name)).toEqual(['Water', 'Gym', 'Review']);
+    // one ring each: today (daily habits), week and month, with the icons of their habits
+    expect(snap.rings.map((r) => [r.key, r.done, r.total, r.items.length])).toEqual([
+      ['today', 0, 1, 1],
+      ['week', 2, 3, 1],
+      ['month', 1, 4, 1],
+    ]);
+    expect(snap.rings[1]!.items[0]!.done).toBe(false);
+  });
+
+  it('leaves a ring out when there are no habits of that kind', () => {
+    const habits = new HabitsRepo(memoryDb(), undefined, undefined, () => TODAY);
+    habits.create({ name: 'Water', start_date: '2026-11-01' });
+    expect(habitsSnapshot(habits, TODAY).rings.map((r) => r.key)).toEqual(['today']);
   });
 
   it('gives each habit its streak, with today when it is done', () => {
