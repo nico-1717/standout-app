@@ -18,15 +18,43 @@ export interface VoiceInfo {
 const ROBOTIC = ['reed', 'shelley', 'sandy', 'rocko', 'flo', 'eddy', 'grandma', 'grandpa'];
 const norm = (l: string): string => l.replace('_', '-').toLowerCase();
 
-/** La voce migliore per una lingua («en-GB»): la lingua esatta, poi le voci di qualità; `null` se non ce ne sono. */
+/** iOS voice tiers, from the identifier: premium and enhanced are the natural ones (downloaded in Settings). */
+const appleTier = (id: string): number =>
+  id.includes('.premium.') ? 3 : id.includes('.enhanced.') ? 2 : 1;
+/** iOS novelty and Eloquence voices (Albert, Bad News, Zarvox, Reed, Rocko…): never for reading cards. */
+const appleOdd = (id: string): boolean =>
+  id.includes('speech.synthesis.voice') || id.includes('eloquence');
+
+/**
+ * La voce migliore per una lingua («en-GB»): la lingua esatta, poi le voci di qualità; `null` se non ce ne sono.
+ * On iPhone only a premium or enhanced voice is chosen by name: otherwise `null`, and iOS uses its own default voice
+ * for the language (a fixed pick could land on a novelty voice like «Albert»).
+ */
 export function pickVoice(voices: readonly VoiceInfo[], lang: string): VoiceInfo | null {
   const exact = norm(lang);
   const prefix = exact.split('-')[0]!;
+  const sameLang = (v: VoiceInfo) => !!v.language && norm(v.language).startsWith(prefix);
+  const apple = voices.filter((v) => v.identifier.toLowerCase().startsWith('com.apple.'));
+  if (apple.length) {
+    const good = apple
+      .filter((v) => sameLang(v) && !appleOdd(v.identifier.toLowerCase()))
+      .filter((v) => appleTier(v.identifier.toLowerCase()) > 1 || /enhanced/i.test(v.quality ?? ''))
+      .map((v) => ({
+        v,
+        p:
+          (norm(v.language) === exact ? 10 : 0) +
+          Math.max(
+            appleTier(v.identifier.toLowerCase()),
+            /enhanced/i.test(v.quality ?? '') ? 2 : 1,
+          ),
+      }))
+      .sort((a, b) => b.p - a.p);
+    return good[0]?.v ?? null;
+  }
   const valid = voices.filter((v) => {
-    if (!v.language) return false;
+    if (!sameLang(v)) return false;
     const name = v.name.toLowerCase();
     const id = v.identifier.toLowerCase();
-    if (!norm(v.language).startsWith(prefix)) return false;
     if (name.includes('eloquence') || id.includes('eloquence')) return false;
     return !ROBOTIC.includes(name);
   });
@@ -40,6 +68,13 @@ export function pickVoice(voices: readonly VoiceInfo[], lang: string): VoiceInfo
     return p;
   };
   return [...valid].sort((a, b) => points(b) - points(a))[0] ?? null;
+}
+
+/** On iPhone: is there a natural (premium or enhanced) voice for this language? If not, it is worth downloading one. */
+export async function hasNaturalVoice(lang: string): Promise<boolean> {
+  const voices = await loadVoices();
+  const apple = voices.some((v) => v.identifier.toLowerCase().startsWith('com.apple.'));
+  return !apple || pickVoice(voices, lang) !== null;
 }
 
 let voicesCache: Promise<VoiceInfo[]> | null = null;

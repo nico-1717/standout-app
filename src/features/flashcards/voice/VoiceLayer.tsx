@@ -40,6 +40,8 @@ export interface VoiceLayerProps {
   script: readonly Segment[];
   /** lingua dei comandi («it-IT», «en-US», «en-GB») */
   lang: string;
+  /** the language to listen in now (a word card: the answer's language); default `lang` */
+  listenLang?: string;
   /** la riga «puoi dire…» di questa fase */
   hint: string | null;
   onAction: (a: VoiceAction) => void;
@@ -110,6 +112,14 @@ export function VoiceLayer(props: VoiceLayerProps) {
       setSpeaking(false);
     };
   }, [active, lang, vocab]);
+
+  // a new card or phase: listen in its language, expecting its answer
+  const listenLang = props.listenLang ?? lang;
+  const expectedKey = props.expected.join('|');
+  useEffect(() => {
+    if (!active) return;
+    session.current?.tune(listenLang, latest.current.expected);
+  }, [active, listenLang, expectedKey]);
 
   // c'è qualcosa di nuovo da leggere (altra carta, risposta mostrata, pausa…)
   const first = useRef(true);

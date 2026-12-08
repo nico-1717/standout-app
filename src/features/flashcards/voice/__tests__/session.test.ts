@@ -51,6 +51,23 @@ describe('voice session', () => {
     s.session.stop();
   });
 
+  test('a word card: listens in the answer language, with the answer as the first hint (as on the website)', async () => {
+    const s = setup({ vocab: true });
+    await s.session.start();
+    s.session.tune('de-DE', answerVariants('der Apfel'));
+    s.clock(200);
+    const last = s.engine.starts.at(-1)!;
+    expect(last.lang).toBe('de-DE');
+    expect(last.hints[0]).toBe('der apfel');
+    // the commands are still suggested (in the commands' language too)
+    expect(last.hints).toContain('correct');
+    // back to the commands' language after the answer
+    s.session.tune('en-US', []);
+    s.clock(200);
+    expect(s.engine.starts.at(-1)!.lang).toBe('en-US');
+    s.session.stop();
+  });
+
   test('no permission → onFatal, nothing runs', async () => {
     const s = setup();
     s.engine.granted = false;

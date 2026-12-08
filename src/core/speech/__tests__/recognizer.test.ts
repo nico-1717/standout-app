@@ -31,7 +31,14 @@ describe('Listener', () => {
     const { engine, l, states } = setup();
     expect(await l.begin('it-IT', ['ripeti'])).toBe(true);
     expect(engine.starts).toEqual([
-      { lang: 'it-IT', hints: ['ripeti'], interim: true, alternatives: 5, purpose: 'commands' },
+      {
+        lang: 'it-IT',
+        hints: ['ripeti'],
+        interim: true,
+        alternatives: 5,
+        purpose: 'commands',
+        continuous: true,
+      },
     ]);
     expect(states).toEqual(['starting', 'listening']);
   });
@@ -126,6 +133,32 @@ describe('Listener', () => {
     l.retune('en-US', ['repeat']);
     jest.advanceTimersByTime(DEFAULT_TIMING.restartMs + 1);
     expect(engine.starts.at(-1)).toMatchObject({ lang: 'en-US', hints: ['repeat'] });
+  });
+
+  test('retune: new expected words reopen the session at once, the same ones do not', async () => {
+    const { engine, l } = setup();
+    await l.begin('en-GB', ['give up', 'correct']);
+    l.retune('en-GB', ['give up', 'correct']);
+    jest.advanceTimersByTime(DEFAULT_TIMING.restartMs + 1);
+    expect(engine.starts).toHaveLength(1);
+    l.retune('en-GB', ['apple', 'correct']);
+    jest.advanceTimersByTime(DEFAULT_TIMING.restartMs + 1);
+    expect(engine.starts).toHaveLength(2);
+    expect(engine.starts.at(-1)!.hints[0]).toBe('apple');
+  });
+
+  test('a long game session is renewed before Apple closes it; dictation is one sentence', async () => {
+    const { engine, l } = setup();
+    await l.begin('it-IT', []);
+    expect(engine.starts[0]!.continuous).toBe(true);
+    jest.advanceTimersByTime(DEFAULT_TIMING.refreshMs + DEFAULT_TIMING.restartMs + 1);
+    expect(engine.starts).toHaveLength(2);
+    l.end();
+    const e2 = new FakeEngine();
+    const d = new Listener(e2, { onResult: () => undefined, purpose: 'dictation' });
+    await d.begin('en-US', [], true);
+    expect(e2.starts[0]!.continuous).toBe(false);
+    d.end();
   });
 
   test('the game listens for commands with the echo removed; dictation uses the dictation model', async () => {

@@ -55,9 +55,13 @@ export class VoiceSession {
   private auto: { card: string; since: number } | null = null;
   private autoTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
+  private listenerState: ListenerState = 'off';
+  /** where the microphone listens now: the language, and the words to expect (the answer first) */
+  private tuned: { lang: string; hints: string[] };
 
   constructor(private readonly d: SessionDeps) {
     this.now = d.now ?? (() => Date.now());
+    this.tuned = { lang: d.lang, hints: d.commands.hints(d.lang) };
     this.echo = new EchoFilter(this.now);
     this.brain = new VoiceBrain(
       d.commands,
@@ -80,7 +84,9 @@ export class VoiceSession {
           if (action) this.run(action);
         },
         onState: (s) => {
-          if (s === 'listening') this.brain.newSession();
+          // a NEW session (not just the end of a sentence in a long one): the old words are gone
+          if (s === 'listening' && this.listenerState === 'starting') this.brain.newSession();
+          this.listenerState = s;
           d.onState?.(s);
         },
         onFatal: (why) => {
@@ -94,8 +100,29 @@ export class VoiceSession {
   }
 
   /** Chiede il permesso e accende il microfono. `false` = non si può (`onFatal` ha già detto perché). */
-  start(): Promise<boolean> {
-    return this.listener.begin(this.d.lang, this.d.commands.hints(this.d.lang));
+  async start(): Promise<boolean> {
+    const ok = await this.listener.begin(this.tuned.lang, this.tuned.hints);
+    // the card may have changed while the permission was asked
+    if (ok) this.listener.retune(this.tuned.lang, this.tuned.hints);
+    return ok;
+  }
+
+  /**
+   * Where to listen now (as on the website): on a word card the microphone listens in the language of the ANSWER, and
+   * is told the expected answer first — that is where the transcript must be precise. Otherwise the commands' language.
+   */
+  tune(lang: string, expected: readonly string[]): void {
+    const answer = expected.filter((v) => v.split(' ').length <= 4).slice(0, 20);
+    const commands = this.d.commands.hints(lang);
+    const hints = [
+      ...answer,
+      ...commands,
+      ...(lang === this.d.lang ? [] : this.d.commands.hints(this.d.lang)),
+    ]
+      .filter((h, i, a) => a.indexOf(h) === i)
+      .slice(0, 100);
+    this.tuned = { lang, hints };
+    if (!this.stopped) this.listener.retune(lang, hints);
   }
 
   stop(): void {

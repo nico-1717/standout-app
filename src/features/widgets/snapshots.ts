@@ -142,7 +142,9 @@ export type CalendarSnapshot = {
   }[][];
   /** the next events from now on (up to 12: the widget shows 3 or 4, or only the important ones) */
   next: CalendarEvent[];
-  /** the switch on the widget: only the important events (and the very important ones) */
+  /** the next important (and very important) events, up to 6: the right column of the large widget */
+  nextImportant: CalendarEvent[];
+  /** the switch on the medium widget: only the important events (and the very important ones) */
   onlyImportant: boolean;
 };
 
@@ -337,9 +339,26 @@ export function calendarSnapshot(
   const gridEnd = `${year}-${pad(month)}-${pad(daysInMonth)}`;
   // the colour of an event is the same as in the planner: its own, else its category's
   const categories = planner.categories();
-  const colorOf = (e: { color: string | null; categoryUuid?: string | null }): string => {
-    const c = e.color ?? categories.find((x) => x.uuid === e.categoryUuid)?.color ?? null;
-    return c && /^#[0-9a-fA-F]{6}$/.test(c) ? c : defaultColor;
+  const calendars = planner.calendars();
+  const hex = (c: string | null | undefined): string | null => {
+    if (!c) return null;
+    if (/^#[0-9a-fA-F]{6}$/.test(c)) return c;
+    const m = /^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/.exec(c);
+    return m ? `#${m[1]}${m[1]}${m[2]}${m[2]}${m[3]}${m[3]}` : null;
+  };
+  // as in the planner: the event's own colour, its category's, else the colour of its calendar (not the default one)
+  const colorOf = (e: {
+    color: string | null;
+    categoryUuid?: string | null;
+    calendarUuid?: string | null;
+  }): string => {
+    const cal = calendars.find((x) => x.uuid === e.calendarUuid);
+    return (
+      hex(e.color) ??
+      hex(categories.find((x) => x.uuid === e.categoryUuid)?.color) ??
+      (cal && !cal.is_default ? hex(cal.color) : null) ??
+      defaultColor
+    );
   };
   const inMonth = planner
     .visibleEventsInRange(gridStart, gridEnd)
@@ -354,6 +373,11 @@ export function calendarSnapshot(
     const last = e.endDate && e.endDate < gridEnd ? e.endDate : gridEnd;
     while (d <= last) {
       const n = Number(d.slice(8, 10));
+      // past days are not marked: only what is still to come
+      if (d < today) {
+        d = addDays(d, 1);
+        continue;
+      }
       withEvents.add(n);
       if (!dayColor.has(n)) dayColor.set(n, colorOf(e));
       if (e.importance !== 'normal' && !dayImportant.has(n)) dayImportant.set(n, colorOf(e));
@@ -389,8 +413,16 @@ export function calendarSnapshot(
           : a.start > b.start
             ? 1
             : 0,
-    )
-    .slice(0, 12);
+    );
+  const view = (e: (typeof ahead)[number]): CalendarEvent => ({
+    id: e.uid,
+    title: e.title,
+    date: e.date,
+    start: e.allDay ? '' : e.start.slice(0, 5),
+    end: e.allDay ? '' : e.end.slice(0, 5),
+    color: colorOf(e),
+    important: e.importance !== 'normal',
+  });
   return {
     today,
     year,
@@ -398,15 +430,11 @@ export function calendarSnapshot(
     monthLabel: MONTHS[month - 1]!,
     weekdayLabels: WEEKDAYS,
     weeks,
-    next: ahead.map((e) => ({
-      id: e.uid,
-      title: e.title,
-      date: e.date,
-      start: e.allDay ? '' : e.start.slice(0, 5),
-      end: e.allDay ? '' : e.end.slice(0, 5),
-      color: colorOf(e),
-      important: e.importance !== 'normal',
-    })),
+    next: ahead.slice(0, 12).map(view),
+    nextImportant: ahead
+      .filter((e) => e.importance !== 'normal')
+      .slice(0, 6)
+      .map(view),
     onlyImportant,
   };
 }

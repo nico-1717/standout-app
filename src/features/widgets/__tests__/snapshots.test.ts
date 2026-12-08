@@ -203,6 +203,25 @@ describe('widgets: calendar', () => {
     expect(snap.next[0]!.color).toBe('#FF9F0A');
   });
 
+  it('takes the colour of the calendar when the event has none, and never marks past days', () => {
+    const planner = new PlannerRepo(memoryDb());
+    const sport = planner.addCalendar('Sport', '#FF9F0A');
+    planner.create({
+      title: 'Partita',
+      date: '2026-11-25',
+      start: '20:00',
+      end: '21:00',
+      calendarUuid: sport,
+    });
+    planner.create({ title: 'Old', date: '2026-11-10', start: '09:00', end: '10:00' });
+    const snap = calendarSnapshot(planner, NOW);
+    const days = snap.weeks.flat();
+    expect(days.find((c) => c.day === 25)!.color).toBe('#FF9F0A');
+    expect(snap.next[0]!.color).toBe('#FF9F0A');
+    // the 10th is in the past: no ring
+    expect(days.find((c) => c.day === 10)!.color).toBeUndefined();
+  });
+
   it('marks the important events, so the widget can show only those', () => {
     const planner = new PlannerRepo(memoryDb());
     planner.create({ title: 'Plain', date: '2026-11-25', start: '09:00', end: '10:00' });
@@ -226,6 +245,8 @@ describe('widgets: calendar', () => {
     const days = snap.weeks.flat();
     expect(days.find((c) => c.day === 25)!.importantColor).toBe('#FF3B30');
     expect(days.find((c) => c.day === 26)!.importantColor).toBeUndefined();
+    // the large widget's right column
+    expect(snap.nextImportant.map((e) => e.title)).toEqual(['Big']);
   });
 });
 

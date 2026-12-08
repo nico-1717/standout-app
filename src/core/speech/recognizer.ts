@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 type NativeModule = typeof import('expo-speech-recognition').ExpoSpeechRecognitionModule;
 
 let loaded: NativeModule | null | undefined;
@@ -26,8 +28,9 @@ const noop = () => {};
  * chiedere il permesso, ascoltare una frase alla volta e RIAPRIRE da soli l'ascolto quando si chiude — il sistema lo
  * chiude dopo pochi secondi di silenzio, e per la modalità a mani libere deve restare sempre acceso.
  *
- * Come sul sito, l'ascolto NON è «continuo»: su iPhone il continuo accumula tutta la sessione in una frase sola e si
- * pianta. Si ascolta una frase, si riapre.
+ * Dictation listens to one sentence and reopens. The hands-free game uses one long («continuous») session on iPhone:
+ * since iOS 18 every sentence comes back on its own, and nothing is lost while the microphone reopens; the session is
+ * renewed every 50 seconds and at every new card.
  */
 
 export type FatalReason = 'permission' | 'unsupported';
@@ -42,6 +45,12 @@ export interface EngineStart {
   alternatives: number;
   /** 'dictation': free speech (diary, smart bar, to buy), with the phone's dictation model. 'commands': the voice mode. */
   purpose: 'dictation' | 'commands';
+  /**
+   * One long session instead of one per sentence (the hands-free game, on iPhone). Each sentence still arrives as its
+   * own final result (iOS 18+), but the microphone never closes between them: no words lost while it reopens, and no
+   * session closed after 3 seconds of silence.
+   */
+  continuous?: boolean;
 }
 
 export type EngineError =
@@ -136,8 +145,9 @@ export const phoneEngine: SpeechEngine = {
       lang: o.lang,
       interimResults: o.interim,
       maxAlternatives: o.alternatives,
-      contextualStrings: o.hints,
-      continuous: false,
+      // iOS takes up to 100 of these; the first ones (the expected answer) matter most
+      contextualStrings: o.hints.slice(0, 100),
+      continuous: !!o.continuous && Platform.OS === 'ios',
       addsPunctuation: false,
       // free speech: the phone's dictation model, like the keyboard microphone
       iosTaskHint: dictation ? 'dictation' : 'unspecified',
@@ -207,6 +217,8 @@ export interface ListenerTiming {
   stormWindowMs: number;
   /** pausa lunga quando i riavvii sono troppi: iOS mette in penitenza chi insiste */
   stormPauseMs: number;
+  /** a long (continuous) session is renewed after this long: Apple's recognition stops by itself after about a minute */
+  refreshMs: number;
 }
 
 export const DEFAULT_TIMING: ListenerTiming = {
@@ -215,6 +227,7 @@ export const DEFAULT_TIMING: ListenerTiming = {
   stormCount: 6,
   stormWindowMs: 5000,
   stormPauseMs: 2000,
+  refreshMs: 50000,
 };
 
 /**
@@ -227,6 +240,7 @@ export class Listener {
   private lang = '';
   private hints: string[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private refresh: ReturnType<typeof setTimeout> | null = null;
   private starts: number[] = [];
   private unsub: (() => void)[] = [];
   private state: ListenerState = 'off';
@@ -271,15 +285,26 @@ export class Listener {
       this.engine.onStart(() => {
         this.running = true;
         this.set('listening');
+        if (this.continuous()) {
+          // renewed before Apple closes it: a fresh session also forgets the words already said
+          this.clearRefresh();
+          this.refresh = setTimeout(() => {
+            this.refresh = null;
+            if (this.running) this.engine.abort();
+          }, this.timing.refreshMs);
+        }
       }),
       this.engine.onResult((r) => {
         if (!this.wanted) return;
         this.set('hearing');
         this.hooks.onResult(r);
+        // a long session: after a sentence it is listening again (it does not close)
+        if (r.isFinal && this.continuous() && this.running && this.wanted) this.set('listening');
       }),
       this.engine.onError((code) => this.handleError(code)),
       this.engine.onEnd(() => {
         this.running = false;
+        this.clearRefresh();
         if (this.wanted && this.once) {
           // una frase sola: finita quella, si smette
           this.end();
@@ -295,12 +320,27 @@ export class Listener {
     return true;
   }
 
-  /** Cambia la lingua (o le frasi attese): vale dalla prossima sessione, quindi si chiude questa. */
+  /**
+   * Cambia la lingua o le frasi attese (a new card: its answer): they count from the next session, so this one is
+   * closed and reopened at once.
+   */
   retune(lang: string, hints: string[]): void {
-    const changed = lang !== this.lang;
+    const changed =
+      lang !== this.lang ||
+      hints.length !== this.hints.length ||
+      hints.some((h, i) => h !== this.hints[i]);
     this.lang = lang;
     this.hints = hints;
     if (changed && this.running) this.engine.abort();
+  }
+
+  private continuous(): boolean {
+    return (this.hooks.purpose ?? 'commands') === 'commands' && !this.once;
+  }
+
+  private clearRefresh(): void {
+    if (this.refresh) clearTimeout(this.refresh);
+    this.refresh = null;
   }
 
   end(): void {
@@ -308,6 +348,7 @@ export class Listener {
     this.wanted = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    this.clearRefresh();
     for (const u of this.unsub) u();
     this.unsub = [];
     if (this.running) this.engine.abort();
@@ -368,6 +409,7 @@ export class Listener {
         interim: true,
         alternatives: 5,
         purpose: this.hooks.purpose ?? 'commands',
+        continuous: this.continuous(),
       });
     } catch {
       this.notBefore = t + this.timing.retryMs;

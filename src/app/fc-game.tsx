@@ -533,6 +533,9 @@ export default function GameScreen() {
   let voiceKey = 'idle';
   let voiceScript: Segment[] = [];
   let voiceHint: string | null = null;
+  // where the microphone listens: on a word card still to answer, the language of the answer (as on the website)
+  let voiceListen = voiceLang;
+  let voiceExpected: string[] = [];
   const sayRightWrong = () =>
     t('fc.vg_di_corretta_sbagliata', { corretta: say('corretto'), sbagliata: say('errato') });
   if (ck?.phase === 'sheet') {
@@ -560,6 +563,7 @@ export default function GameScreen() {
       voiceKey = `boss:${bossAt.index}:q`;
       voiceScript = segment(bossCard.prompt, bossCard.promptLang ?? (kit.vocab ? null : voiceLang));
       voiceHint = t('fc.vg_di_risposta', { risposta: say('risposta') });
+      if (kit.vocab && bossCard.revealLang) voiceListen = bossCard.revealLang;
     } else {
       voicePhase = 'boss-a';
       voiceKey = `boss:${bossAt.index}:a`;
@@ -579,6 +583,10 @@ export default function GameScreen() {
           answerVoice: current.answerVoice ?? fallback,
         };
     voiceScript = shown ? answerSegments(readable, reading) : questionSegments(readable, reading);
+    if (kit.vocab && !shown) {
+      voiceExpected = answerVariants(current.answer ?? '');
+      if (current.answerVoice?.lang) voiceListen = current.answerVoice.lang;
+    }
     voiceHint = shown ? sayRightWrong() : t('fc.vg_di_risposta', { risposta: say('risposta') });
   }
 
@@ -1173,11 +1181,12 @@ export default function GameScreen() {
         active={voiceOn}
         phase={voicePhase}
         vocab={kit.vocab}
-        expected={kit.vocab && current && !shown ? answerVariants(current.answer ?? '') : []}
+        expected={voiceExpected}
         cardKey={current?.play.uuid ?? ck?.due.k.toString() ?? ''}
         scriptKey={voiceKey}
         script={voiceScript}
         lang={voiceLang}
+        listenLang={voiceListen}
         hint={voiceHint}
         onAction={onVoice}
         onStop={() => setVoiceOn(false)}

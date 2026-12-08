@@ -76,6 +76,7 @@ const emptyCalendar: CalendarSnapshot = {
   weekdayLabels: ['M', 'T', 'W', 'T', 'F', 'S', 'S'],
   weeks: [],
   next: [],
+  nextImportant: [],
   onlyImportant: false,
 };
 const emptyFocus: FocusSnapshot = {
@@ -675,7 +676,7 @@ const CalendarNext = (
         <HStack key={'r' + wi} spacing={0}>
           {w.map((c, ci) => {
             // the day wears the colour of its first event (of the important ones, if only those show)
-            const ring = c.day > 0 ? (only ? c.importantColor : c.color) : undefined;
+            const ring = c.day > 0 ? (only && !large ? c.importantColor : c.color) : undefined;
             return (
               <ZStack key={'c' + wi + ci} modifiers={[cellFrame]}>
                 {ring ? (
@@ -722,26 +723,28 @@ const CalendarNext = (
   const round = large ? 28 : 26;
   const actions = (
     <HStack spacing={large ? 8 : 6}>
-      {/* all events or only the important ones */}
-      <Button
-        target="imp"
-        modifiers={[buttonStyle('plain')]}
-        onPress={() => ({ onlyImportant: !only }) as never}
-      >
-        <ZStack modifiers={[frame({ width: round, height: round })]}>
-          <Circle
-            modifiers={[
-              frame({ width: round, height: round }),
-              foregroundStyle(only ? amber : blue + '26'),
-            ]}
-          />
-          <Image
-            systemName={only ? 'star.fill' : 'star'}
-            size={round * 0.45}
-            color={only ? '#FFFFFF' : blue}
-          />
-        </ZStack>
-      </Button>
+      {/* all events or only the important ones (medium: the large one shows both lists) */}
+      {large ? null : (
+        <Button
+          target="imp"
+          modifiers={[buttonStyle('plain')]}
+          onPress={() => ({ onlyImportant: !only }) as never}
+        >
+          <ZStack modifiers={[frame({ width: round, height: round })]}>
+            <Circle
+              modifiers={[
+                frame({ width: round, height: round }),
+                foregroundStyle(only ? amber : blue + '26'),
+              ]}
+            />
+            <Image
+              systemName={only ? 'star.fill' : 'star'}
+              size={round * 0.45}
+              color={only ? '#FFFFFF' : blue}
+            />
+          </ZStack>
+        </Button>
+      )}
       {/* the smart bar, with the keyboard open */}
       <Link destination="standout:///planner?smart=type">
         <ZStack modifiers={[frame({ width: round, height: round })]}>
@@ -760,39 +763,52 @@ const CalendarNext = (
       </Link>
     </HStack>
   );
-  const shown = (only ? props.next.filter((e) => e.important) : props.next).slice(
-    0,
-    large ? (props.weeks.length > 5 ? 3 : 4) : 3,
+  // large: all the next events on the left, the important ones on the right (both lists, no switch)
+  const rowsLarge = props.weeks.length > 5 ? 4 : 5;
+  const shown = large
+    ? props.next.slice(0, rowsLarge)
+    : (only ? props.next.filter((e) => e.important) : props.next).slice(0, 3);
+  const important = (props.nextImportant ?? []).slice(0, rowsLarge);
+  const rowsOf = (list: CalendarSnapshot['next']) =>
+    list.map((e) => (
+      <HStack key={e.id} spacing={6} modifiers={[frame({ maxWidth: 10000, alignment: 'leading' })]}>
+        <RoundedRectangle
+          cornerRadius={2}
+          modifiers={[frame({ width: 3, height: 24 }), foregroundStyle(e.color)]}
+        />
+        <VStack alignment="leading" spacing={1}>
+          <Text
+            modifiers={[
+              font({ size: 12, weight: 'semibold' }),
+              foregroundStyle(text),
+              lineLimit(1),
+              minimumScaleFactor(0.8),
+            ]}
+          >
+            {e.title}
+          </Text>
+          <Text modifiers={[font({ size: 10 }), foregroundStyle(sub), lineLimit(1)]}>
+            {(e.date === props.today ? 'Today' : e.date.slice(5).replace('-', '/')) +
+              (e.start ? ' · ' + e.start : '')}
+          </Text>
+        </VStack>
+        <Spacer />
+      </HStack>
+    ));
+  const none = (words: string) => (
+    <Text modifiers={[font({ size: 11 }), foregroundStyle(sub)]}>{words}</Text>
   );
-  const eventRows = shown.map((e) => (
-    <HStack key={e.id} spacing={6}>
-      <RoundedRectangle
-        cornerRadius={2}
-        modifiers={[frame({ width: 3, height: large ? 28 : 24 }), foregroundStyle(e.color)]}
-      />
-      <VStack alignment="leading" spacing={1}>
-        <Text
-          modifiers={[
-            font({ size: large ? 13 : 12, weight: 'semibold' }),
-            foregroundStyle(text),
-            lineLimit(1),
-          ]}
-        >
-          {e.title}
-        </Text>
-        <Text modifiers={[font({ size: 10 }), foregroundStyle(sub), lineLimit(1)]}>
-          {(e.date === props.today ? 'Today' : e.date.slice(5).replace('-', '/')) +
-            (e.start ? ' · ' + e.start : '')}
-        </Text>
-      </VStack>
-    </HStack>
-  ));
-  const empty =
-    shown.length === 0 ? (
-      <Text modifiers={[font({ size: 12 }), foregroundStyle(sub)]}>
-        {only ? 'No important events soon' : 'No events soon'}
-      </Text>
-    ) : null;
+  const column = (title: string, color: string, list: CalendarSnapshot['next'], empty: string) => (
+    <VStack
+      alignment="leading"
+      spacing={5}
+      modifiers={[frame({ maxWidth: 10000, alignment: 'topLeading' })]}
+    >
+      <Text modifiers={[font({ size: 11, weight: 'bold' }), foregroundStyle(color)]}>{title}</Text>
+      {rowsOf(list)}
+      {list.length === 0 ? none(empty) : null}
+    </VStack>
+  );
   return large ? (
     <VStack
       alignment="leading"
@@ -813,10 +829,16 @@ const CalendarNext = (
           foregroundStyle(dark ? '#38383A' : '#E5E5EA'),
         ]}
       />
-      <VStack alignment="leading" spacing={5} modifiers={[frame({ maxWidth: 10000 })]}>
-        {eventRows}
-        {empty}
-      </VStack>
+      <HStack alignment="top" spacing={12}>
+        {column('NEXT', sub, shown, 'No events soon')}
+        <Rectangle
+          modifiers={[
+            frame({ minWidth: 1, maxWidth: 1, minHeight: 20, maxHeight: 10000 }),
+            foregroundStyle(dark ? '#38383A' : '#E5E5EA'),
+          ]}
+        />
+        {column('★ IMPORTANT', amber, important, 'Nothing important soon')}
+      </HStack>
       <Spacer />
     </VStack>
   ) : (
@@ -826,14 +848,18 @@ const CalendarNext = (
       modifiers={[containerBackground(bg, 'widget'), widgetURL('standout:///planner')]}
     >
       {grid}
-      <VStack alignment="leading" spacing={5} modifiers={[frame({ maxWidth: 10000 })]}>
+      <VStack
+        alignment="leading"
+        spacing={5}
+        modifiers={[frame({ maxWidth: 10000, alignment: 'topLeading' })]}
+      >
         <HStack>
           <Text modifiers={[font({ size: 12, weight: 'bold' }), foregroundStyle(sub)]}>NEXT</Text>
           <Spacer />
           {actions}
         </HStack>
-        {eventRows}
-        {empty}
+        {rowsOf(shown)}
+        {shown.length === 0 ? none(only ? 'No important events soon' : 'No events soon') : null}
       </VStack>
     </HStack>
   );
