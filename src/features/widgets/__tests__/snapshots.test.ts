@@ -176,7 +176,7 @@ describe('widgets: calendar', () => {
     expect(snap.next[0]!.start).toBe('12:30');
   });
 
-  it('gives every next event its own colour, never blue, the same on its day', () => {
+  it('gives every day its own colour, never blue, shared by its events and its ring', () => {
     const planner = new PlannerRepo(memoryDb());
     planner.create({
       title: 'One',
@@ -190,10 +190,11 @@ describe('widgets: calendar', () => {
     planner.create({ title: 'Old', date: '2026-11-10', start: '09:00', end: '10:00' });
 
     const snap = calendarSnapshot(planner, NOW);
+    // two events on the 25th: the same colour, the colour of their day
     expect(snap.next.map((e) => e.color)).toEqual([
       EVENT_PALETTE[0],
       EVENT_PALETTE[1],
-      EVENT_PALETTE[2],
+      EVENT_PALETTE[1],
     ]);
     expect(EVENT_PALETTE.some((c) => /4285F4|0A84FF|007AFF/i.test(c))).toBe(false);
     const days = snap.weeks.flat();

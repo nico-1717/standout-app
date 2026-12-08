@@ -366,17 +366,18 @@ export function calendarSnapshot(
             ? 1
             : 0,
     );
-  // every event its own colour, in order of time (the next one orange, then yellow…), never the widget's blue:
-  // the same colour on its line and on its day in the calendar
+  // every DAY with events its own colour, in order of time (the next one orange, then yellow…), never the widget's
+  // blue: the events of the same day share it, on their lines and on the day in the calendar
   const given = new Map<string, string>();
-  const colorOf = (e: { uid: string }): string => {
-    let c = given.get(e.uid);
+  const colorOfDay = (day: string): string => {
+    let c = given.get(day);
     if (!c) {
       c = EVENT_PALETTE[given.size % EVENT_PALETTE.length]!;
-      given.set(e.uid, c);
+      given.set(day, c);
     }
     return c;
   };
+  const colorOf = (e: { date: string }): string => colorOfDay(e.date < today ? today : e.date);
   for (const e of ahead) colorOf(e);
   const inMonth = planner
     .visibleEventsInRange(gridStart, gridEnd)
@@ -397,8 +398,8 @@ export function calendarSnapshot(
         continue;
       }
       withEvents.add(n);
-      if (!dayColor.has(n)) dayColor.set(n, colorOf(e));
-      if (e.importance !== 'normal' && !dayImportant.has(n)) dayImportant.set(n, colorOf(e));
+      if (!dayColor.has(n)) dayColor.set(n, colorOfDay(d));
+      if (e.importance !== 'normal' && !dayImportant.has(n)) dayImportant.set(n, colorOfDay(d));
       d = addDays(d, 1);
     }
   }
