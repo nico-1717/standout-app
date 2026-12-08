@@ -3,7 +3,7 @@ import { isSuccess, stateOf } from '@/features/habits/logic';
 import { localStamp } from '@/features/pills/repo';
 
 import { habitsListWidget, pillsTodayWidget, projectsWidget, todoListWidget } from './widgets';
-import type { PillAction, WidgetAction } from './snapshots';
+import { habitCount, type PillAction, type WidgetAction } from './snapshots';
 
 /**
  * Taps made on the home screen. The widget already shows the result; here the app saves it in its database.
@@ -19,6 +19,17 @@ export async function applyWidgetActions(
   for (const a of habits) {
     const habit = s.habits.get(a.id);
     if (!habit) continue;
+    if (habit.kind !== 'quit' && a.count !== undefined) {
+      // a habit to build: done as many times as the widget says (each tap one more, the ✕ one less)
+      let have = habitCount(habit, s.habits.log(a.id, today)).count;
+      const want = Math.max(0, Math.min(50, a.count));
+      while (have !== want) {
+        s.habits.checkIn(a.id, today, have < want ? 'increment' : 'decrement');
+        have += have < want ? 1 : -1;
+        changes++;
+      }
+      continue;
+    }
     const isDone = isHabitDone(s, a.id, today);
     if (isDone !== a.done) {
       s.habits.checkIn(a.id, today, 'toggle');

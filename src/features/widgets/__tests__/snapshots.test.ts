@@ -104,6 +104,15 @@ describe('widgets: habits', () => {
     expect(snap.rows[0]).toMatchObject({ quit: true, state: 0 });
   });
 
+  it('counts how many times a habit was done today', () => {
+    const habits = new HabitsRepo(memoryDb(), undefined, undefined, () => TODAY);
+    const id = habits.create({ name: 'Water', start_date: '2026-11-01' });
+    expect(habitsSnapshot(habits, TODAY).rows[0]).toMatchObject({ count: 0, goal: 1, state: 0 });
+    habits.checkIn(id, TODAY, 'increment');
+    habits.checkIn(id, TODAY, 'increment');
+    expect(habitsSnapshot(habits, TODAY).rows[0]).toMatchObject({ count: 2, goal: 1, state: 2 });
+  });
+
   it('leaves a ring out when there are no habits of that kind', () => {
     const habits = new HabitsRepo(memoryDb(), undefined, undefined, () => TODAY);
     habits.create({ name: 'Water', start_date: '2026-11-01' });

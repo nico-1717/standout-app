@@ -41,6 +41,9 @@ export type HabitRow = {
   quit?: boolean;
   /** 0 = nothing yet, 1 = started, 2 = done */
   state: 0 | 1 | 2;
+  /** habits to build: how many times done today (steps for a quantity), and how many make it done */
+  count: number;
+  goal: number;
   /** the streak in days (weeks or months for weekly and monthly habits); with today's tick if it is done */
   streak: number;
   /** weekly and monthly habits: how many times done in the period without today, and the goal */
@@ -73,8 +76,28 @@ export type HabitsSnapshot = {
   pending: WidgetAction[];
 };
 
-/** A tap on the home screen: the widget shows it at once, the app saves it the next time it runs. */
-export type WidgetAction = { id: string; done: boolean };
+/**
+ * A tap on the home screen: the widget shows it at once, the app saves it the next time it runs.
+ * `count` (habits to build): how many times the habit should be done today.
+ */
+export type WidgetAction = { id: string; done: boolean; count?: number };
+
+/** How many times a habit to build was done on a day (steps for a quantity), and how many make it done. */
+export function habitCount(
+  h: Pick<Habit, 'goal_type' | 'target_amount' | 'step_amount'>,
+  log: Pick<HabitLog, 'status' | 'amount' | 'completions'> | null,
+): { count: number; goal: number } {
+  if (h.goal_type === 'quantity') {
+    const step = Math.max(0.01, h.step_amount);
+    return {
+      count: log ? Math.round(log.amount / step) : 0,
+      goal: Math.max(1, Math.ceil(h.target_amount / step)),
+    };
+  }
+  if (!log) return { count: 0, goal: 1 };
+  const done = log.status === 'done' ? 1 : 0;
+  return { count: Math.max(done, log.status === 'done' ? log.completions : 0), goal: 1 };
+}
 
 export type TodoRow = { id: string; title: string; time: string; late: boolean; done: boolean };
 
@@ -174,7 +197,9 @@ export function habitsSnapshot(habits: HabitsRepo, today: string, maxRows = 12):
   );
   const due = [...daily, ...periodic];
   const rowOf = (h: Habit): HabitRow => {
-    const s = stateOf(h, today, byKey.get(`${h.uuid}|${today}`) ?? null, today);
+    const log = byKey.get(`${h.uuid}|${today}`) ?? null;
+    const s = stateOf(h, today, log, today);
+    const c = h.kind === 'quit' ? { count: 0, goal: 1 } : habitCount(h, log);
     const row: HabitRow = {
       id: h.uuid,
       name: h.name,
@@ -182,6 +207,8 @@ export function habitsSnapshot(habits: HabitsRepo, today: string, maxRows = 12):
       color: h.color,
       state: isSuccess(h, s) ? 2 : s.status === 'partial' ? 1 : 0,
       streak: currentStreak(h, habits.statusByDate(h.uuid), today),
+      count: c.count,
+      goal: c.goal,
       ...(h.kind === 'quit' ? { quit: true } : {}),
     };
     if (h.frequency_type === 'weekly' || h.frequency_type === 'monthly') {

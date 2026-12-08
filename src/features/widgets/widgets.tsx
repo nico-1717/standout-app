@@ -231,115 +231,141 @@ const HabitsList = (
   const columns = small ? 1 : 2;
   const shown = props.rows.slice(0, perColumn * columns);
   const more = props.rows.length - shown.length;
-  const check = family === 'systemLarge' ? 30 : 24;
+  const rowH = family === 'systemLarge' ? 36 : 30;
+  const red = '#FF453A';
+  const stateFor = (goal: number, count: number): 0 | 1 | 2 =>
+    count >= goal ? 2 : count > 0 ? 1 : 0;
+  // what a tap changes: the row at once, the header count, and what the app must save
+  const update = (r: HabitsSnapshot['rows'][number], count: number, state: 0 | 1 | 2) => {
+    const waiting = (props.pending ?? []).filter((a) => a.id !== r.id);
+    const wasDone = r.state === 2;
+    const isDone = state === 2;
+    const rows = props.rows.map((x) =>
+      x.id === r.id
+        ? {
+            ...x,
+            count,
+            state,
+            streak: Math.max(0, x.streak + (wasDone === isDone ? 0 : isDone ? 1 : -1)),
+          }
+        : x,
+    );
+    return {
+      rows,
+      done: rows.filter((x) => !x.period && x.state === 2).length,
+      pending: waiting.concat([
+        r.quit ? { id: r.id, done: isDone } : { id: r.id, done: isDone, count },
+      ]),
+    } as never;
+  };
   const row = (r: HabitsSnapshot['rows'][number]) => {
-    // the second line: the weekly or monthly progress, or the streak when the name is short
-    const periodNote = r.period
-      ? `${r.period.base + (r.state === 2 ? 1 : 0)}/${r.period.target} ${r.period.kind === 'weekly' ? 'this week' : 'this month'}`
-      : '';
-    const flame = r.streak > 0 && !r.period && r.name.length <= 11 ? `🔥${r.streak}` : '';
-    const note = periodNote || flame;
-    // a habit to avoid glows red when you slipped; the others glow in their colour when done
-    const glow = r.quit ? r.state === 0 : r.state === 2;
+    const goal = r.goal ?? 1;
+    const count = r.count ?? (r.state === 2 ? 1 : 0);
+    const slipped = r.quit === true && r.state === 0;
+    const done = !r.quit && r.state === 2;
+    const started = !r.quit && r.state === 1;
+    const tint = slipped ? red : r.color;
+    // the line under the name: the week or month, how many times today, the streak
+    const parts: string[] = [];
+    if (r.period)
+      parts.push(
+        `${r.period.base + (r.state === 2 ? 1 : 0)}/${r.period.target} ${r.period.kind === 'weekly' ? 'this week' : 'this month'}`,
+      );
+    if (!r.quit && goal > 1) parts.push(`${count}/${goal}`);
+    else if (!r.quit && count >= 1) parts.push(`×${count}`);
+    if (slipped) parts.push('slipped');
+    if (r.streak > 0 && !r.period && !slipped && r.name.length <= 11) parts.push(`🔥${r.streak}`);
+    const note = parts.join(' · ');
+    const undo = slipped || (!r.quit && count > 0);
     return (
-      <Button
+      <HStack
         key={r.id}
-        target={'h:' + r.id}
-        modifiers={[buttonStyle('plain')]}
-        onPress={() => {
-          const done = r.state !== 2;
-          const waiting = (props.pending ?? []).filter((a) => a.id !== r.id);
-          const doneCount = props.rows.filter(
-            (x) => !x.period && (x.id === r.id ? done : x.state === 2),
-          ).length;
-          return {
-            rows: props.rows.map((x) =>
-              x.id === r.id
-                ? { ...x, state: done ? 2 : 0, streak: Math.max(0, x.streak + (done ? 1 : -1)) }
-                : x,
-            ),
-            done: doneCount,
-            pending: waiting.concat([{ id: r.id, done }]),
-          } as never;
-        }}
+        spacing={4}
+        modifiers={[frame({ maxWidth: 10000, minHeight: rowH, maxHeight: rowH })]}
       >
-        <HStack
-          spacing={6}
-          modifiers={[frame({ maxWidth: 10000, minHeight: check + 4, maxHeight: check + 4 })]}
+        {/* the whole row is the button: a tap does the habit (once more), or marks a slip */}
+        <Button
+          target={'h:' + r.id}
+          modifiers={[buttonStyle('plain'), frame({ maxWidth: 10000, alignment: 'leading' })]}
+          onPress={() =>
+            r.quit
+              ? slipped
+                ? ({ rows: props.rows } as never)
+                : update(r, 0, 0)
+              : update(r, count + 1, stateFor(goal, count + 1))
+          }
         >
-          <Text modifiers={[font({ size: small ? 16 : 18 })]}>{r.icon || '•'}</Text>
-          <VStack
-            alignment="leading"
-            spacing={0}
-            modifiers={[frame({ maxWidth: 10000, alignment: 'leading' })]}
+          <HStack
+            spacing={6}
+            modifiers={[
+              frame({ maxWidth: 10000, minHeight: rowH, maxHeight: rowH, alignment: 'leading' }),
+              padding({ horizontal: 6 }),
+              ...(done || slipped
+                ? [
+                    background(tint + '2E', shapes.roundedRectangle({ cornerRadius: 10 })),
+                    strokeBorder({
+                      color: tint,
+                      style: { lineWidth: 1.5 },
+                      shape: 'roundedRectangle',
+                      cornerRadius: 10,
+                    }),
+                  ]
+                : started
+                  ? [background(tint + '1A', shapes.roundedRectangle({ cornerRadius: 10 }))]
+                  : []),
+            ]}
           >
-            <Text
-              modifiers={[
-                font({ size: family === 'systemLarge' ? 12 : 11, weight: 'semibold' }),
-                foregroundStyle(r.state === 2 && !r.quit ? sub : text),
-                lineLimit(note ? 1 : 2),
-                minimumScaleFactor(0.75),
-              ]}
+            <Text modifiers={[font({ size: small ? 15 : 17 })]}>{r.icon || '•'}</Text>
+            <VStack
+              alignment="leading"
+              spacing={0}
+              modifiers={[frame({ maxWidth: 10000, alignment: 'leading' })]}
             >
-              {r.name}
-            </Text>
-            {note ? (
               <Text
                 modifiers={[
-                  font({ size: 9, weight: 'medium' }),
-                  foregroundStyle(r.streak > 0 && !r.period ? '#FF9F0A' : sub),
-                  lineLimit(1),
-                  minimumScaleFactor(0.7),
+                  font({
+                    size: family === 'systemLarge' ? 12 : 11,
+                    weight: done || slipped ? 'heavy' : 'semibold',
+                  }),
+                  foregroundStyle(done || slipped ? tint : text),
+                  strikethrough({ isActive: done, pattern: 'solid', color: tint }),
+                  lineLimit(note ? 1 : 2),
+                  minimumScaleFactor(0.75),
                 ]}
               >
-                {note}
+                {r.name}
               </Text>
-            ) : null}
-          </VStack>
-          <ZStack modifiers={[frame({ width: check + 6, height: check + 6 })]}>
-            {glow ? (
-              <Circle
-                modifiers={[
-                  frame({ width: check + 6, height: check + 6 }),
-                  foregroundStyle((r.quit ? '#FF453A' : r.color) + '40'),
-                ]}
-              />
-            ) : null}
-            <Circle
-              modifiers={[
-                frame({ width: check, height: check }),
-                foregroundStyle(
-                  r.quit
-                    ? r.state === 0
-                      ? '#FF453A'
-                      : track
-                    : r.state === 2
-                      ? r.color
-                      : r.state === 1
-                        ? r.color + '66'
-                        : track,
-                ),
-              ]}
-            />
-            <Text
-              modifiers={[
-                font({ size: check * 0.5, weight: 'heavy' }),
-                foregroundStyle(
-                  r.quit
-                    ? r.state === 0
-                      ? '#FFFFFF'
-                      : '#FF453A99'
-                    : r.state === 2
-                      ? '#FFFFFF'
-                      : sub,
-                ),
-              ]}
-            >
-              {r.quit ? '✕' : '✓'}
-            </Text>
-          </ZStack>
-        </HStack>
-      </Button>
+              {note ? (
+                <Text
+                  modifiers={[
+                    font({ size: 9, weight: 'semibold' }),
+                    foregroundStyle(done || slipped ? tint : sub),
+                    lineLimit(1),
+                    minimumScaleFactor(0.7),
+                  ]}
+                >
+                  {note}
+                </Text>
+              ) : null}
+            </VStack>
+          </HStack>
+        </Button>
+        {/* the little ✕: one time less, or the slip taken back */}
+        {undo ? (
+          <Button
+            target={'x:' + r.id}
+            modifiers={[buttonStyle('plain')]}
+            onPress={() =>
+              r.quit ? update(r, 0, 2) : update(r, count - 1, stateFor(goal, count - 1))
+            }
+          >
+            <ZStack modifiers={[frame({ width: 22, height: 22 })]}>
+              <Circle modifiers={[frame({ width: 18, height: 18 }), foregroundStyle(track)]} />
+              <Text modifiers={[font({ size: 9, weight: 'heavy' }), foregroundStyle(sub)]}>✕</Text>
+            </ZStack>
+          </Button>
+        ) : null}
+      </HStack>
     );
   };
   const column = (from: number) => (

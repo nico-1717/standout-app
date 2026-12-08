@@ -272,8 +272,26 @@ it('draws every layout without crashing', () => {
   ]);
   expect(subTaps[0]!.pending).toEqual([{ id: 's1', done: true }]);
 
-  // habits: the big button ticks the habit
+  // habits: a tap on the row does the habit once more, the little ✕ takes one away
+  // (buttons: Water row, Water ✕, Read row, Run row)
   const habitTaps = act('HabitsList', habits) as { done: number; pending: unknown[] }[];
-  expect(habitTaps[1]!.done).toBe(2);
-  expect(habitTaps[1]!.pending).toEqual([{ id: 'h2', done: true }]);
+  expect(habitTaps).toHaveLength(4);
+  expect(habitTaps[0]!.pending).toEqual([{ id: 'h1', done: true, count: 2 }]);
+  expect(habitTaps[1]!.done).toBe(0);
+  expect(habitTaps[1]!.pending).toEqual([{ id: 'h1', done: false, count: 0 }]);
+  expect(habitTaps[2]!.done).toBe(2);
+  expect(habitTaps[2]!.pending).toEqual([{ id: 'h2', done: true, count: 1 }]);
+  // a habit to avoid: a tap marks the slip, the ✕ takes it back
+  const quitTaps = act('HabitsList', {
+    ...habits,
+    rows: [{ id: 'q1', name: 'Sugar', icon: '', color: '#f00', state: 2, quit: true }],
+  }) as { pending: unknown[] }[];
+  expect(quitTaps).toHaveLength(1);
+  expect(quitTaps[0]!.pending).toEqual([{ id: 'q1', done: false }]);
+  const slipTaps = act('HabitsList', {
+    ...habits,
+    rows: [{ id: 'q1', name: 'Sugar', icon: '', color: '#f00', state: 0, quit: true }],
+  }) as { pending: unknown[] }[];
+  expect(slipTaps).toHaveLength(2);
+  expect(slipTaps[1]!.pending).toEqual([{ id: 'q1', done: true }]);
 });

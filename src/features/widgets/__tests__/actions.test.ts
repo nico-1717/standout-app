@@ -43,6 +43,47 @@ describe('widgets: taps on the home screen', () => {
     expect(habits.log(water, TODAY)?.status).toBe('done');
   });
 
+  it('saves how many times a habit was done from the widget: taps add one, the ✕ takes one away', async () => {
+    const habits = new HabitsRepo(memoryDb(), undefined, undefined, () => TODAY);
+    const tasks = new TasksRepo(memoryDb());
+    const more = extra();
+    const water = habits.create({ name: 'Water', start_date: '2026-11-01' });
+    jest
+      .mocked(habitsListWidget.getTimeline)
+      .mockImplementation(timeline([{ id: water, done: true, count: 3 }]) as never);
+    expect(await applyWidgetActions({ habits, tasks, ...more }, TODAY)).toBe(3);
+    expect(habits.log(water, TODAY)).toMatchObject({ status: 'done', completions: 3 });
+    // the ✕ once: back to 2, still done
+    jest
+      .mocked(habitsListWidget.getTimeline)
+      .mockImplementation(timeline([{ id: water, done: true, count: 2 }]) as never);
+    expect(await applyWidgetActions({ habits, tasks, ...more }, TODAY)).toBe(1);
+    expect(habits.log(water, TODAY)).toMatchObject({ status: 'done', completions: 2 });
+    // down to 0: not done any more
+    jest
+      .mocked(habitsListWidget.getTimeline)
+      .mockImplementation(timeline([{ id: water, done: false, count: 0 }]) as never);
+    expect(await applyWidgetActions({ habits, tasks, ...more }, TODAY)).toBe(2);
+    expect(habits.log(water, TODAY)).toBeNull();
+  });
+
+  it('marks a slip on a habit to avoid, and the ✕ takes it back', async () => {
+    const habits = new HabitsRepo(memoryDb(), undefined, undefined, () => TODAY);
+    const tasks = new TasksRepo(memoryDb());
+    const more = extra();
+    const sugar = habits.create({ name: 'No sugar', kind: 'quit', start_date: '2026-11-01' });
+    jest
+      .mocked(habitsListWidget.getTimeline)
+      .mockImplementation(timeline([{ id: sugar, done: false }]) as never);
+    expect(await applyWidgetActions({ habits, tasks, ...more }, TODAY)).toBe(1);
+    expect(habits.log(sugar, TODAY)?.status).toBe('failed');
+    jest
+      .mocked(habitsListWidget.getTimeline)
+      .mockImplementation(timeline([{ id: sugar, done: true }]) as never);
+    expect(await applyWidgetActions({ habits, tasks, ...more }, TODAY)).toBe(1);
+    expect(habits.log(sugar, TODAY)).toBeNull();
+  });
+
   it('removes the check when the habit was un-ticked in the widget', async () => {
     const habits = new HabitsRepo(memoryDb(), undefined, undefined, () => TODAY);
     const tasks = new TasksRepo(memoryDb());
