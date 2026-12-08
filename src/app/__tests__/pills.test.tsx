@@ -237,7 +237,7 @@ describe.each(['standard', 'paper'] as const)('Pastiglie (%s)', (look) => {
     expect(pills.plan(vit)).toMatchObject({ is_active: 0, times: '08:00x1' });
   });
 
-  it('toccando il nome di una presa si apre il calendario; il giorno chiede quante prese', async () => {
+  it('toccando il nome di una presa si apre il calendario; un tocco sul giorno lo segna preso o no, il tocco lungo chiede quante', async () => {
     const { pills, vit } = setup();
     await renderIt();
     const d = pills.day(TODAY).doses.find((x) => x.plan_uuid === vit && x.due_time === '08:00')!;
@@ -247,8 +247,13 @@ describe.each(['standard', 'paper'] as const)('Pastiglie (%s)', (look) => {
     // il calendario parte dal mese in corso; se «due giorni fa» è nel mese scorso si torna indietro
     if (TWO_DAYS_AGO.slice(0, 7) !== TODAY.slice(0, 7))
       await fireEvent.press(screen.getByTestId('cal-prev'));
-    // il giorno prima di ieri: «ne ho prese 1 su 2»
+    // a tap on a past day: all taken; a tap again: not taken
     await fireEvent.press(screen.getByTestId(`cal-day-${TWO_DAYS_AGO}`));
+    expect(pills.history(vit, TWO_DAYS_AGO, TWO_DAYS_AGO)[0]).toMatchObject({ taken: 2 });
+    await fireEvent.press(screen.getByTestId(`cal-day-${TWO_DAYS_AGO}`));
+    expect(pills.history(vit, TWO_DAYS_AGO, TWO_DAYS_AGO)[0]).toMatchObject({ taken: 0 });
+    // a long press asks how many: «ne ho prese 1 su 2»
+    await fireEvent(screen.getByTestId(`cal-day-${TWO_DAYS_AGO}`), 'longPress');
     expect(screen.getByTestId('daycount-modal')).toBeTruthy();
     expect(screen.getByTestId('daycount-value').props.children).toBe(0);
     await fireEvent.press(screen.getByTestId('daycount-plus'));

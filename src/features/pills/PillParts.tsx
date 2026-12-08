@@ -707,6 +707,9 @@ export function PillCalendar(p: {
   locale: string;
   /** i giorni del mese «AAAA-MM» con quante prese */
   history: (month: string) => HistoryDay[];
+  /** a tap: a day not (fully) taken becomes taken, a taken day goes back to not taken */
+  onToggleDay: (iso: string, taken: number, tot: number) => void;
+  /** a long press: choose how many were taken */
   onPickDay: (iso: string, taken: number, tot: number) => void;
 }) {
   const { td, plan, today } = p;
@@ -765,7 +768,8 @@ export function PillCalendar(p: {
           g ? t('todo.cal_titolo_giorno', { data: c.date, n: g.taken, tot }) : c.date
         }
         style={styles.calCell}
-        onPress={() => p.onPickDay(c.date!, g ? g.taken : 0, tot || planTot)}
+        onPress={() => p.onToggleDay(c.date!, g ? g.taken : 0, tot || planTot)}
+        onLongPress={() => p.onPickDay(c.date!, g ? g.taken : 0, tot || planTot)}
       >
         {circle}
       </Pressable>

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { haptic } from '@/ui/motion';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
@@ -68,6 +69,8 @@ export default function PillsScreen() {
     taken: number;
     tot: number;
   } | null>(null);
+  // a day marked on the calendar: draw it again at once
+  const [, setDayTick] = useState(0);
 
   // `version` cambia a ogni modifica (locale o dal server): è ciò che fa rileggere. Leggere il giorno scrive
   // anche le prese che mancano, ma senza metterle in coda: nascono da una regola, non da una scelta.
@@ -185,18 +188,34 @@ export default function PillsScreen() {
 
   function calendarOf(plan: PillPlan) {
     return (
-      <PillCalendar
-        td={td}
-        plan={plan}
-        today={today}
-        locale={i18n.language}
-        history={(month) => {
-          const r = monthRange(month);
-          return services ? services.pills.history(plan.uuid, r.from, r.to) : [];
-        }}
-        onPickDay={(iso, taken, tot) => setDayPick({ plan, iso, taken, tot })}
-      />
+      <>
+        <PillCalendar
+          td={td}
+          plan={plan}
+          today={today}
+          locale={i18n.language}
+          history={(month) => {
+            const r = monthRange(month);
+            return services ? services.pills.history(plan.uuid, r.from, r.to) : [];
+          }}
+          onToggleDay={(iso, taken, tot) => setDay(plan, iso, taken >= tot && taken > 0 ? 0 : tot)}
+          onPickDay={(iso, taken, tot) => setDayPick({ plan, iso, taken, tot })}
+        />
+        {dayCount}
+      </>
     );
+  }
+
+  function setDay(plan: PillPlan, iso: string, n: number) {
+    if (!services) return;
+    try {
+      services.pills.setDayCount(plan.uuid, iso, n);
+      haptic.tap();
+    } catch {
+      // a day that has not come yet is not marked
+    }
+    setDayTick((x) => x + 1);
+    changed();
   }
 
   function applyDay(n: number) {
@@ -225,6 +244,20 @@ export default function PillsScreen() {
     >
       {text}
     </Text>
+  );
+
+  // the "how many" picker (long press on a day): it lives inside the open sheet, so iOS shows it on top
+  const dayCount = (
+    <DayCountModal
+      td={td}
+      plan={dayPick?.plan ?? null}
+      iso={dayPick?.iso ?? today}
+      taken={dayPick?.taken ?? 0}
+      tot={dayPick?.tot ?? 1}
+      locale={i18n.language}
+      onCancel={() => setDayPick(null)}
+      onApply={applyDay}
+    />
   );
 
   const late = data?.day.late ?? [];
@@ -460,16 +493,6 @@ export default function PillsScreen() {
         count={takeAll.length}
         onCancel={() => setTakeAll([])}
         onPick={(mode) => doTakeAll(takeAll, mode)}
-      />
-      <DayCountModal
-        td={td}
-        plan={dayPick?.plan ?? null}
-        iso={dayPick?.iso ?? today}
-        taken={dayPick?.taken ?? 0}
-        tot={dayPick?.tot ?? 1}
-        locale={i18n.language}
-        onCancel={() => setDayPick(null)}
-        onApply={applyDay}
       />
     </View>
   );
