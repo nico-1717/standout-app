@@ -323,10 +323,22 @@ export function todoSnapshot(tasks: TasksRepo, now: Date = new Date(), maxRows =
   return { dueCount: due.length, openCount: open.length, rows, pending: [] };
 }
 
+/** The colours of the events on the calendar widget, in order: never blue (today and the widget's buttons are blue). */
+export const EVENT_PALETTE = [
+  '#FF9F0A', // orange
+  '#FFD60A', // yellow
+  '#30D158', // green
+  '#FF375F', // pink
+  '#BF5AF2', // purple
+  '#FF453A', // red
+  '#66D4CF', // mint
+  '#AC8E68', // brown
+  '#A3E635', // lime
+] as const;
+
 export function calendarSnapshot(
   planner: PlannerRepo,
   now: Date = new Date(),
-  defaultColor = '#4285F4',
   onlyImportant = false,
 ): CalendarSnapshot {
   const today = localToday(now);
@@ -337,29 +349,33 @@ export function calendarSnapshot(
   const daysInMonth = new Date(year, month, 0).getDate();
   const gridStart = `${year}-${pad(month)}-01`;
   const gridEnd = `${year}-${pad(month)}-${pad(daysInMonth)}`;
-  // the colour of an event is the same as in the planner: its own, else its category's
-  const categories = planner.categories();
-  const calendars = planner.calendars();
-  const hex = (c: string | null | undefined): string | null => {
-    if (!c) return null;
-    if (/^#[0-9a-fA-F]{6}$/.test(c)) return c;
-    const m = /^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/.exec(c);
-    return m ? `#${m[1]}${m[1]}${m[2]}${m[2]}${m[3]}${m[3]}` : null;
-  };
-  // as in the planner: the event's own colour, its category's, else the colour of its calendar (not the default one)
-  const colorOf = (e: {
-    color: string | null;
-    categoryUuid?: string | null;
-    calendarUuid?: string | null;
-  }): string => {
-    const cal = calendars.find((x) => x.uuid === e.calendarUuid);
-    return (
-      hex(e.color) ??
-      hex(categories.find((x) => x.uuid === e.categoryUuid)?.color) ??
-      (cal && !cal.is_default ? hex(cal.color) : null) ??
-      defaultColor
+  const clock = localNow(now);
+  const ahead = planner
+    .visibleEventsInRange(today, addDays(today, 30))
+    .filter((e) => !e.done && (e.date > today || e.allDay || e.end.slice(0, 5) > clock))
+    .sort((a, b) =>
+      a.date !== b.date
+        ? a.date < b.date
+          ? -1
+          : 1
+        : a.start < b.start
+          ? -1
+          : a.start > b.start
+            ? 1
+            : 0,
     );
+  // every event its own colour, in order of time (the next one orange, then yellow…), never the widget's blue:
+  // the same colour on its line and on its day in the calendar
+  const given = new Map<string, string>();
+  const colorOf = (e: { uid: string }): string => {
+    let c = given.get(e.uid);
+    if (!c) {
+      c = EVENT_PALETTE[given.size % EVENT_PALETTE.length]!;
+      given.set(e.uid, c);
+    }
+    return c;
   };
+  for (const e of ahead) colorOf(e);
   const inMonth = planner
     .visibleEventsInRange(gridStart, gridEnd)
     .slice()
@@ -399,21 +415,6 @@ export function calendarSnapshot(
   const weeks: CalendarSnapshot['weeks'] = [];
   for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
 
-  const clock = localNow(now);
-  const ahead = planner
-    .visibleEventsInRange(today, addDays(today, 30))
-    .filter((e) => !e.done && (e.date > today || e.allDay || e.end.slice(0, 5) > clock))
-    .sort((a, b) =>
-      a.date !== b.date
-        ? a.date < b.date
-          ? -1
-          : 1
-        : a.start < b.start
-          ? -1
-          : a.start > b.start
-            ? 1
-            : 0,
-    );
   const view = (e: (typeof ahead)[number]): CalendarEvent => ({
     id: e.uid,
     title: e.title,

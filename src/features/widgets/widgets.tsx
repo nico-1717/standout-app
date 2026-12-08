@@ -842,26 +842,30 @@ const CalendarNext = (
       <Spacer />
     </VStack>
   ) : (
-    <HStack
-      alignment="top"
-      spacing={12}
+    // pinned to the top: with or without the important events, nothing moves
+    <VStack
+      alignment="leading"
+      spacing={0}
       modifiers={[containerBackground(bg, 'widget'), widgetURL('standout:///planner')]}
     >
-      {grid}
-      <VStack
-        alignment="leading"
-        spacing={5}
-        modifiers={[frame({ maxWidth: 10000, alignment: 'topLeading' })]}
-      >
-        <HStack>
-          <Text modifiers={[font({ size: 12, weight: 'bold' }), foregroundStyle(sub)]}>NEXT</Text>
-          <Spacer />
-          {actions}
-        </HStack>
-        {rowsOf(shown)}
-        {shown.length === 0 ? none(only ? 'No important events soon' : 'No events soon') : null}
-      </VStack>
-    </HStack>
+      <HStack alignment="top" spacing={12}>
+        {grid}
+        <VStack
+          alignment="leading"
+          spacing={5}
+          modifiers={[frame({ maxWidth: 10000, alignment: 'topLeading' })]}
+        >
+          <HStack>
+            <Text modifiers={[font({ size: 12, weight: 'bold' }), foregroundStyle(sub)]}>NEXT</Text>
+            <Spacer />
+            {actions}
+          </HStack>
+          {rowsOf(shown)}
+          {shown.length === 0 ? none(only ? 'No important events soon' : 'No events soon') : null}
+        </VStack>
+      </HStack>
+      <Spacer />
+    </VStack>
   );
 };
 

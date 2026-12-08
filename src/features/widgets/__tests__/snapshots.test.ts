@@ -11,6 +11,7 @@ import { TasksRepo } from '@/features/tasks/repo';
 
 import {
   calendarSnapshot,
+  EVENT_PALETTE,
   flashcardsSnapshot,
   focusSnapshot,
   habitsSnapshot,
@@ -172,52 +173,33 @@ describe('widgets: calendar', () => {
     expect(snap.weeks.every((w) => w.length === 7)).toBe(true);
     // the event that already ended is not "next"
     expect(snap.next.map((e) => e.title)).toEqual(['Lunch', 'Exam']);
-    expect(snap.next[0]!.color).toBe('#34A853');
     expect(snap.next[0]!.start).toBe('12:30');
   });
 
-  it('gives a day the colour of its first event, from the event or its category', () => {
+  it('gives every next event its own colour, never blue, the same on its day', () => {
     const planner = new PlannerRepo(memoryDb());
-    const cat = planner.addCategory('Sport', '#FF9F0A');
     planner.create({
-      title: 'Match',
-      date: '2026-11-25',
-      start: '20:00',
-      end: '21:00',
-      categoryUuid: cat,
+      title: 'One',
+      date: '2026-11-20',
+      start: '09:00',
+      end: '10:00',
+      color: '#4285F4',
     });
-    planner.create({
-      title: 'Late',
-      date: '2026-11-25',
-      start: '22:00',
-      end: '23:00',
-      color: '#34A853',
-    });
-    planner.create({ title: 'Plain', date: '2026-11-26', start: '09:00', end: '10:00' });
-
-    const snap = calendarSnapshot(planner, NOW);
-    const days = snap.weeks.flat();
-    expect(days.find((c) => c.day === 25)!.color).toBe('#FF9F0A');
-    expect(days.find((c) => c.day === 26)!.color).toBe('#4285F4');
-    expect(days.find((c) => c.day === 27)!.color).toBeUndefined();
-    expect(snap.next[0]!.color).toBe('#FF9F0A');
-  });
-
-  it('takes the colour of the calendar when the event has none, and never marks past days', () => {
-    const planner = new PlannerRepo(memoryDb());
-    const sport = planner.addCalendar('Sport', '#FF9F0A');
-    planner.create({
-      title: 'Partita',
-      date: '2026-11-25',
-      start: '20:00',
-      end: '21:00',
-      calendarUuid: sport,
-    });
+    planner.create({ title: 'Two', date: '2026-11-25', start: '20:00', end: '21:00' });
+    planner.create({ title: 'Three', date: '2026-11-25', start: '22:00', end: '23:00' });
     planner.create({ title: 'Old', date: '2026-11-10', start: '09:00', end: '10:00' });
+
     const snap = calendarSnapshot(planner, NOW);
+    expect(snap.next.map((e) => e.color)).toEqual([
+      EVENT_PALETTE[0],
+      EVENT_PALETTE[1],
+      EVENT_PALETTE[2],
+    ]);
+    expect(EVENT_PALETTE.some((c) => /4285F4|0A84FF|007AFF/i.test(c))).toBe(false);
     const days = snap.weeks.flat();
-    expect(days.find((c) => c.day === 25)!.color).toBe('#FF9F0A');
-    expect(snap.next[0]!.color).toBe('#FF9F0A');
+    // the day wears the colour of its first event
+    expect(days.find((c) => c.day === 20)!.color).toBe(EVENT_PALETTE[0]);
+    expect(days.find((c) => c.day === 25)!.color).toBe(EVENT_PALETTE[1]);
     // the 10th is in the past: no ring
     expect(days.find((c) => c.day === 10)!.color).toBeUndefined();
   });
@@ -235,7 +217,7 @@ describe('widgets: calendar', () => {
     });
     planner.create({ title: 'Plain too', date: '2026-11-26', start: '09:00', end: '10:00' });
 
-    const snap = calendarSnapshot(planner, NOW, undefined, true);
+    const snap = calendarSnapshot(planner, NOW, true);
     expect(snap.onlyImportant).toBe(true);
     expect(snap.next.map((e) => [e.title, e.important])).toEqual([
       ['Plain', false],
@@ -243,7 +225,7 @@ describe('widgets: calendar', () => {
       ['Plain too', false],
     ]);
     const days = snap.weeks.flat();
-    expect(days.find((c) => c.day === 25)!.importantColor).toBe('#FF3B30');
+    expect(days.find((c) => c.day === 25)!.importantColor).toBe(snap.next[1]!.color);
     expect(days.find((c) => c.day === 26)!.importantColor).toBeUndefined();
     // the large widget's right column
     expect(snap.nextImportant.map((e) => e.title)).toEqual(['Big']);

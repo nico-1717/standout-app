@@ -72,7 +72,7 @@ export async function syncWidgets(
   // the "only important" switch chosen on the widget is kept
   const onlyImportant = await chosenImportant();
   run('calendar', () =>
-    calendarNextWidget.updateSnapshot(calendarSnapshot(s.planner, now, undefined, onlyImportant)),
+    calendarNextWidget.updateSnapshot(calendarSnapshot(s.planner, now, onlyImportant)),
   );
   run('focus', () => {
     const snap = focusSnapshot(s.pomodoro, now, s.projects);
