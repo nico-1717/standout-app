@@ -57,8 +57,14 @@ export function makeLiveEngine(): SpeechEngine | null {
 
 let cached: SpeechEngine | null | undefined;
 
-/** The engine of the hands-free game: the always-on one when the build has it, else the classic one. */
+/**
+ * The engine of the hands-free game. The always-on native microphone stopped hearing after the first card on iPhone
+ * (iOS 18), so the game uses the expo engine, which works on every card; the native one stays off until it is fixed.
+ */
+export const USE_LIVE_ENGINE = false;
+
 export function gameEngine(): SpeechEngine {
+  if (!USE_LIVE_ENGINE) return phoneEngine;
   if (cached === undefined) cached = makeLiveEngine();
   return cached ?? phoneEngine;
 }
@@ -66,7 +72,7 @@ export function gameEngine(): SpeechEngine {
 /** The microphone's status line (iPhone build with the always-on microphone): for finding problems on the phone. */
 export function onLiveStatus(cb: (line: string) => void): () => void {
   const m = StandoutSpeech;
-  if (!m || Platform.OS !== 'ios') return () => undefined;
+  if (!m || Platform.OS !== 'ios' || !USE_LIVE_ENGINE) return () => undefined;
   const sub = m.addListener('onDebug', (e) => cb(e.line));
   return () => sub.remove();
 }

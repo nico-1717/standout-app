@@ -112,14 +112,6 @@ export function VoiceLayer(props: VoiceLayerProps) {
     };
   }, [active, lang, vocab]);
 
-  // a new card or phase: listen in its language, expecting its answer
-  const listenLang = props.listenLang ?? lang;
-  const expectedKey = props.expected.join('|');
-  useEffect(() => {
-    if (!active) return;
-    session.current?.tune(listenLang, latest.current.expected);
-  }, [active, listenLang, expectedKey]);
-
   // c'è qualcosa di nuovo da leggere (altra carta, risposta mostrata, pausa…)
   const first = useRef(true);
   useEffect(() => {
@@ -133,6 +125,15 @@ export function VoiceLayer(props: VoiceLayerProps) {
   useEffect(() => {
     if (!active) first.current = true;
   }, [active]);
+
+  // a new card or phase: listen in its language, expecting its answer (after the reading has started, so the
+  // microphone is reopened only when the card has been read)
+  const listenLang = props.listenLang ?? lang;
+  const expectedKey = props.expected.join('|');
+  useEffect(() => {
+    if (!active) return;
+    session.current?.tune(listenLang, latest.current.expected);
+  }, [active, listenLang, expectedKey]);
 
   const still = useReducedMotion();
   const pulse = useSharedValue(1);

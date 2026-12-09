@@ -43,6 +43,9 @@ export interface SessionDeps {
   now?: () => number;
 }
 
+/** the longest wait for the end of a reading before the microphone takes the new card's words anyway */
+export const MAX_TUNE_WAIT_MS = 8000;
+
 export class VoiceSession {
   private readonly echo: EchoFilter;
   private readonly brain: VoiceBrain;
@@ -50,6 +53,11 @@ export class VoiceSession {
   private readonly now: () => number;
   /** cambia a ogni lettura nuova: quelle vecchie si fermano */
   private token = 0;
+  /** the reading in progress (its token), or 0: while the card is read, the microphone is not reopened */
+  private reading = 0;
+  /** new words to listen for, waiting for the reading to end (or for this timer) */
+  private pendingTune = false;
+  private tuneTimer: ReturnType<typeof setTimeout> | null = null;
   private last: Segment[] = [];
   /** c'è una risposta giusta sentita e un «corretto» in arrivo */
   private auto: { card: string; since: number } | null = null;
@@ -122,7 +130,21 @@ export class VoiceSession {
       .filter((h, i, a) => a.indexOf(h) === i)
       .slice(0, 100);
     this.tuned = { lang, hints };
-    if (!this.stopped) this.listener.retune(lang, hints);
+    if (this.stopped) return;
+    // reopening the microphone while the card is being read makes iPhone's voice stumble: wait for the end of it
+    if (this.reading === this.token && this.reading !== 0) {
+      this.pendingTune = true;
+      if (!this.tuneTimer) this.tuneTimer = setTimeout(() => this.applyTune(), MAX_TUNE_WAIT_MS);
+      return;
+    }
+    this.applyTune();
+  }
+
+  private applyTune(): void {
+    this.pendingTune = false;
+    if (this.tuneTimer) clearTimeout(this.tuneTimer);
+    this.tuneTimer = null;
+    if (!this.stopped) this.listener.retune(this.tuned.lang, this.tuned.hints);
   }
 
   stop(): void {
@@ -133,6 +155,8 @@ export class VoiceSession {
 
   private halt(): void {
     this.stopped = true;
+    if (this.tuneTimer) clearTimeout(this.tuneTimer);
+    this.tuneTimer = null;
     this.token++;
     this.cancelAuto();
     this.d.stopSpeaking();
@@ -156,6 +180,7 @@ export class VoiceSession {
     }
     this.echo.start(voci.map((v) => v.text).join(' '));
     this.d.onSpeaking?.(true);
+    this.reading = mine;
     let i = 0;
     const next = (): void => {
       if (mine !== this.token) return;
@@ -163,6 +188,8 @@ export class VoiceSession {
       if (!v) {
         this.echo.end();
         this.d.onSpeaking?.(false);
+        this.reading = 0;
+        if (this.pendingTune) this.applyTune();
         this.finished(mine);
         return;
       }
@@ -193,7 +220,9 @@ export class VoiceSession {
       this.auto = { card: v.card, since: this.now() };
       // la lettura della domanda non conta più: quella che interessa è la risposta, che arriva col cambio di fase
       this.token++;
+      this.reading = 0;
       this.d.stopSpeaking();
+      if (this.pendingTune) this.applyTune();
       this.d.onAction({ kind: 'reveal' });
       return;
     }

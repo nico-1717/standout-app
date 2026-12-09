@@ -68,6 +68,23 @@ describe('voice session', () => {
     s.session.stop();
   });
 
+  test('new words for a new card wait until the card has been read: the voice is not cut', async () => {
+    const s = setup({ vocab: true });
+    await s.session.start();
+    s.clock(200);
+    const before = s.engine.starts.length;
+    s.session.read([{ text: 'the next question', lang: 'it-IT' }]);
+    s.session.tune('en-US', ['apple']);
+    s.clock(500);
+    // still reading: the microphone was not reopened
+    expect(s.engine.starts.length).toBe(before);
+    s.spoken.at(-1)!.done!();
+    s.clock(500);
+    expect(s.engine.starts.length).toBe(before + 1);
+    expect(s.engine.starts.at(-1)!.hints[0]).toBe('apple');
+    s.session.stop();
+  });
+
   test('no permission → onFatal, nothing runs', async () => {
     const s = setup();
     s.engine.granted = false;
