@@ -73,7 +73,7 @@ describe('voice session', () => {
     await s.session.start();
     s.clock(200);
     const before = s.engine.starts.length;
-    s.session.read([{ text: 'the next question', lang: 'it-IT' }]);
+    s.session.read([{ text: 'the next question', lang: 'it-IT', once: false }]);
     s.session.tune('en-US', ['apple']);
     s.clock(500);
     // still reading: the microphone was not reopened
