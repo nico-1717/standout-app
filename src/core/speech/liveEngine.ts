@@ -62,3 +62,11 @@ export function gameEngine(): SpeechEngine {
   if (cached === undefined) cached = makeLiveEngine();
   return cached ?? phoneEngine;
 }
+
+/** The microphone's status line (iPhone build with the always-on microphone): for finding problems on the phone. */
+export function onLiveStatus(cb: (line: string) => void): () => void {
+  const m = StandoutSpeech;
+  if (!m || Platform.OS !== 'ios') return () => undefined;
+  const sub = m.addListener('onDebug', (e) => cb(e.line));
+  return () => sub.remove();
+}

@@ -7,6 +7,8 @@ export type StandoutSpeechEvents = {
   onError: (e: { code: string; message: string }) => void;
   /** which engine is listening now: «analyzer» (iOS 26) or «classic» */
   onEngine: (e: { engine: string; lang: string }) => void;
+  /** every 2 seconds: a short status line (engines, audio, when each model last heard something) */
+  onDebug: (e: { line: string }) => void;
 };
 
 declare class StandoutSpeechModule extends NativeModule<StandoutSpeechEvents> {

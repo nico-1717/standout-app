@@ -11,7 +11,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
-import { gameEngine } from '@/core/speech/liveEngine';
+import { gameEngine, onLiveStatus } from '@/core/speech/liveEngine';
 import { type FatalReason, type ListenerState, type SpeechEngine } from '@/core/speech/recognizer';
 import { speak, stopSpeaking } from '@/core/speech/speak';
 import { useTheme } from '@/core/theme/ThemeProvider';
@@ -71,6 +71,9 @@ export function VoiceLayer(props: VoiceLayerProps) {
     setHeard('');
   }
   const [speaking, setSpeaking] = useState(false);
+  // a small technical line under the bar: what the microphone is doing (temporary, to find a problem)
+  const [micStatus, setMicStatus] = useState('');
+  useEffect(() => (active ? onLiveStatus(setMicStatus) : undefined), [active]);
   const [problem, setProblem] = useState<FatalReason | null>(null);
 
   useEffect(() => {
@@ -258,6 +261,11 @@ export function VoiceLayer(props: VoiceLayerProps) {
           >
             {heard ? `“${heard}”` : '…'}
           </Text>
+          {micStatus ? (
+            <Text testID="fcg-voice-status" style={{ color: th.text3, fontSize: 10, marginTop: 3 }}>
+              {micStatus}
+            </Text>
+          ) : null}
         </View>
       ) : null}
     </View>

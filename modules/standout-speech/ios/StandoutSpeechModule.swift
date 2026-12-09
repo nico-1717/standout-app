@@ -19,7 +19,7 @@ public class StandoutSpeechModule: Module {
   public func definition() -> ModuleDefinition {
     Name("StandoutSpeech")
 
-    Events("onResult", "onStart", "onEnd", "onError", "onEngine")
+    Events("onResult", "onStart", "onEnd", "onError", "onEngine", "onDebug")
 
     Function("isAvailable") { () -> Bool in
       return true

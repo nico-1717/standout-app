@@ -22,8 +22,17 @@ final class LiveSpeech {
   private let emit: Emit
   private let engine = AVAudioEngine()
   private let sinkLock = NSLock()
-  private var sink: SpeechBackend?
-  private var backend: SpeechBackend?
+  /// who gets the audio now: the classic recognizer, always, and on iOS 26 the new engine too
+  private var sinks: [SpeechBackend] = []
+  private var classic: ClassicBackend?
+  private var extra: SpeechBackend?
+  /// the new engine is rebuilt for each card: a late one for an old card is thrown away
+  private var extraGeneration = 0
+  /// what the status line shows: audio buffers, when each model last heard something, which engines run
+  private var buffers = 0
+  private var lastHeard: [String: Date] = [:]
+  private var engines = ""
+  private var statusTimer: Timer?
   private var lang = ""
   /// the language of the commands (the first one): used when the phone cannot listen in a card's language
   private var baseLang = ""
@@ -69,6 +78,9 @@ final class LiveSpeech {
       self.watch()
       self.emit("onStart", [:])
       self.makeBackend()
+      self.statusTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+        self?.status()
+      }
     }
   }
 
@@ -78,13 +90,10 @@ final class LiveSpeech {
       if lang == self.lang {
         guard hints != self.hints else { return }
         self.hints = hints
-        if self.backend is ClassicBackend {
-          // the classic recognizer takes the new words with a new request; the audio goes on
-          self.backend?.setHints(hints)
-        } else {
-          // the new engine is rebuilt with them (the classic one listens while it loads)
-          self.makeBackend()
-        }
+        // the classic recognizer takes the new words with a new request; the new engine is rebuilt with them.
+        // The audio goes on.
+        self.classic?.setHints(hints)
+        self.makeExtra()
       } else {
         self.lang = lang
         self.hints = hints
@@ -98,7 +107,14 @@ final class LiveSpeech {
       let was = self.running
       self.running = false
       self.generation += 1
-      self.install(nil)
+      self.extraGeneration += 1
+      self.statusTimer?.invalidate()
+      self.statusTimer = nil
+      self.classic?.finish()
+      self.classic = nil
+      self.extra?.finish()
+      self.extra = nil
+      self.setSinks()
       for o in self.observers { NotificationCenter.default.removeObserver(o) }
       self.observers = []
       self.engine.inputNode.removeTap(onBus: 0)
@@ -138,9 +154,32 @@ final class LiveSpeech {
 
   private func feed(_ buffer: AVAudioPCMBuffer) {
     sinkLock.lock()
-    let target = sink
+    let targets = sinks
+    buffers += 1
     sinkLock.unlock()
-    target?.append(buffer)
+    for t in targets { t.append(buffer) }
+  }
+
+  private func setSinks() {
+    var next: [SpeechBackend] = []
+    if let classic { next.append(classic) }
+    if let extra { next.append(extra) }
+    sinkLock.lock()
+    sinks = next
+    sinkLock.unlock()
+  }
+
+  /// A short status line for the game (to see on the phone what the microphone is doing).
+  private func status() {
+    guard running else { return }
+    sinkLock.lock()
+    let n = buffers
+    buffers = 0
+    sinkLock.unlock()
+    let now = Date()
+    let ago = lastHeard.sorted { $0.key < $1.key }.map { "\($0.key) \(Int(now.timeIntervalSince($0.value)))s" }
+    let line = ([engines, n > 0 ? "audio ok" : "NO AUDIO"] + ago).joined(separator: " · ")
+    emit("onDebug", ["line": line])
   }
 
   /// The audio route changed (headphones in or out) or a call interrupted us: start the microphone again.
@@ -181,24 +220,15 @@ final class LiveSpeech {
 
   // MARK: - engines
 
-  private func install(_ next: SpeechBackend?) {
-    let old = backend
-    backend = next
-    sinkLock.lock()
-    sink = next
-    sinkLock.unlock()
-    old?.finish()
-  }
-
+  /// A new language (or a new audio format): a new classic recognizer, and on iOS 26 a new engine next to it.
   private func makeBackend() {
     generation += 1
     let gen = generation
     let lang = self.lang
-    let hints = self.hints
-    let alternatives = self.alternatives
     let onResult: ResultHandler = { [weak self] alts, isFinal, source in
       DispatchQueue.main.async {
         guard let self, self.running, self.generation == gen else { return }
+        self.lastHeard[source] = Date()
         self.emit("onResult", ["alternatives": alts, "isFinal": isFinal, "source": source])
       }
     }
@@ -208,43 +238,64 @@ final class LiveSpeech {
         self.emit("onError", ["code": code, "message": message])
       }
     }
-    let classic = {
-      guard self.running, self.generation == gen else { return }
-      // a language the phone cannot listen in: the commands' language instead (the game goes on)
-      let known = SFSpeechRecognizer(locale: Locale(identifier: lang)) != nil
-      let use = known ? lang : self.baseLang
-      self.install(
-        ClassicBackend(
-          lang: use, hints: hints, alternatives: alternatives, onResult: onResult, onError: onError))
-      self.emit("onEngine", ["engine": "classic", "lang": use])
-    }
+    self.onResult = onResult
+    classic?.finish()
+    // a language the phone cannot listen in: the commands' language instead (the game goes on)
+    let known = SFSpeechRecognizer(locale: Locale(identifier: lang)) != nil
+    let use = known ? lang : baseLang
+    classic = ClassicBackend(
+      lang: use, hints: hints, alternatives: alternatives, onResult: onResult, onError: onError)
+    engines = "classic \(use)"
+    setSinks()
+    makeExtra()
+  }
+
+  private var onResult: ResultHandler?
+
+  /// iOS 26: Apple's new engine, NEXT TO the classic recognizer (both hear the same audio; the game takes whichever
+  /// understands first). Rebuilt for each card with its words. If it does not work, the classic one is still there.
+  private func makeExtra() {
+    extraGeneration += 1
+    let agen = extraGeneration
+    extra?.finish()
+    extra = nil
+    setSinks()
     #if compiler(>=6.2)
-      if #available(iOS 26.0, *) {
-        // until the new engine is ready, the classic one listens: nothing is lost while it loads
-        classic()
-        Task {
-          let onFail = {
-            DispatchQueue.main.async {
-              guard self.running, self.generation == gen else { return }
-              classic()
-            }
+      if #available(iOS 26.0, *), let onResult {
+        let lang = self.lang
+        let hints = self.hints
+        let alternatives = self.alternatives
+        let onFail = {
+          DispatchQueue.main.async {
+            guard self.running, self.extraGeneration == agen else { return }
+            self.extra?.finish()
+            self.extra = nil
+            self.setSinks()
+            self.engines = self.engines.replacingOccurrences(of: " + iOS26", with: "") + " (iOS26 failed)"
           }
+        }
+        Task {
           let analyzer = await AnalyzerBackend.make(
             lang: lang, hints: hints, alternatives: alternatives, onResult: onResult, onFail: onFail)
           DispatchQueue.main.async {
-            guard let analyzer else { return }
-            guard self.running, self.generation == gen else {
+            guard let analyzer else {
+              if self.running && self.extraGeneration == agen && !self.engines.contains("iOS26") {
+                self.engines += " (iOS26 not ready)"
+              }
+              return
+            }
+            guard self.running, self.extraGeneration == agen else {
               analyzer.finish()
               return
             }
-            self.install(analyzer)
-            self.emit("onEngine", ["engine": "analyzer", "lang": lang])
+            self.extra = analyzer
+            self.setSinks()
+            if let r = self.engines.range(of: " (iOS26") { self.engines = String(self.engines[..<r.lowerBound]) }
+            if !self.engines.contains(" + iOS26") { self.engines += " + iOS26" }
           }
         }
-        return
       }
     #endif
-    classic()
   }
 }
 
