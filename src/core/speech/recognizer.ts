@@ -334,19 +334,32 @@ export class Listener {
    * closed and reopened at once.
    */
   retune(lang: string, hints: string[]): void {
+    const langChanged = lang !== this.lang;
     const changed =
-      lang !== this.lang ||
+      langChanged ||
       hints.length !== this.hints.length ||
       hints.some((h, i) => h !== this.hints[i]);
     this.lang = lang;
     this.hints = hints;
     if (!changed || !this.wanted) return;
-    if (this.engine.update) this.engine.update(lang, hints);
-    else if (this.running) this.engine.abort();
+    if (this.engine.update) {
+      this.engine.update(lang, hints);
+      return;
+    }
+    // the phone's recognizer: a new language needs a new session; new words simply count from the next one (it
+    // reopens by itself after every sentence or a few seconds of silence). Closing it at every card made iPhone
+    // stop hearing after the first card.
+    if (langChanged && this.running) this.engine.abort();
   }
 
+  /**
+   * One long session only with an engine made for it (`keepsAlive`). The phone's recognizer listens one sentence at a
+   * time, as it always did: the long session stopped hearing after the first card on iPhone.
+   */
   private continuous(): boolean {
-    return (this.hooks.purpose ?? 'commands') === 'commands' && !this.once;
+    return (
+      !!this.engine.keepsAlive && (this.hooks.purpose ?? 'commands') === 'commands' && !this.once
+    );
   }
 
   private clearRefresh(): void {

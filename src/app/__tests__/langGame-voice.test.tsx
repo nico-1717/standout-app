@@ -109,6 +109,28 @@ beforeEach(() => {
 });
 afterEach(() => jest.useRealTimers());
 
+describe('words by voice: every card', () => {
+  test('the second card hears you too', async () => {
+    const { games, game } = started();
+    await render(wrap(<GameScreen />));
+    await fireEvent.press(screen.getByTestId('fcg-voice'));
+    await fireEvent.press(screen.getByTestId('fcg-voice-start'));
+    await finishReading();
+    await say('to give up');
+    await finishReading();
+    await wait(3500);
+    await finishReading();
+    expect(games.tally(game)).toMatchObject({ correct: 1 });
+    expect(screen.getByText('courir')).toBeTruthy();
+    await wait(500);
+    await say('run');
+    expect(screen.getByTestId('fcg-voice-heard').props.children).toContain('run');
+    await finishReading();
+    await wait(3500);
+    expect(games.tally(game)).toMatchObject({ correct: 2 });
+  });
+});
+
 describe('words by voice', () => {
   test('the meaning is read, you say the word, it is shown, read, and marked correct after 3 seconds', async () => {
     const { games, game } = started();

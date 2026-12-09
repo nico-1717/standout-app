@@ -52,6 +52,8 @@ export const GRADE_SETTLE_MS = 2000;
  * also read on its own («hmm I think it's… [pause] answer» → «answer»).
  */
 export const SENTENCE_PAUSE_MS = 800;
+/** a command heard word for word (not just a similar sound) */
+const EXACT_SCORE = 0.97;
 /** The last words of a sentence can be a command on their own («I really don't remember, answer»). */
 export const TAIL_MAX_WORDS = 4;
 
@@ -259,9 +261,11 @@ export class VoiceBrain {
       const m = this.commands.match(a, view.phase);
       if (m && allowed.includes(m.intent) && (!best || m.weighted > best.weighted)) best = m;
     }
+    const said = this.said(heard, view);
+    // the expected answer said exactly beats a command that only sounds like it («run» ≈ «wrong»)
+    if (said && (!best || best.score < EXACT_SCORE)) return said;
     const command = this.commandOf(best, allowed, view);
     if (command) return command;
-    const said = this.said(heard, view);
     if (said) return said;
     // niente di netto: l'ascolto «largo» (suoni vicini), ma mai su quello che è solo la voce che legge
     const loose = this.commands.looseIntents(view.phase).filter((i) => allowed.includes(i));
@@ -285,6 +289,8 @@ export class VoiceBrain {
     const words = normalize(first).split(' ').filter(Boolean).length;
     if (words <= INTERIM_MAX_WORDS) {
       const m = this.commands.match(first, view.phase);
+      const said = this.said([first], view);
+      if (said && (!m || m.score < EXACT_SCORE)) return said;
       if (m && m.score >= INTERIM_SCORE) {
         const action = this.commandOf(m, allowed, view);
         if (action) return action;

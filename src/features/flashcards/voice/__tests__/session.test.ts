@@ -74,14 +74,14 @@ describe('voice session', () => {
     s.clock(200);
     const before = s.engine.starts.length;
     s.session.read([{ text: 'the next question', lang: 'it-IT', once: false }]);
-    s.session.tune('en-US', ['apple']);
+    s.session.tune('de-DE', ['apfel']);
     s.clock(500);
     // still reading: the microphone was not reopened
     expect(s.engine.starts.length).toBe(before);
     s.spoken.at(-1)!.done!();
     s.clock(500);
     expect(s.engine.starts.length).toBe(before + 1);
-    expect(s.engine.starts.at(-1)!.hints[0]).toBe('apple');
+    expect(s.engine.starts.at(-1)!.hints[0]).toBe('apfel');
     s.session.stop();
   });
 
