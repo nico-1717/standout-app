@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+
+import { gapParts } from '@/features/languages/gap';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import Animated, { FadeIn, ZoomIn } from 'react-native-reanimated';
@@ -11,7 +13,7 @@ import { habitsTheme } from '@/features/habits/habitsTheme';
 
 import { CardImage } from '../CardImage';
 import { DocView } from '../DocView';
-import { Icon } from '../game/GameUi';
+import { GapBlank, Icon } from '../game/GameUi';
 import type { BossCard } from './bossCards';
 
 /**
@@ -319,6 +321,7 @@ function BossRound({
             )}
             {card.example ? (
               <Text
+                testID="fcg-boss-example"
                 style={{
                   marginTop: 14,
                   color: ht.text2,
@@ -327,7 +330,18 @@ function BossRound({
                   textAlign: 'center',
                 }}
               >
-                {card.example}
+                {/* the word is a blank until the answer is shown (as on the website): the example must not give it away */}
+                {gapParts(card.example, card.reveal, card.exampleGap).map((part, k) =>
+                  !part.hidden ? (
+                    part.text
+                  ) : shown ? (
+                    <Text key={k} style={{ color: ht.text, fontWeight: '800' }}>
+                      {part.text}
+                    </Text>
+                  ) : (
+                    <GapBlank key={k} word={part.text} />
+                  ),
+                )}
               </Text>
             ) : null}
             {shown ? (

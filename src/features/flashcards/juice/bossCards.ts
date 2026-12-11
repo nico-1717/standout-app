@@ -8,6 +8,8 @@ export interface BossCard {
   prompt: string;
   /** l'esempio con la parola nascosta (solo lingue) */
   example: string | null;
+  /** the part of the example hidden until the answer is shown (`gap_text`; null = found by itself) */
+  exampleGap: string | null;
   /** in lingua: la parola; in studio: la risposta (testo ricco) */
   reveal: string;
   /** il significato che accompagna la parola (solo lingue) */
@@ -32,6 +34,7 @@ export function bossCards(kit: GameKit, game: string, missed: readonly Target[])
         key,
         prompt: v.question ?? '',
         example: null,
+        exampleGap: null,
         reveal: v.answer ?? '',
         meaning: null,
         promptImage: v.questionImage,
@@ -47,6 +50,7 @@ export function bossCards(kit: GameKit, game: string, missed: readonly Target[])
       key,
       prompt: translation,
       example: v.examples[0]?.text ?? null,
+      exampleGap: v.examples[0]?.gap ?? null,
       reveal: word,
       meaning: v.meaning,
       promptImage: null,

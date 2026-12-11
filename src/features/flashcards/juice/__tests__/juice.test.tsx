@@ -4,6 +4,7 @@ import '@/core/i18n';
 import { ThemeProvider } from '@/core/theme/ThemeProvider';
 
 import type { BlockSummary, Due } from '../../gameJuice';
+import { BossSheet } from '../BossSheet';
 import { CheckpointSheet } from '../CheckpointSheet';
 import { ErrorsSheet } from '../ErrorsSheet';
 import { RoadTrack } from '../RoadTrack';
@@ -166,5 +167,51 @@ describe('the list of cards to review (the dropdown under the header)', () => {
     expect(onPick).toHaveBeenCalledWith(35);
     await fireEvent.press(screen.getByTestId('fcg-errors-close'));
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('boss round', () => {
+  test('the example hides the word until the answer is shown (as on the website)', async () => {
+    const flat = (n: unknown): string =>
+      Array.isArray(n)
+        ? n.map(flat).join('')
+        : typeof n === 'string'
+          ? n
+          : n && typeof n === 'object' && 'props' in n
+            ? flat((n as { props: { children?: unknown } }).props.children)
+            : '';
+    await render(
+      wrap(
+        <BossSheet
+          visible
+          vocab
+          cards={[
+            {
+              key: 'p1',
+              prompt: 'mi ha aiutato a trovare',
+              example: 'She helped me find a flat.',
+              exampleGap: null,
+              reveal: 'helped me find',
+              meaning: null,
+              promptImage: null,
+              revealImage: null,
+              promptLang: 'it-IT',
+              revealLang: 'en-GB',
+            },
+          ]}
+          bursts={[]}
+          onBurstDone={() => undefined}
+          onRight={() => undefined}
+          onWrong={() => undefined}
+          onFinish={() => undefined}
+          onClose={() => undefined}
+        />,
+      ),
+    );
+    const before = flat(screen.getByTestId('fcg-boss-example').props.children);
+    expect(before).toContain('She');
+    expect(before).not.toContain('helped me find');
+    await fireEvent.press(screen.getByTestId('fcg-boss-show'));
+    expect(flat(screen.getByTestId('fcg-boss-example').props.children)).toContain('helped me find');
   });
 });
