@@ -19,6 +19,7 @@ import { habitsTheme } from '@/features/habits/habitsTheme';
 import { HoIcon } from '@/features/home/HomeKit';
 import { ImageField } from '@/features/media/ImageField';
 import { ExamplesBlock } from '@/features/languages/ExamplesBlock';
+import { WordAiBox, type WordAiFill } from '@/features/languages/WordAiBox';
 import { langName, langVoice } from '@/features/languages/langs';
 import type { WordText } from '@/features/languages/repo';
 import { RoundFlag } from '@/features/languages/VocabCardBody';
@@ -224,6 +225,42 @@ export default function LangWordScreen() {
     </View>
   );
 
+  /** What is written now in one of the word's fields (being edited, or saved). */
+  const now_ = (f: Field): string => edits[key(id, f)] ?? word[f] ?? '';
+
+  /**
+   * «Fill in» of the AI assistant, as on the website: the empty fields get what came back; if everything was already
+   * filled, the meaning and the example are done again (pressing it then means wanting another one). The example
+   * goes to the end of the examples (never twice the same).
+   */
+  const aiFilled = (r: WordAiFill) => {
+    const examples = repo.examples(id);
+    const full = !!(now_('word') && now_('translation') && now_('meaning') && examples.length);
+    const patch: Partial<WordText> = {};
+    if (!now_('word').trim() && r.word) patch.word = r.word;
+    if (!now_('translation').trim() && r.translation) patch.translation = r.translation;
+    if ((!now_('meaning').trim() || full) && r.meaning) patch.meaning = r.meaning;
+    if (autosave) {
+      // with automatic saving, what the AI wrote is saved at once (the other fields keep their own edits)
+      const rest = { ...edits };
+      for (const f of Object.keys(patch) as Field[]) delete rest[key(id, f)];
+      if (Object.keys(patch).length && repo.updateWord(id, patch)) setSavedAt(now());
+      setEdits(rest);
+    } else {
+      const next = { ...edits };
+      for (const [f, v] of Object.entries(patch)) next[key(id, f as Field)] = v as string;
+      setEdits(next);
+    }
+    const ex = r.example.trim();
+    if (
+      ex &&
+      (!examples.length || full) &&
+      !examples.some((e) => (e.example_text ?? '').trim() === ex)
+    )
+      repo.addExample(id, false, ex);
+    changed();
+  };
+
   const addKid = () => {
     if (repo.addChild(id, { word: kidWord, translation: kidTranslation })) {
       setKidWord('');
@@ -355,6 +392,26 @@ export default function LangWordScreen() {
               })}
             </>,
           )}
+
+          {/* the AI assistant (as on the website): fill in the fields, or draw a picture */}
+          {course ? (
+            <Card style={{ paddingVertical: 14, paddingHorizontal: 16 }}>
+              <WordAiBox
+                course={course.uuid}
+                read={() => ({
+                  word: now_('word'),
+                  translation: now_('translation'),
+                  example: repo.examples(id)[0]?.example_text ?? '',
+                })}
+                onFilled={aiFilled}
+                onDrawn={(file) => {
+                  services.media.putFile('fc_vocab_cards', id, 'image', file.uri, file.mime);
+                  services.scheduler.trigger(0);
+                  changed();
+                }}
+              />
+            </Card>
+          ) : null}
 
           {/* the translation, and the meaning (in the language being learnt) */}
           {section(

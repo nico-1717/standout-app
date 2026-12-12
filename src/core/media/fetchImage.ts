@@ -89,13 +89,38 @@ export async function downloadImage(
 export async function imageFromLink(raw: string, fetchFn?: FetchLike): Promise<PickedFile | null> {
   const got = await downloadImage(raw, fetchFn);
   if (!got) return null;
+  return imageFromBytes(got.bytes, got.kind, 'link');
+}
+
+/** Decodes base64 (the pictures the AI draws come this way). Invalid text gives an empty array. */
+export function base64Bytes(b64: string): Uint8Array {
+  try {
+    const bin = globalThis.atob(b64.replace(/\s+/g, ''));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch {
+    return new Uint8Array(0);
+  }
+}
+
+/**
+ * Image bytes (from a link, or drawn by the AI) prepared like every photo of the app: JPEG, the long side at most
+ * 1600 px, safe in the app's folder, ready for the file queue. null = the bytes are not an image.
+ */
+export async function imageFromBytes(
+  bytes: Uint8Array,
+  kind: ImageKind | null = sniffImage(bytes),
+  prefix = 'img',
+): Promise<PickedFile | null> {
+  if (!kind || bytes.length === 0) return null;
   const temp = new File(
     Paths.cache,
-    `link_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}.${got.kind}`,
+    `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}.${kind}`,
   );
   try {
     temp.create({ overwrite: true });
-    temp.write(got.bytes);
+    temp.write(bytes);
     const base = await ImageManipulator.ImageManipulator.manipulate(temp.uri).renderAsync();
     const { width, height } = fitSize(base.width, base.height);
     const shrink =

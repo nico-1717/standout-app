@@ -366,6 +366,48 @@ export class AccountApi {
     return { cols: Number(r.cols) || 1, rows: Number(r.rows) || 1, cells };
   }
 
+  /**
+   * The AI assistant of a word, «Fill in» (the website's box in the word editor): from the word (or, if empty, the
+   * translation) the translation, a short meaning and one example. Nothing is saved: the editor puts them in its
+   * fields. Costs AI credits like on the website; an error carries the server's code (402 = no credits left).
+   */
+  async vocabAiFill(p: {
+    course: string;
+    word: string;
+    translation: string;
+    directions: string;
+  }): Promise<{ word: string; translation: string; meaning: string; example: string }> {
+    const r = await this.json<Record<string, unknown>>(
+      await this.send('POST', '/api/v1/vocab/ai-fill', p),
+    );
+    const s = (v: unknown) => (typeof v === 'string' ? v : '');
+    return {
+      word: s(r.word),
+      translation: s(r.translation),
+      meaning: s(r.meaning),
+      example: s(r.example),
+    };
+  }
+
+  /** The AI assistant of a word, «Generate image»: the picture as base64 (not saved: the editor attaches it). */
+  async vocabAiImage(p: {
+    course: string;
+    word: string;
+    translation: string;
+    example: string;
+    use_example: boolean;
+    vector: boolean;
+    directions: string;
+  }): Promise<{ mime: string; data: string }> {
+    const r = await this.json<{ mime?: unknown; data?: unknown }>(
+      await this.send('POST', '/api/v1/vocab/ai-image', p),
+    );
+    return {
+      mime: typeof r.mime === 'string' ? r.mime : 'image/png',
+      data: typeof r.data === 'string' ? r.data : '',
+    };
+  }
+
   /** Solo la modalità: automatico (segue la posizione viva) o a mano. Il posto salvato non cambia. */
   async weatherMode(auto: boolean): Promise<boolean> {
     const r = await this.json<{ auto?: boolean }>(

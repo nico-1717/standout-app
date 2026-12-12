@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import { memoryDb } from '@/core/db/__tests__/testDb';
 import { migrate } from '@/core/db/migrations';
 import { MediaQueue } from '@/core/media/mediaQueue';
-import { imageFromLink } from '@/core/media/fetchImage';
+import { imageFromBytes, imageFromLink } from '@/core/media/fetchImage';
 import { pickImage } from '@/core/media/pickImage';
 import '@/core/i18n';
 import { ThemeProvider } from '@/core/theme/ThemeProvider';
@@ -16,7 +16,12 @@ import LangWordScreen from '../lang-word';
 import LanguagesScreen from '../(tabs)/languages';
 
 jest.mock('@/core/media/pickImage', () => ({ pickImage: jest.fn() }));
-jest.mock('@/core/media/fetchImage', () => ({ imageFromLink: jest.fn() }));
+jest.mock('@/core/media/fetchImage', () => ({
+  imageFromLink: jest.fn(),
+  imageFromBytes: jest.fn(),
+  base64Bytes: jest.fn(() => new Uint8Array([1])),
+}));
+const mockAccount = { vocabAiFill: jest.fn(), vocabAiImage: jest.fn() };
 
 let mockServices: unknown;
 let mockVersion = 0;
@@ -49,6 +54,7 @@ jest.mock('@/core/app/AppProvider', () => ({
       ...mockPrefs,
     },
     updateLocalPrefs: mockUpdatePrefs,
+    account: mockAccount,
   }),
 }));
 
@@ -449,12 +455,82 @@ describe('Word page', () => {
     const [e] = languages.examples(w);
     expect(e!.example_text).toBe('Ich esse Brot.');
     await again();
-    await fireEvent.changeText(screen.getByTestId(`lw-ex-${e!.uuid}`), 'Das Brot ist frisch.');
-    await fireEvent(screen.getByTestId(`lw-ex-${e!.uuid}`), 'blur');
+    await fireEvent.press(screen.getByTestId(`lw-ex-edit-${e!.uuid}`));
+    await fireEvent.changeText(
+      screen.getByTestId(`lw-ex-input-${e!.uuid}`),
+      'Das Brot ist frisch.',
+    );
+    await fireEvent.press(screen.getByTestId(`lw-ex-save-${e!.uuid}`));
     expect(languages.examples(w)[0]!.example_text).toBe('Das Brot ist frisch.');
     await again();
     await fireEvent.press(screen.getByTestId(`lw-ex-del-${e!.uuid}`));
+    await fireEvent.press(screen.getByTestId(`lw-ex-del-yes-${e!.uuid}`));
     expect(languages.examples(w)).toHaveLength(0);
+  });
+
+  test('AI assistant: «Fill in» fills the empty fields and adds the example, as on the website', async () => {
+    const { languages, w, c } = word();
+    languages.updateWord(w, { translation: '' });
+    mockAccount.vocabAiFill.mockResolvedValueOnce({
+      word: 'Brot',
+      translation: 'pane',
+      meaning: 'Ein Lebensmittel aus Mehl',
+      example: 'Ich esse Brot.',
+    });
+    const view = await render(wrap(<LangWordScreen />));
+    await fireEvent.changeText(screen.getByTestId('lw-ai-directions'), 'simple words');
+    await fireEvent.press(screen.getByTestId('lw-ai-fill'));
+    await waitFor(() => expect(screen.getByTestId('lw-ai-status')).toHaveTextContent(/Done/));
+    expect(mockAccount.vocabAiFill).toHaveBeenCalledWith({
+      course: c,
+      word: 'Brot',
+      translation: '',
+      directions: 'simple words',
+    });
+    // automatic saving is on by default: saved at once
+    expect(languages.word(w)).toMatchObject({
+      translation: 'pane',
+      meaning: 'Ein Lebensmittel aus Mehl',
+    });
+    expect(languages.examples(w).map((e) => e.example_text)).toEqual(['Ich esse Brot.']);
+    await view.rerender(wrap(<LangWordScreen />));
+    expect(screen.getByTestId('lw-translation').props.value).toBe('pane');
+  });
+
+  test('AI assistant: «Generate image» attaches the picture as the word image; no credits says so', async () => {
+    const { languages, w, c } = word();
+    languages.addExample(w, false, 'Ich esse Brot.');
+    mockAccount.vocabAiImage.mockResolvedValueOnce({ mime: 'image/png', data: 'AAAA' });
+    (imageFromBytes as jest.Mock).mockResolvedValueOnce({
+      uri: 'file:///ai.jpg',
+      mime: 'image/jpeg',
+    });
+    await render(wrap(<LangWordScreen />));
+    await fireEvent.press(screen.getByTestId('lw-ai-use-example'));
+    await fireEvent.press(screen.getByTestId('lw-ai-vector'));
+    await fireEvent.press(screen.getByTestId('lw-ai-image'));
+    await waitFor(() =>
+      expect(screen.getByTestId('lw-ai-status')).toHaveTextContent(/Image generated/),
+    );
+    expect(mockAccount.vocabAiImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        course: c,
+        word: 'Brot',
+        example: 'Ich esse Brot.',
+        use_example: true,
+        vector: true,
+      }),
+    );
+    const services = mockServices as { media: MediaQueue };
+    expect(services.media.pending('fc_vocab_cards', w, 'image')).toMatchObject({
+      op: 'put',
+      uri: 'file:///ai.jpg',
+    });
+
+    const { ApiError } = jest.requireActual('@/core/api/httpApi');
+    mockAccount.vocabAiFill.mockRejectedValueOnce(new ApiError(402, 'forbidden', 'no'));
+    await fireEvent.press(screen.getByTestId('lw-ai-fill'));
+    await waitFor(() => expect(screen.getByTestId('lw-ai-status')).toHaveTextContent(/credits/));
   });
 
   test('child forms: add, edit, learnt, examples, delete', async () => {
