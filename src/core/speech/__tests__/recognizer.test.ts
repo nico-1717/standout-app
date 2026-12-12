@@ -115,6 +115,17 @@ describe('Listener', () => {
     expect(engine.starts.length).toBeGreaterThan(6);
   });
 
+  test('sessions that end after a sentence never cause the long pause: the microphone reopens at once', async () => {
+    const { engine, l } = setup();
+    await l.begin('en-US', []);
+    for (let i = 0; i < 12; i++) {
+      engine.say(['the card being read aloud']);
+      engine.finish();
+      jest.advanceTimersByTime(DEFAULT_TIMING.restartMs + 1);
+    }
+    expect(engine.starts).toHaveLength(13);
+  });
+
   test('end() stops everything and ignores what comes later', async () => {
     const { engine, l, heard } = setup();
     await l.begin('en-US', []);

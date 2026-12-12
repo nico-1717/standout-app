@@ -27,6 +27,8 @@ export function Sheet(p: {
   footer?: ReactNode;
   /** uno strato sopra al foglio che non prende i tocchi (i coriandoli) */
   overlay?: ReactNode;
+  /** something shown just above the sheet (the small voice bar of the voice game) */
+  above?: ReactNode;
   testID?: string;
   /** chiudersi senza far scendere il foglio (quando una scelta fatta lo chiude e si vuole vedere subito il resto) */
   instantClose?: boolean;
@@ -51,6 +53,7 @@ export function Sheet(p: {
             onPress={p.onClose}
             accessibilityLabel={t('comune.annulla')}
           />
+          {p.above}
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             testID={p.testID}

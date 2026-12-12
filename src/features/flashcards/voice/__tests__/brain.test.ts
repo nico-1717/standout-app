@@ -190,6 +190,15 @@ describe('voice game brain: a vote never repeats on the next card', () => {
     expect(s.say('answer')).toEqual({ kind: 'reveal' });
   });
 
+  test('once the listening reopens after a vote, a quick «answer» on the next card counts at once', () => {
+    const s = setup({ phase: 'answer', vocab: true });
+    expect(s.say('correct')).toEqual({ kind: 'grade', correct: true });
+    s.state.phase = 'question';
+    s.wait(400);
+    s.brain.newSession();
+    expect(s.say('answer')).toEqual({ kind: 'reveal' });
+  });
+
   test('in a new listening session the same word counts again', () => {
     const s = setup({ phase: 'answer' });
     expect(s.say('correct')).toEqual({ kind: 'grade', correct: true });
@@ -284,5 +293,25 @@ describe('voice game brain: words (vocabulary)', () => {
   test('the answer said in other phases is ignored', () => {
     const s = setup({ vocab: true, expected, phase: 'answer' });
     expect(s.say('give up')).toBeNull();
+  });
+});
+
+describe('voice game brain: the boss round, as on the website', () => {
+  test('a word boss: the right word shows it (and counts it), «correct» / «wrong» vote at once', () => {
+    const s = setup({
+      phase: 'boss-q',
+      vocab: true,
+      expected: answerVariants('to look forward to'),
+    });
+    expect(s.say('look forward to')).toEqual({ kind: 'said-answer' });
+    const v = setup({ phase: 'boss-q', vocab: true, expected: ['apple'] });
+    expect(v.say('wrong')).toEqual({ kind: 'grade', correct: false });
+    const r = setup({ phase: 'boss-q', vocab: true, expected: ['apple'] });
+    expect(r.say('answer')).toEqual({ kind: 'reveal' });
+  });
+
+  test('a study boss: «correct» before the answer votes too', () => {
+    const s = setup({ phase: 'boss-q', vocab: false });
+    expect(s.say('correct')).toEqual({ kind: 'grade', correct: true });
   });
 });

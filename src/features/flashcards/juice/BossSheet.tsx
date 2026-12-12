@@ -14,6 +14,7 @@ import { habitsTheme } from '@/features/habits/habitsTheme';
 import { CardImage } from '../CardImage';
 import { DocView } from '../DocView';
 import { GapBlank, Icon } from '../game/GameUi';
+import { VoiceMini } from '@/features/flashcards/voice/VoiceMini';
 import type { BossCard } from './bossCards';
 
 /**
@@ -148,6 +149,7 @@ function BossRound({
       title=""
       onClose={onClose}
       overlay={<Confetti bursts={bursts} onDone={onBurstDone} />}
+      above={<VoiceMini />}
       footer={
         <View style={{ flex: 1, gap: 8 }}>
           {over ? (
@@ -177,7 +179,7 @@ function BossRound({
         >
           {/* la medaglia: d'oro con la corona se l'hai battuto, arancio e rosa con la fiamma se no */}
           <Animated.View
-            entering={ZoomIn.springify().damping(10)}
+            entering={ZoomIn.duration(260)}
             style={{
               width: 84,
               height: 84,
@@ -274,7 +276,7 @@ function BossRound({
           {/* la carta (.fcg-boss-carta): grigia, bordo viola, al centro */}
           <Animated.View
             key={card.key}
-            entering={ZoomIn.springify().damping(14)}
+            entering={FadeIn.duration(200)}
             style={{
               marginTop: 18,
               paddingVertical: 22,
@@ -347,7 +349,7 @@ function BossRound({
             {shown ? (
               <Animated.View
                 testID="fcg-boss-reveal"
-                entering={ZoomIn.springify().damping(11)}
+                entering={FadeIn.duration(200)}
                 style={{
                   alignSelf: 'stretch',
                   marginTop: 16,

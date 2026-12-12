@@ -14,6 +14,7 @@ import { useTheme } from '@/core/theme/ThemeProvider';
 import { Confetti, type Burst } from '@/features/habits/Confetti';
 import { Sheet } from '@/features/habits/Sheet';
 import { habitsTheme } from '@/features/habits/habitsTheme';
+import { VoiceMini } from '@/features/flashcards/voice/VoiceMini';
 
 import {
   accuracyOf,
@@ -117,6 +118,7 @@ export function CheckpointSheet({
       title={t(checkpointTitleKey(acc, due.end))}
       onClose={onContinue}
       overlay={<Confetti bursts={bursts} onDone={onBurstDone} />}
+      above={<VoiceMini />}
       footer={
         <>
           {misses > 0 ? (

@@ -1,5 +1,7 @@
-import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
+import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import { File, Paths } from 'expo-file-system';
+
+import { micOpen } from '@/core/speech/recognizer';
 
 import { SAMPLE_RATE, wavBytes } from '@/features/habits/blip';
 
@@ -99,14 +101,63 @@ export const soundBytes = (name: SoundName, streak = 0): Uint8Array =>
 export const soundFile = (name: SoundName, streak = 0): string =>
   name === 'right' ? `fcg-right-${Math.min(Math.max(streak, 0), 12)}.wav` : `fcg-${name}.wav`;
 
+/**
+ * The players used while the microphone is on: made once, kept, and played again from the start. A player that is
+ * thrown away (or that just ends) switches the phone's audio off, and with it the microphone of the voice game.
+ */
+const kept = new Map<string, AudioPlayer>();
+
+/** The microphone is off: the kept players are no longer needed (removing them now gives the audio back). */
+function dropKept(): void {
+  for (const p of kept.values()) {
+    try {
+      p.remove();
+    } catch {
+      /* già libero */
+    }
+  }
+  kept.clear();
+}
+
+function fileFor(name: SoundName, streak: number): File {
+  const file = new File(Paths.cache, soundFile(name, streak));
+  if (!file.exists) {
+    file.create({ overwrite: true });
+    file.write(soundBytes(name, streak));
+  }
+  return file;
+}
+
+/**
+ * While the voice game listens (as on the website, where the sounds never stop the microphone): the audio set-up is
+ * left exactly as the microphone made it, and the player keeps the audio on when it ends.
+ */
+function playBesideMic(name: SoundName, streak: number): void {
+  const file = fileFor(name, streak);
+  let player = kept.get(file.uri);
+  if (!player) {
+    player = createAudioPlayer({ uri: file.uri }, { keepAudioSessionActive: true });
+    player.volume = 1;
+    kept.set(file.uri, player);
+    player.play();
+    return;
+  }
+  const p = player;
+  void p
+    .seekTo(0)
+    .catch(() => undefined)
+    .then(() => p.play());
+}
+
 /** Suona un suono del gioco. Mai un errore: se non parte, si gioca lo stesso. */
 export function playSound(name: SoundName, streak = 0): void {
   try {
-    const file = new File(Paths.cache, soundFile(name, streak));
-    if (!file.exists) {
-      file.create({ overwrite: true });
-      file.write(soundBytes(name, streak));
+    if (micOpen()) {
+      playBesideMic(name, streak);
+      return;
     }
+    if (kept.size) dropKept();
+    const file = fileFor(name, streak);
     // un suono di gioco rispetta il tasto silenzioso (a differenza di una registrazione)
     void setAudioModeAsync({ playsInSilentMode: false }).catch(() => undefined);
     const player = createAudioPlayer({ uri: file.uri });

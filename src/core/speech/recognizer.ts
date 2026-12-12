@@ -121,6 +121,14 @@ function playbackSession(): void {
 }
 
 /**
+ * Is a microphone on right now? While it is, nothing else may change the audio set-up (a sound effect that switches
+ * the audio to «ambient», or switches it off when it ends, cuts the listening: the microphone goes deaf for seconds).
+ */
+export function micOpen(): boolean {
+  return openListeners > 0;
+}
+
+/**
  * Before reading aloud: if the microphone was used and is now off, the audio is still set up for it (quiet, voice
  * processing, sometimes the earpiece). Give it back to playback first.
  */
@@ -256,6 +264,8 @@ export class Listener {
   /** non riaprire prima di questo momento (il sistema era occupato, o i riavvii erano troppi) */
   private notBefore = 0;
   private once = false;
+  /** this session heard something: it ended because a sentence was done, not because the microphone failed */
+  private heardSome = false;
 
   constructor(
     private readonly engine: SpeechEngine,
@@ -305,6 +315,7 @@ export class Listener {
       }),
       this.engine.onResult((r) => {
         if (!this.wanted) return;
+        this.heardSome = true;
         this.set('hearing');
         this.hooks.onResult(r);
         // a long session: after a sentence it is listening again (it does not close)
@@ -314,6 +325,11 @@ export class Listener {
       this.engine.onEnd(() => {
         this.running = false;
         this.clearRefresh();
+        // a session that ended after a sentence is a healthy one: it does not count towards the «too many
+        // reopenings» pause (as on the website, which reopens at once). Otherwise the voice reading the card, heard
+        // sentence by sentence, used up the reopenings and the microphone paused just when the person spoke.
+        if (this.heardSome) this.starts.pop();
+        this.heardSome = false;
         if (this.wanted && this.once) {
           // una frase sola: finita quella, si smette
           this.end();
@@ -426,6 +442,7 @@ export class Listener {
       return;
     }
     this.starts.push(t);
+    this.heardSome = false;
     try {
       this.engine.start({
         lang: this.lang,

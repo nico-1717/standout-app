@@ -43,8 +43,10 @@ export const DEDUPE_MS = 1800;
  */
 export const GRADE_DEDUPE_MS = 4000;
 /**
- * Right after a vote the next card is being read: nothing said for this long counts. What the recognizer still sends
- * (the end of the vote, its other spellings) would otherwise show or vote the next card without the person saying a word.
+ * Right after a vote the next card is being read: nothing said for this long counts, in the SAME listening session.
+ * What the recognizer still sends (the end of the vote, its other spellings) would otherwise show or vote the next
+ * card without the person saying a word. A new session cannot hold the old words: there everything counts at once
+ * (otherwise a quick «answer» on the next card was lost and had to be said again).
  */
 export const GRADE_SETTLE_MS = 2000;
 /**
@@ -74,7 +76,8 @@ export function allowedIntents(phase: Phase, vocab: boolean): readonly Intent[] 
     case 'ck':
       return ['ripeti', 'continua', 'boss'];
     case 'boss-q':
-      return vocab ? ['ripeti', 'risposta'] : ['ripeti', 'risposta', 'corretto', 'errato'];
+      // as on the website: in the boss a vote counts even before the answer is shown (it opens it and moves on)
+      return ['ripeti', 'risposta', 'corretto', 'errato'];
     case 'boss-a':
       return ['ripeti', 'corretto', 'errato'];
     default:
@@ -96,6 +99,7 @@ function toAction(intent: Intent, view: VoiceView): VoiceAction | null {
     case 'corretto':
     case 'errato':
       if (view.vocab && view.phase === 'question') return { kind: 'reveal-read' };
+      // in the boss a vote counts even before the answer is shown
       return { kind: 'grade', correct: intent === 'corretto' };
   }
 }
@@ -141,6 +145,7 @@ export class VoiceBrain {
   newSession(): void {
     this.spent = [];
     this.follow.clear();
+    this.settledUntil = 0;
   }
 
   /**
@@ -249,7 +254,9 @@ export class VoiceBrain {
   }
 
   private said(alts: readonly string[], view: VoiceView): VoiceAction | null {
-    if (!view.vocab || view.phase !== 'question' || !view.expected.length) return null;
+    // the word to guess: on a card, and in front of the boss (as on the website)
+    if (!view.vocab || (view.phase !== 'question' && view.phase !== 'boss-q')) return null;
+    if (!view.expected.length) return null;
     return alts.some((a) => saidTheAnswer(a, view.expected)) ? { kind: 'said-answer' } : null;
   }
 

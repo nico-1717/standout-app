@@ -564,6 +564,8 @@ export default function GameScreen() {
       voiceScript = segment(bossCard.prompt, bossCard.promptLang ?? (kit.vocab ? null : voiceLang));
       voiceHint = t('fc.vg_di_risposta', { risposta: say('risposta') });
       if (kit.vocab && bossCard.revealLang) voiceListen = bossCard.revealLang;
+      // as on the website: the right word said in front of the boss shows it and counts it as taken
+      if (kit.vocab) voiceExpected = answerVariants(bossCard.reveal);
     } else {
       voicePhase = 'boss-a';
       voiceKey = `boss:${bossAt.index}:a`;
@@ -1186,7 +1188,11 @@ export default function GameScreen() {
         phase={voicePhase}
         vocab={kit.vocab}
         expected={voiceExpected}
-        cardKey={current?.play.uuid ?? ck?.due.k.toString() ?? ''}
+        cardKey={
+          ck?.phase === 'boss'
+            ? `boss:${ck.due.k}:${bossAt.index}`
+            : (current?.play.uuid ?? ck?.due.k.toString() ?? '')
+        }
         scriptKey={voiceKey}
         script={voiceScript}
         lang={voiceLang}

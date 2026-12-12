@@ -21,6 +21,7 @@ import { buildCommands, type Phase } from './commands';
 import { voiceDicts } from './dicts';
 import type { Segment } from './reading';
 import { VoiceSession } from './session';
+import { publishVoiceBar } from './VoiceMini';
 
 export interface VoiceLayerProps {
   /** la partita a voce è accesa */
@@ -148,13 +149,20 @@ export function VoiceLayer(props: VoiceLayerProps) {
   }, [on, pulse]);
   const orb = useAnimatedStyle(() => ({ transform: [{ scale: pulse.value }] }));
 
-  if (!active && !problem) return null;
   const status = problem
     ? t(problem === 'permission' ? 'app.voce_permesso' : 'app.voce_non_supportata')
     : speaking
       ? t('app.voce_leggo')
       : t('app.voce_ascolto');
   const color = problem ? th.red : speaking ? th.text2 : state === 'hearing' ? th.green : th.purple;
+  // the sheets above the game (checkpoint, boss) show a small copy of this bar
+  const mirrored = active && !problem;
+  useEffect(() => {
+    publishVoiceBar(mirrored ? { on: true, status, heard, color } : null);
+  }, [mirrored, status, heard, color]);
+  useEffect(() => () => publishVoiceBar(null), []);
+
+  if (!active && !problem) return null;
   return (
     <View
       testID="fcg-voice-bar"
