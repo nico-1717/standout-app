@@ -35,6 +35,7 @@ export function ExamplesBlock({
   isChild,
   tag,
   onChange,
+  hideTitle,
 }: {
   repo: LanguagesRepo;
   target: string;
@@ -46,6 +47,8 @@ export function ExamplesBlock({
   /** prefisso dei testID, per distinguere la parola dalle sue figlie */
   tag: string;
   onChange: () => void;
+  /** the section around it already has the title */
+  hideTitle?: boolean;
 }) {
   const th = useTheme();
   const { t } = useTranslation();
@@ -61,7 +64,7 @@ export function ExamplesBlock({
   };
   return (
     <View style={{ gap: 8 }}>
-      <SectionLabel>{t('fcv.es_titolo')}</SectionLabel>
+      {hideTitle ? null : <SectionLabel>{t('fcv.es_titolo')}</SectionLabel>}
       {list.length === 0 ? (
         <Text testID={`${tag}-ex-empty`} style={{ color: th.text2, fontSize: 13 }}>
           {t('fcv.es_vuoto')}
@@ -151,7 +154,7 @@ export function ExamplesBlock({
                 onPress={() => setPicking(e.uuid)}
                 hitSlop={8}
               >
-                <Text style={{ color: th.brand, fontSize: 13, fontWeight: '600' }}>
+                <Text style={{ color: th.purple, fontSize: 13, fontWeight: '600' }}>
                   {t('fcv.es_cambia')}
                 </Text>
               </Pressable>
@@ -188,7 +191,7 @@ export function ExamplesBlock({
           hitSlop={6}
         >
           <Text
-            style={{ color: draft.trim() ? th.brand : th.text3, fontSize: 15, fontWeight: '600' }}
+            style={{ color: draft.trim() ? th.purple : th.text3, fontSize: 15, fontWeight: '600' }}
           >
             {t('fcv.es_aggiungi')}
           </Text>

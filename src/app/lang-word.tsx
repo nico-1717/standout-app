@@ -396,6 +396,7 @@ export default function LangWordScreen() {
                 isChild={false}
                 tag="lw"
                 onChange={changed}
+                hideTitle
               />
             </>,
           )}

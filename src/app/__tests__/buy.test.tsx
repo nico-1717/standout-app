@@ -169,6 +169,7 @@ describe.each(['standard', 'paper'] as const)('To buy screen (%s)', (style) => {
     await renderIt();
     await fireEvent.press(screen.getAllByLabelText('Details')[0]!);
     const milk = tasks.list('buy').find((x) => x.title === 'Oat milk')!;
+    await fireEvent.press(screen.getByTestId(`buy-img-${milk.uuid}-open`));
     await fireEvent.press(screen.getByTestId(`buy-img-${milk.uuid}-library`));
     expect(db.all('SELECT tbl, row_uuid, slot, op FROM media_queue')).toEqual([
       { tbl: 'todos', row_uuid: milk.uuid, slot: 'buy_image', op: 'put' },

@@ -424,6 +424,7 @@ describe('Word page', () => {
       mime: 'image/jpeg',
     });
     await render(wrap(<LangWordScreen />));
+    await fireEvent.press(screen.getByTestId('lw-imgfield-open'));
     await fireEvent.press(screen.getByTestId('lw-imgfield-library'));
     expect(db.all('SELECT tbl, row_uuid, slot, op FROM media_queue')).toEqual([
       { tbl: 'fc_vocab_cards', row_uuid: w, slot: 'image', op: 'put' },
