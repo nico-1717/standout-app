@@ -27,6 +27,8 @@ export interface PlayView {
   answerVoice: VoiceSpec | null;
   /** gli esempi sono nella lingua che si studia */
   exampleVoice: string | null;
+  /** the word's notes (only languages): shown with the answer, as on the website (.fcv-nota) */
+  notes?: string | null;
 }
 
 /** Con quale voce leggere un testo: la lingua («en-GB») e se dirlo una volta sola (traduzioni). */
@@ -156,6 +158,7 @@ export function languageKit(s: Services, course: string): GameKit {
         .map((e) => ({ text: e.example_text ?? '', gap: e.gap_text }))
         .filter((e) => e.text.trim()),
       word: row.word,
+      notes: row.notes?.trim() ? row.notes.trim() : null,
       questionLang: dir === 'w2t' ? learnCode : knownCode,
       answerLang: dir === 'w2t' ? knownCode : learnCode,
       ...voices(dir),

@@ -84,6 +84,7 @@ import {
 } from '@/features/flashcards/game/SwipeCard';
 import { Confetti } from '@/features/habits/Confetti';
 import { readAloud, stopReading, warmVoices } from '@/core/speech/speak';
+import { NoteSlip } from '@/features/languages/VocabCardBody';
 import { langFlag, langName } from '@/features/languages/langs';
 import { gapParts, speakable } from '@/features/languages/gap';
 import { Card, PrimaryButton, TextButton } from '@/ui/kit';
@@ -108,6 +109,7 @@ interface Item {
   questionVoice: VoiceSpec | null;
   answerVoice: VoiceSpec | null;
   exampleVoice: string | null;
+  notes?: string | null;
 }
 
 /** Un checkpoint che aspetta di essere letto: il tratto, il riassunto, i record e dove si va dopo. */
@@ -751,6 +753,11 @@ export default function GameScreen() {
               </View>
               <CardImage name={it.answerImage} zoom />
               <CardAudio name={it.answerAudio} />
+              <NoteSlip
+                notes={it.notes}
+                testID={`fcg-prev-notes-${it.play.uuid}`}
+                style={{ marginTop: 12 }}
+              />
             </AnswerSlot>
           </View>
         )}
@@ -1016,6 +1023,7 @@ export default function GameScreen() {
                     </View>
                     <CardImage testID="fcg-answer-image" name={current.answerImage} zoom />
                     <CardAudio testID="fcg-answer-audio" name={current.answerAudio} />
+                    <NoteSlip notes={current.notes} testID="fcg-notes" style={{ marginTop: 12 }} />
                   </AnswerSlot>
                 ) : (
                   <RevealVeil

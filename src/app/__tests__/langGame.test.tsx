@@ -130,7 +130,8 @@ describe('language game screens', () => {
   });
 
   test('play: the translation is the question, the word is the answer; finishing goes to the result', async () => {
-    const { languages, course, deck } = setup();
+    const { languages, course, deck, word } = setup();
+    languages.updateWord(word, { notes: 'Like «maison» in French' });
     const games = languages.games(course);
     const r = games.start({ decks: [deck], status: 'all', order: 'in_order', direction: 't2w' });
     if (r.kind !== 'started') throw new Error('not started');
@@ -139,8 +140,11 @@ describe('language game screens', () => {
     expect(screen.getByTestId('fcg-question')).toBeTruthy();
     expect(screen.getByText('maison')).toBeTruthy();
     expect(screen.queryByText('house')).toBeNull();
+    // the notes come with the answer (as on the website), not before
+    expect(screen.queryByTestId('fcg-notes')).toBeNull();
     await fireEvent.press(screen.getByTestId('fcg-reveal'));
     expect(screen.getByText('house')).toBeTruthy();
+    expect(screen.getByTestId('fcg-notes')).toHaveTextContent('Like «maison» in French');
     await fireEvent.press(screen.getByTestId('fcg-correct'));
     expect(games.tally(r.game).correct).toBe(1);
   });

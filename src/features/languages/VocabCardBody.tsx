@@ -1,4 +1,4 @@
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
 
@@ -14,6 +14,48 @@ import { langEntry, langName, langVoice } from './langs';
 /** The notes' sheet icon (the website's .qa-nota svg). */
 const NOTE_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="#B38600" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>';
+
+/**
+ * The notes of a word: the yellow paper slip of the website (.qa-nota in the deck, .fcv-nota in the game, under the
+ * answer). Nothing when there are none.
+ */
+export function NoteSlip({
+  notes,
+  testID,
+  style,
+}: {
+  notes?: string | null;
+  testID?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const th = useTheme();
+  const text = notes?.trim() ?? '';
+  if (!text) return null;
+  return (
+    <View
+      testID={testID}
+      style={[
+        {
+          flexDirection: 'row',
+          alignItems: 'flex-start',
+          gap: 7,
+          paddingVertical: 8,
+          paddingHorizontal: 10,
+          borderRadius: 11,
+          backgroundColor: 'rgba(255,214,10,0.14)',
+          borderWidth: 0.75,
+          borderColor: 'rgba(224,168,0,0.28)',
+        },
+        style,
+      ]}
+    >
+      <View style={{ marginTop: 2 }}>
+        <SvgXml xml={NOTE_ICON} width={14} height={14} />
+      </View>
+      <Text style={{ flex: 1, color: th.text, fontSize: 13.5, lineHeight: 19 }}>{text}</Text>
+    </View>
+  );
+}
 
 /** A flag in a circle, the same pictures as the website (.qa-flag). */
 export function RoundFlag({ code, size = 16 }: { code: string; size?: number }) {
@@ -155,27 +197,7 @@ export function VocabCardBody(p: {
           </View>
         ) : null}
         {/* the notes: the yellow paper slip of the website (.qa-nota) */}
-        {notes ? (
-          <View
-            testID={`${p.testID}-notes`}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'flex-start',
-              gap: 7,
-              paddingVertical: 8,
-              paddingHorizontal: 10,
-              borderRadius: 11,
-              backgroundColor: 'rgba(255,214,10,0.14)',
-              borderWidth: 0.75,
-              borderColor: 'rgba(224,168,0,0.28)',
-            }}
-          >
-            <View style={{ marginTop: 2 }}>
-              <SvgXml xml={NOTE_ICON} width={14} height={14} />
-            </View>
-            <Text style={{ flex: 1, color: th.text, fontSize: 13.5, lineHeight: 19 }}>{notes}</Text>
-          </View>
-        ) : null}
+        <NoteSlip notes={notes} testID={`${p.testID}-notes`} />
       </View>
 
       {/* every example, one under the other */}

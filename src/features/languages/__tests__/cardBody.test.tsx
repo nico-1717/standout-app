@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
 import '@/core/i18n';
 import { ThemeProvider } from '@/core/theme/ThemeProvider';
@@ -23,7 +24,7 @@ test('the notes of a word are the yellow paper slip of the website', async () =>
     </ThemeProvider>,
   );
   const slip = screen.getByTestId('w-notes');
-  expect(slip.props.style).toMatchObject({
+  expect(StyleSheet.flatten(slip.props.style)).toMatchObject({
     backgroundColor: 'rgba(255,214,10,0.14)',
     borderRadius: 11,
   });
