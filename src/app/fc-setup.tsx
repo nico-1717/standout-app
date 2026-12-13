@@ -16,6 +16,8 @@ import { deckBranch, deckIcon, flattenDecks, type Deck } from '@/features/flashc
 import { habitsTheme } from '@/features/habits/habitsTheme';
 import { Sheet } from '@/features/habits/Sheet';
 import { gapParts } from '@/features/languages/gap';
+import { langName } from '@/features/languages/langs';
+import { RoundFlag } from '@/features/languages/VocabCardBody';
 import { Header } from '@/ui/kit';
 
 /** «Solo difficili»: the levels to review (the same as «only the hard ones» of the deck). */
@@ -41,6 +43,7 @@ const IC = {
   ),
   chev: svg('<path d="m9 6 6 6-6 6"/>'),
   tick: svg('<path d="m5 12 5 5 9-10"/>', 3),
+  swap: svg('<path d="M7 7h13l-4-4M17 17H4l4 4"/>'),
 };
 const Icon = ({ xml, color, size = 19 }: { xml: string; color: string; size?: number }) => (
   <SvgXml xml={xml.replace(/COLOR/g, color)} width={size} height={size} />
@@ -88,7 +91,10 @@ export default function GameSetupScreen() {
   );
   const vocab = !!kit?.vocab;
   // as on the website: words start from the translation, and shuffled
-  const [direction, setDirection] = useState<Direction>('t2w');
+  // the direction (option B): the side shown first, and «Mixed» on top of it
+  const [base, setBase] = useState<'t2w' | 'w2t'>('t2w');
+  const [mixed, setMixed] = useState(false);
+  const direction: Direction = mixed ? 'mix' : base;
   const [order, setOrder] = useState<GameOrder>(() => (vocab ? 'random' : 'in_order'));
   const [status, setStatus] = useState<GameStatus>('0');
   const [levels, setLevels] = useState<Level[]>([]);
@@ -557,19 +563,18 @@ export default function GameSetupScreen() {
               </View>
             ) : null}
           </Pressable>
-          {vocab
-            ? seg(
-                'direction',
-                direction,
-                [
-                  { value: 'w2t', label: t('fcv.verso_w2t'), a11y: t('fcv.verso_w2t') },
-                  { value: 't2w', label: t('fcv.verso_t2w'), a11y: t('fcv.verso_t2w') },
-                  { value: 'mix', label: t('fcv.verso_mix'), a11y: t('fcv.verso_mix') },
-                ],
-                setDirection,
-                true,
-              )
-            : null}
+          {vocab && kit.course ? (
+            <DirectionSwap
+              course={services.languages.course(kit.course)}
+              base={base}
+              mixed={mixed}
+              onSwap={() => {
+                setBase(base === 't2w' ? 'w2t' : 't2w');
+                setMixed(false);
+              }}
+              onMixed={() => setMixed(!mixed)}
+            />
+          ) : null}
         </View>
 
         <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -992,5 +997,105 @@ function CategorySheet(p: {
         })}
       </ScrollView>
     </Sheet>
+  );
+}
+
+/**
+ * The direction (option B): the language the card shows, the button to swap them, the language to answer in; «Mixed»
+ * beside it (on top of the swap, which then looks off). As on the website.
+ */
+function DirectionSwap(p: {
+  course: { learn_lang: string; known_lang: string } | null;
+  base: 't2w' | 'w2t';
+  mixed: boolean;
+  onSwap: () => void;
+  onMixed: () => void;
+}) {
+  const th = useTheme();
+  const { t, i18n } = useTranslation();
+  const ui = i18n.language.startsWith('en') ? 'en' : 'it';
+  const learn = p.course?.learn_lang ?? 'en-GB';
+  const known = p.course?.known_lang ?? 'it';
+  const [shownCode, answerCode] = p.base === 't2w' ? [known, learn] : [learn, known];
+  const side = (code: string, flagFirst: boolean) => (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+      {flagFirst ? <RoundFlag code={code} size={20} /> : null}
+      <Text style={{ color: th.text, fontSize: 13.5, fontWeight: '700' }}>
+        {langName(code, ui, false)}
+      </Text>
+      {flagFirst ? null : <RoundFlag code={code} size={20} />}
+    </View>
+  );
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'center',
+        alignItems: 'center',
+        gap: 8,
+        marginVertical: 2,
+      }}
+    >
+      <View
+        testID="fcs-direction"
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+          paddingVertical: 5,
+          paddingHorizontal: 12,
+          borderRadius: 24,
+          backgroundColor: th.surface2,
+          borderWidth: 0.5,
+          borderColor: th.hairline,
+          opacity: p.mixed ? 0.45 : 1,
+        }}
+      >
+        {side(shownCode, true)}
+        <Pressable
+          testID="fcs-swap"
+          accessibilityRole="button"
+          accessibilityLabel={`${t('fcv.verso')}: ${t(p.base === 't2w' ? 'fcv.verso_t2w' : 'fcv.verso_w2t')}`}
+          onPress={p.onSwap}
+          hitSlop={6}
+          style={({ pressed }) => ({
+            width: 34,
+            height: 34,
+            borderRadius: 17,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: th.brand,
+            transform: [{ scale: pressed ? 0.9 : 1 }],
+          })}
+        >
+          <Icon xml={IC.swap} color={ON_TEXT} size={18} />
+        </Pressable>
+        {side(answerCode, false)}
+      </View>
+      <Pressable
+        testID="fcs-mixed"
+        accessibilityRole="switch"
+        accessibilityState={{ checked: p.mixed }}
+        onPress={p.onMixed}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          height: 38,
+          paddingHorizontal: 13,
+          borderRadius: 19,
+          backgroundColor: p.mixed ? th.brand : 'transparent',
+          borderWidth: p.mixed ? 0 : 0.5,
+          borderColor: th.hairline2,
+          transform: [{ scale: pressed ? 0.95 : 1 }],
+        })}
+      >
+        <Icon xml={IC.shuffle} color={p.mixed ? ON_TEXT : th.text2} size={15} />
+        <Text style={{ color: p.mixed ? ON_TEXT : th.text2, fontSize: 13.5, fontWeight: '700' }}>
+          {t('fcv.verso_mix')}
+        </Text>
+      </Pressable>
+    </View>
   );
 }

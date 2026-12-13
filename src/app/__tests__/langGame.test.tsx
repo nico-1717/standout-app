@@ -90,12 +90,21 @@ describe('language game screens', () => {
     const { languages, course } = setup();
     mockParams = { course };
     await render(wrap(<SetupScreen />));
-    await fireEvent.press(screen.getByTestId('fcs-direction-t2w'));
+    // from the translation by default: the swap flips it, «Mixed» goes on top
+    expect(screen.getByTestId('fcs-direction')).toHaveTextContent('FrenchEnglish');
+    await fireEvent.press(screen.getByTestId('fcs-swap'));
+    expect(screen.getByTestId('fcs-direction')).toHaveTextContent('EnglishFrench');
+    await fireEvent.press(screen.getByTestId('fcs-mixed'));
+    expect(screen.getByTestId('fcs-mixed').props.accessibilityState.checked).toBe(true);
+    // a swap turns «Mixed» off again
+    await fireEvent.press(screen.getByTestId('fcs-swap'));
+    expect(screen.getByTestId('fcs-mixed').props.accessibilityState.checked).toBe(false);
     await fireEvent.press(screen.getByTestId('fcs-status-all'));
     await fireEvent.press(screen.getByTestId('fcs-play'));
     expect(mockReplace).toHaveBeenCalledTimes(1);
     const arg = mockReplace.mock.calls[0]![0] as { params: { game: string } };
     const g = languages.games(course).game(arg.params.game)!;
+    // swapped twice: back from the translation
     expect(g).toMatchObject({ kind: 'vocab', course_uuid: course, type: 't2w' });
   });
 
@@ -111,7 +120,7 @@ describe('language game screens', () => {
     expect(screen.getByTestId('fcs-card-front')).toHaveTextContent('maison');
     expect(screen.getByTestId('fcs-card-example')).toHaveTextContent('“The _____ is big”');
     expect(screen.getByTestId('fcs-card-level')).toHaveTextContent('New');
-    await fireEvent.press(screen.getByTestId('fcs-direction-w2t'));
+    await fireEvent.press(screen.getByTestId('fcs-swap'));
     expect(screen.getByTestId('fcs-card-front')).toHaveTextContent('house');
     expect(screen.getByTestId('fcs-card-example')).toHaveTextContent('“The house is big”');
   });
