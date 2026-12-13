@@ -864,7 +864,7 @@ function CategorySheet(p: {
       onClose={p.onClose}
       testID="fcs-sheet"
       footer={
-        <View style={{ gap: 10 }}>
+        <View style={{ flex: 1, gap: 10 }}>
           {p.showOrder ? (
             <Text style={{ color: th.text2, fontSize: 12.5, fontWeight: '600' }}>
               {t('fc.cg_ordine_scelta')}
@@ -890,7 +890,7 @@ function CategorySheet(p: {
         </View>
       }
     >
-      <View>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 10, paddingBottom: 10 }}>
         {row(
           'all',
           'fcs-pick-all',
@@ -968,7 +968,7 @@ function CategorySheet(p: {
             ),
           );
         })}
-      </View>
+      </ScrollView>
     </Sheet>
   );
 }
