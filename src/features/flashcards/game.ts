@@ -983,9 +983,45 @@ export class GameRepo {
     return { all, byDeck };
   }
 
-  /** Quali carte padre entrano in una partita con queste scelte, nell'ordine di gioco, e quante carte figlie portano. */
-  select(input: StartInput): { fathers: string[]; children: number; decks: string[] } {
-    const decksKnown = new Set(
+  /**
+   * The numbers of the new-game screen, for the chosen decks (as fc_api_setup.php): the cards of each card status
+   * (levels left out), how many cards have at least one part at each level (with the chosen status), and the cards the
+   * game will play (status + levels: the rule of `select`), each with the level to show on the preview.
+   */
+  setupSummary(
+    decksIn: string[],
+    status: GameStatus,
+    levels: Level[],
+  ): {
+    status: Record<GameStatus, number>;
+    levels: Record<Level, number>;
+    cards: { uuid: string; level: Level }[];
+  } {
+    const perLevel = Object.fromEntries(LEVELS.map((l) => [l, 0])) as Record<Level, number>;
+    const decks = this.knownDecks(decksIn);
+    // asked for something, but none of it is there: nothing (not «all»)
+    if (decksIn.length && !decks.length)
+      return { status: { '0': 0, '1': 0, all: 0 }, levels: perLevel, cards: [] };
+    const kids = this.childrenByParent();
+    const cards = this.cardsFor(decks);
+    const counts = { '0': 0, '1': 0, all: 0 } as Record<GameStatus, number>;
+    for (const st of ['0', '1', 'all'] as GameStatus[])
+      counts[st] = cards.filter(this.statusFilter(st, kids)).length;
+    const hist = this.histories();
+    const out: { uuid: string; level: Level }[] = [];
+    for (const c of cards.filter(this.statusFilter(status, kids))) {
+      const keys = this.isTitle(c, kids.get(c.uuid)?.length ?? 0) ? [] : [`p${c.uuid}`];
+      for (const k of kids.get(c.uuid) ?? []) keys.push(`c${k}`);
+      const mine = [...new Set(keys.map((k) => this.levelOfKey(k, hist)))];
+      for (const l of mine) perLevel[l] += 1;
+      const shown = levels.length ? mine.find((l) => levels.includes(l)) : (mine[0] ?? 'nuova');
+      if (shown) out.push({ uuid: c.uuid, level: shown });
+    }
+    return { status: counts, levels: perLevel, cards: out };
+  }
+
+  private knownDecks(decks: string[]): string[] {
+    const known = new Set(
       this.db
         .all<{ uuid: string }>(
           this.isVocab
@@ -995,7 +1031,12 @@ export class GameRepo {
         )
         .map((d) => d.uuid),
     );
-    const decks = [...new Set(input.decks)].filter((d) => decksKnown.has(d));
+    return [...new Set(decks)].filter((d) => known.has(d));
+  }
+
+  /** Quali carte padre entrano in una partita con queste scelte, nell'ordine di gioco, e quante carte figlie portano. */
+  select(input: StartInput): { fathers: string[]; children: number; decks: string[] } {
+    const decks = this.knownDecks(input.decks);
     const kids = this.childrenByParent();
     const status: GameStatus = input.onlyHard ? 'all' : input.status;
     const cards = this.cardsFor(decks);

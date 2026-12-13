@@ -90,31 +90,38 @@ test('formatDuration', () => {
 });
 
 describe('game setup', () => {
-  test('nothing to play shows a message; with cards, it starts and opens the game', async () => {
+  test('nothing to play: Play is off and says so; with cards, it starts and opens the game', async () => {
     const { flashcards, games } = setup();
-    await render(wrap(<SetupScreen />));
-    await fireEvent.press(screen.getByTestId('fcs-play-all'));
+    const view = await render(wrap(<SetupScreen />));
     expect(screen.getByTestId('fcs-empty')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('fcs-play'));
     expect(mockReplace).not.toHaveBeenCalled();
 
     const deck = flashcards.createDeck({ name: 'Maths' })!;
     flashcards.addCard(deck, 'Q1', 'A1');
     mockVersion += 1;
-    await fireEvent.press(screen.getByTestId('fcs-play-all'));
+    await view.rerender(wrap(<SetupScreen />));
+    expect(screen.getByTestId('fcs-total')).toHaveTextContent('1 cards');
+    expect(screen.getByTestId('fcs-time')).toHaveTextContent('about 1 min');
+    // the live preview shows the card
+    expect(screen.getByTestId('fcs-card-front')).toHaveTextContent('Q1');
+    await fireEvent.press(screen.getByTestId('fcs-play'));
     expect(mockReplace).toHaveBeenCalledTimes(1);
     const call = mockReplace.mock.calls[0]![0] as { pathname: string; params: { game: string } };
     expect(call.pathname).toBe('/fc-game');
     expect(games.game(call.params.game)).not.toBeNull();
   });
 
-  test('«only the hard ones» starts a random game over all statuses', async () => {
+  test('«Hard only» ticks the levels to review; the counts follow', async () => {
     const { db, flashcards, games } = setup();
     const d = flashcards.createDeck({ name: 'A' })!;
     const c = flashcards.addCard(d, 'Q', 'A')!;
-    await render(wrap(<SetupScreen />));
-    await fireEvent(screen.getByTestId('fcs-hard'), 'valueChange', true);
-    // una carta nuova non è «difficile»: niente da giocare
-    await fireEvent.press(screen.getByTestId('fcs-play-all'));
+    const view = await render(wrap(<SetupScreen />));
+    expect(screen.getByTestId('fcs-level-n-nuova')).toHaveTextContent('1');
+    await fireEvent.press(screen.getByTestId('fcs-hard'));
+    expect(screen.getByTestId('fcs-levels-info')).toHaveTextContent('3 of 10');
+    expect(screen.getByTestId('fcs-level-difficile').props.accessibilityState.checked).toBe(true);
+    // a new card is not «hard»: nothing to play
     expect(screen.getByTestId('fcs-empty')).toBeTruthy();
     for (let i = 0; i < 3; i++) {
       db.run(
@@ -122,30 +129,48 @@ describe('game setup', () => {
         [`w${i}`, c, i + 1, `2026-11-0${i + 1} 10:00:00`],
       );
     }
-    await fireEvent.press(screen.getByTestId('fcs-play-all'));
+    mockVersion += 1;
+    await view.rerender(wrap(<SetupScreen />));
+    expect(screen.getByTestId('fcs-total')).toHaveTextContent('1 cards');
+    await fireEvent.press(screen.getByTestId('fcs-play'));
     const call = mockReplace.mock.calls[0]![0] as { params: { game: string } };
-    expect(games.game(call.params.game)).toMatchObject({
-      card_status: 'all',
-      game_order: 'random',
-    });
+    expect(games.game(call.params.game)).not.toBeNull();
+    // a second tap clears the levels again
+    await fireEvent.press(screen.getByTestId('fcs-hard'));
+    expect(screen.getByTestId('fcs-levels-info')).toHaveTextContent('All levels');
   });
 
-  test('with more categories, the picked ones can be moved up and down before playing', async () => {
+  test('categories are ticked in the sheet: the title shows them, the order ticked is the play order', async () => {
     const { flashcards, games } = setup();
     const a = flashcards.createDeck({ name: 'A' })!;
     const b = flashcards.createDeck({ name: 'B' })!;
     flashcards.addCard(a, 'QA', 'AA');
     flashcards.addCard(b, 'QB', 'AB');
     await render(wrap(<SetupScreen />));
-    expect(screen.queryByTestId('fcs-order-list')).toBeNull();
-    await fireEvent(screen.getByTestId('fcs-multi'), 'valueChange', true);
-    await fireEvent.press(screen.getByTestId(`fcs-pick-${a}`));
+    expect(screen.getByTestId('fcs-title')).toHaveTextContent('All categories');
+    await fireEvent.press(screen.getByTestId('fcs-cats'));
     await fireEvent.press(screen.getByTestId(`fcs-pick-${b}`));
-    expect(screen.getByTestId('fcs-order-list')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('fcs-order-down-0'));
-    await fireEvent.press(screen.getByTestId('fcs-multi-play'));
+    await fireEvent.press(screen.getByTestId(`fcs-pick-${a}`));
+    await fireEvent.press(screen.getByTestId('fcs-sheet-done'));
+    expect(screen.getByTestId('fcs-title')).toHaveTextContent('B+ A');
+    expect(screen.getByTestId('fcs-total')).toHaveTextContent('2 cards');
+    await fireEvent.press(screen.getByTestId('fcs-play'));
     const call = mockReplace.mock.calls[0]![0] as { params: { game: string } };
     expect(games.gameDecks(call.params.game)).toEqual([b, a]);
+  });
+
+  test('«All categories» clears the choice', async () => {
+    const { flashcards } = setup();
+    const a = flashcards.createDeck({ name: 'A' })!;
+    const b = flashcards.createDeck({ name: 'B' })!;
+    flashcards.addCard(a, 'QA', 'AA');
+    flashcards.addCard(b, 'QB', 'AB');
+    await render(wrap(<SetupScreen />));
+    await fireEvent.press(screen.getByTestId('fcs-cats'));
+    await fireEvent.press(screen.getByTestId(`fcs-pick-${a}`));
+    expect(screen.getByTestId('fcs-total')).toHaveTextContent('1 cards');
+    await fireEvent.press(screen.getByTestId('fcs-pick-all'));
+    expect(screen.getByTestId('fcs-total')).toHaveTextContent('2 cards');
   });
 
   test('preselect picks the deck and plays it', async () => {
@@ -156,8 +181,8 @@ describe('game setup', () => {
     flashcards.addCard(b, 'QB', 'AB');
     mockParams = { preselect: b };
     await render(wrap(<SetupScreen />));
-    expect(screen.getByTestId('fcs-multi-count')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('fcs-multi-play'));
+    expect(screen.getByTestId('fcs-title')).toHaveTextContent('B');
+    await fireEvent.press(screen.getByTestId('fcs-play'));
     const call = mockReplace.mock.calls[0]![0] as { params: { game: string } };
     expect(games.gameDecks(call.params.game)).toEqual([b]);
   });

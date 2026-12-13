@@ -92,11 +92,28 @@ describe('language game screens', () => {
     await render(wrap(<SetupScreen />));
     await fireEvent.press(screen.getByTestId('fcs-direction-t2w'));
     await fireEvent.press(screen.getByTestId('fcs-status-all'));
-    await fireEvent.press(screen.getByTestId('fcs-play-all'));
+    await fireEvent.press(screen.getByTestId('fcs-play'));
     expect(mockReplace).toHaveBeenCalledTimes(1);
     const arg = mockReplace.mock.calls[0]![0] as { params: { game: string } };
     const g = languages.games(course).game(arg.params.game)!;
     expect(g).toMatchObject({ kind: 'vocab', course_uuid: course, type: 't2w' });
+  });
+
+  test('setup: the live preview shows a real card as the game will ask it', async () => {
+    const { languages, course, deck } = setup();
+    // only one card, to know which one shows
+    for (const w of languages.words(deck)) if (w.word === 'run') languages.removeWord(w.uuid);
+    const house = languages.words(deck)[0]!.uuid;
+    languages.addExample(house, false, 'The house is big');
+    mockParams = { course };
+    await render(wrap(<SetupScreen />));
+    // from the translation (the website's default): the word is hidden in the example
+    expect(screen.getByTestId('fcs-card-front')).toHaveTextContent('maison');
+    expect(screen.getByTestId('fcs-card-example')).toHaveTextContent('“The _____ is big”');
+    expect(screen.getByTestId('fcs-card-level')).toHaveTextContent('New');
+    await fireEvent.press(screen.getByTestId('fcs-direction-w2t'));
+    expect(screen.getByTestId('fcs-card-front')).toHaveTextContent('house');
+    expect(screen.getByTestId('fcs-card-example')).toHaveTextContent('“The house is big”');
   });
 
   test('setup: «meaning and examples already visible» is a saved choice, on by default', async () => {
@@ -104,10 +121,11 @@ describe('language game screens', () => {
     mockParams = { course };
     await render(wrap(<SetupScreen />));
     const study = (mockServices as { study: StudyRepo }).study;
-    expect(screen.getByTestId('fcs-hints-open').props.value).toBe(true);
-    await fireEvent(screen.getByTestId('fcs-hints-open'), 'valueChange', false);
+    expect(screen.getByTestId('fcs-hints').props.accessibilityState.checked).toBe(true);
+    // the preview shows the example (hints open), with the word hidden (from the translation)
+    await fireEvent.press(screen.getByTestId('fcs-hints'));
     expect(study.settings()).toMatchObject({ vocab_meaning: 'tocco', vocab_examples: 'tocco' });
-    await fireEvent(screen.getByTestId('fcs-hints-open'), 'valueChange', true);
+    await fireEvent.press(screen.getByTestId('fcs-hints'));
     expect(study.settings()).toMatchObject({ vocab_meaning: 'aperto', vocab_examples: 'aperto' });
   });
 
