@@ -45,7 +45,10 @@ const IC = {
 const Icon = ({ xml, color, size = 19 }: { xml: string; color: string; size?: number }) => (
   <SvgXml xml={xml.replace(/COLOR/g, color)} width={size} height={size} />
 );
-const ON_TEXT = '#1A0E00';
+/** text on the user's colour (every accent is a strong colour: white reads on all of them) */
+const ON_TEXT = '#fff';
+/** text on the light level colours (Tricky, You know it) */
+const ON_LIGHT = '#1A0E00';
 
 /** A few cards in a random order (the preview): they stay while nothing changes. */
 function samplePick<T>(all: T[], n: number): T[] {
@@ -129,6 +132,29 @@ export default function GameSetupScreen() {
   if (!services || !kit || !summary || !counts) return null;
   const total = summary.cards.length;
   const ht = habitsTheme(th.scheme, th.brand, th.style);
+  // the preview card: white in the light, dark in the dark (as the cards of the game)
+  const cc =
+    th.scheme === 'dark'
+      ? {
+          bg: th.surface2,
+          text: th.text,
+          sub: th.text2,
+          faint: th.text3,
+          ex: th.purple,
+          bar: 'rgba(255,255,255,0.12)',
+          live: th.green,
+          liveText: th.green,
+        }
+      : {
+          bg: '#FFFFFF',
+          text: '#1C1C1E',
+          sub: '#6E6E73',
+          faint: '#8E8E93',
+          ex: '#8E44AD',
+          bar: '#E5E5EA',
+          live: '#30D158',
+          liveText: '#248A3D',
+        };
 
   const card = ((): PreviewCard | null => {
     const c = sample.length ? sample[shown % sample.length]! : null;
@@ -204,7 +230,7 @@ export default function GameSetupScreen() {
         alignItems: 'center',
         justifyContent: 'center',
         gap: 7,
-        backgroundColor: on ? th.orange : th.surface,
+        backgroundColor: on ? th.brand : th.surface,
         borderWidth: on ? 0 : 0.5,
         borderColor: th.hairline,
         transform: [{ scale: pressed ? 0.95 : 1 }],
@@ -244,7 +270,7 @@ export default function GameSetupScreen() {
               flexDirection: 'row',
               gap: 6,
               paddingHorizontal: 4,
-              backgroundColor: on ? (strong ? th.orange : th.surface2) : 'transparent',
+              backgroundColor: on ? (strong ? th.brand : th.surface2) : 'transparent',
               transform: [{ scale: pressed ? 0.96 : 1 }],
             })}
           >
@@ -278,7 +304,7 @@ export default function GameSetupScreen() {
       {label}{' '}
       <Text
         testID={`fcs-n-${key}`}
-        style={{ color: status === key ? th.orange : th.text3, fontWeight: '800' }}
+        style={{ color: status === key ? th.brand : th.text3, fontWeight: '800' }}
       >
         {summary.status[key]}
       </Text>
@@ -289,7 +315,7 @@ export default function GameSetupScreen() {
   const cardBody = (() => {
     if (!card)
       return (
-        <Text style={{ color: '#8E8E93', fontSize: 15, fontWeight: '700', textAlign: 'center' }}>
+        <Text style={{ color: cc.faint, fontSize: 15, fontWeight: '700', textAlign: 'center' }}>
           {t('fc.cg_nessuna_carta')}
         </Text>
       );
@@ -305,7 +331,7 @@ export default function GameSetupScreen() {
           width: w as `${number}%`,
           height: 11,
           borderRadius: 6,
-          backgroundColor: '#E5E5EA',
+          backgroundColor: cc.bar,
         }}
       />
     );
@@ -315,7 +341,7 @@ export default function GameSetupScreen() {
           testID="fcs-card-front"
           numberOfLines={4}
           style={{
-            color: '#1C1C1E',
+            color: cc.text,
             fontSize: 26,
             fontWeight: '900',
             letterSpacing: -0.6,
@@ -326,9 +352,7 @@ export default function GameSetupScreen() {
         </Text>
         {vocab && card.meaning ? (
           hintsOpen ? (
-            <Text
-              style={{ color: '#6E6E73', fontSize: 13, fontWeight: '600', textAlign: 'center' }}
-            >
+            <Text style={{ color: cc.sub, fontSize: 13, fontWeight: '600', textAlign: 'center' }}>
               {card.meaning}
             </Text>
           ) : (
@@ -340,7 +364,7 @@ export default function GameSetupScreen() {
             <Text
               testID="fcs-card-example"
               style={{
-                color: '#8E44AD',
+                color: cc.ex,
                 fontSize: 13,
                 fontWeight: '600',
                 fontStyle: 'italic',
@@ -381,7 +405,7 @@ export default function GameSetupScreen() {
             accessibilityLabel={t('comune.chiudi')}
             onPress={() => router.back()}
           >
-            <Text style={{ color: th.orange, fontSize: 17 }}>✕</Text>
+            <Text style={{ color: th.brand, fontSize: 17 }}>✕</Text>
           </Pressable>
         }
       />
@@ -441,7 +465,7 @@ export default function GameSetupScreen() {
               paddingHorizontal: 15,
               borderRadius: 18,
               justifyContent: 'center',
-              backgroundColor: th.orange,
+              backgroundColor: th.brand,
             }}
           >
             <Text style={{ color: ON_TEXT, fontSize: 13.5, fontWeight: '900' }}>
@@ -460,7 +484,7 @@ export default function GameSetupScreen() {
             style={({ pressed }) => ({
               minHeight: 178,
               borderRadius: 21,
-              backgroundColor: '#FFFFFF',
+              backgroundColor: cc.bg,
               paddingTop: 13,
               paddingHorizontal: 15,
               paddingBottom: 10,
@@ -505,12 +529,10 @@ export default function GameSetupScreen() {
                 <View />
               )}
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                <View
-                  style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#30D158' }}
-                />
+                <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: cc.live }} />
                 <Text
                   style={{
-                    color: '#248A3D',
+                    color: cc.liveText,
                     fontSize: 10.5,
                     fontWeight: '800',
                     letterSpacing: 0.6,
@@ -528,8 +550,8 @@ export default function GameSetupScreen() {
               <View
                 style={{ flexDirection: 'row', alignSelf: 'center', alignItems: 'center', gap: 5 }}
               >
-                <Icon xml={IC.again} color="#8E8E93" size={12} />
-                <Text style={{ color: '#8E8E93', fontSize: 11.5, fontWeight: '700' }}>
+                <Icon xml={IC.again} color={cc.faint} size={12} />
+                <Text style={{ color: cc.faint, fontSize: 11.5, fontWeight: '700' }}>
                   {t('fc.cg_altra_carta')}
                 </Text>
               </View>
@@ -640,7 +662,7 @@ export default function GameSetupScreen() {
                           style={{
                             color: on
                               ? lv === 'insidiosa' || lv === 'la_sai'
-                                ? ON_TEXT
+                                ? ON_LIGHT
                                 : '#fff'
                               : c,
                             fontSize: 12.5,
@@ -723,10 +745,10 @@ export default function GameSetupScreen() {
             alignItems: 'center',
             justifyContent: 'center',
             gap: 10,
-            backgroundColor: th.orange,
+            backgroundColor: th.brand,
             opacity: total ? 1 : 0.4,
             transform: [{ scale: pressed ? 0.97 : 1 }],
-            shadowColor: th.orange,
+            shadowColor: th.brand,
             shadowOpacity: total ? 0.38 : 0,
             shadowRadius: 15,
             shadowOffset: { width: 0, height: 12 },
@@ -791,7 +813,7 @@ function CategorySheet(p: {
         justifyContent: 'center',
         borderWidth: on ? 0 : 2,
         borderColor: th.hairline2,
-        backgroundColor: on ? th.orange : 'transparent',
+        backgroundColor: on ? th.brand : 'transparent',
       }}
     >
       {on ? (
@@ -879,7 +901,7 @@ function CategorySheet(p: {
               borderRadius: 24,
               alignItems: 'center',
               justifyContent: 'center',
-              backgroundColor: th.orange,
+              backgroundColor: th.brand,
               transform: [{ scale: pressed ? 0.97 : 1 }],
             })}
           >
@@ -904,10 +926,10 @@ function CategorySheet(p: {
               borderRadius: 9,
               alignItems: 'center',
               justifyContent: 'center',
-              backgroundColor: `${th.orange}29`,
+              backgroundColor: `${th.brand}29`,
             }}
           >
-            <Icon xml={IC.globe} color={th.orange} size={17} />
+            <Icon xml={IC.globe} color={th.brand} size={17} />
           </View>,
           t('fc.cg_tutte'),
           p.counts.all,
