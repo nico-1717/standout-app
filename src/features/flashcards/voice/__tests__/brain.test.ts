@@ -180,14 +180,39 @@ describe('voice game brain: a vote never repeats on the next card', () => {
     expect(s.say('answer')).toEqual({ kind: 'reveal' });
   });
 
-  test('nothing counts while the next card is being read right after a vote', () => {
+  test('right after a vote, the rest of that sentence never counts', () => {
+    const s = setup({ phase: 'answer', vocab: true });
+    expect(s.part('correct')).toEqual({ kind: 'grade', correct: true });
+    s.state.phase = 'question';
+    s.wait(500);
+    // the same sentence goes on (no final in between): still the vote's words
+    expect(s.part('correct answer')).toBeNull();
+  });
+
+  test('right after a vote, a NEW sentence that is exactly a command counts at once (no waiting)', () => {
     const s = setup({ phase: 'answer', vocab: true });
     expect(s.say('correct')).toEqual({ kind: 'grade', correct: true });
     s.state.phase = 'question';
-    s.wait(1500);
-    expect(s.say('answer')).toBeNull();
-    s.wait(1000);
+    s.wait(700);
+    expect(s.part('answer')).toEqual({ kind: 'reveal' });
+  });
+
+  test('right after a vote, a new sentence that only SOUNDS like a command waits', () => {
+    const s = setup({ phase: 'answer', vocab: true });
+    expect(s.say('wrong')).toEqual({ kind: 'grade', correct: false });
+    s.state.phase = 'question';
+    s.wait(700);
+    expect(s.say('ron')).toBeNull();
+    s.wait(2000);
     expect(s.say('answer')).toEqual({ kind: 'reveal' });
+  });
+
+  test('the same final sent twice is the old sentence', () => {
+    const s = setup({ phase: 'answer', vocab: true });
+    expect(s.say('wrong')).toEqual({ kind: 'grade', correct: false });
+    s.state.phase = 'answer';
+    s.wait(300);
+    expect(s.say('wrong')).toBeNull();
   });
 
   test('once the listening reopens after a vote, a quick «answer» on the next card counts at once', () => {

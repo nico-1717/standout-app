@@ -51,6 +51,8 @@ export interface EngineStart {
    * session closed after 3 seconds of silence.
    */
   continuous?: boolean;
+  /** send the loudness of the microphone (`onVolume`): it shows the audio is alive, and when it is quiet */
+  volume?: boolean;
 }
 
 export type EngineError =
@@ -97,6 +99,13 @@ export interface SpeechEngine {
   update?(lang: string, hints: string[]): void;
   /** the session never ends by itself (no renewal needed) */
   keepsAlive?: boolean;
+  /**
+   * The engine can keep one session open across many sentences (iPhone): it must be renewed before Apple's limit of
+   * about a minute, and watched (`onVolume`) in case the audio stops under it.
+   */
+  longSessions?: boolean;
+  /** the loudness of the microphone, from -2 (silence) to 10 (very loud), a few times a second */
+  onVolume?(cb: (v: number) => void): () => void;
 }
 
 /** How many listeners are on right now: while one is on, the audio stays set up for the microphone. */
@@ -138,6 +147,7 @@ export function readyForSpeech(): void {
 
 /** Il riconoscimento vero del telefono. */
 export const phoneEngine: SpeechEngine = {
+  longSessions: Platform.OS === 'ios',
   async requestPermission() {
     try {
       const m = native();
@@ -168,6 +178,8 @@ export const phoneEngine: SpeechEngine = {
       addsPunctuation: false,
       // free speech: the phone's dictation model, like the keyboard microphone
       iosTaskHint: dictation ? 'dictation' : 'unspecified',
+      // the loudness a few times a second: the long session is watched with it (and renewed when it is quiet)
+      ...(o.volume ? { volumeChangeEventOptions: { enabled: true, intervalMillis: 250 } } : {}),
       // never iOS voice processing: it makes the microphone hear worse and the speaker play quieter, and every time
       // the listening reopens it switches on again, so the voice reading the cards goes up and down. The phone's own
       // voice is recognised by the echo filter of the voice mode (as on the website).
@@ -209,6 +221,10 @@ export const phoneEngine: SpeechEngine = {
     const sub = native()?.addListener('end', () => cb());
     return sub ? () => sub.remove() : noop;
   },
+  onVolume(cb) {
+    const sub = native()?.addListener('volumechange', (e) => cb(e.value));
+    return sub ? () => sub.remove() : noop;
+  },
 };
 
 export type ListenerState = 'off' | 'starting' | 'listening' | 'hearing';
@@ -234,8 +250,20 @@ export interface ListenerTiming {
   stormWindowMs: number;
   /** pausa lunga quando i riavvii sono troppi: iOS mette in penitenza chi insiste */
   stormPauseMs: number;
-  /** a long (continuous) session is renewed after this long: Apple's recognition stops by itself after about a minute */
+  /** a long (continuous) session is renewed after this long, at the first quiet moment: Apple's recognition stops by itself after about a minute */
   refreshMs: number;
+  /** ...and after this long anyway, quiet or not */
+  hardRefreshMs: number;
+  /** this long below `quietLevel` is a quiet moment (nobody speaking, nothing being read): a good time to renew */
+  quietMs: number;
+  quietLevel: number;
+  /** not a sound from the microphone for this long, in a long session: the audio stopped under it */
+  deafMs: number;
+  /** a session closed by hand that does not say it ended within this long is taken as ended */
+  endWaitMs: number;
+  /** the audio stopped this many times in `deathWindowMs`: back to one sentence at a time for this game */
+  deathsToFallback: number;
+  deathWindowMs: number;
 }
 
 export const DEFAULT_TIMING: ListenerTiming = {
@@ -244,7 +272,14 @@ export const DEFAULT_TIMING: ListenerTiming = {
   stormCount: 6,
   stormWindowMs: 5000,
   stormPauseMs: 2000,
-  refreshMs: 50000,
+  refreshMs: 45000,
+  hardRefreshMs: 57000,
+  quietMs: 600,
+  quietLevel: 2,
+  deafMs: 2500,
+  endWaitMs: 1000,
+  deathsToFallback: 2,
+  deathWindowMs: 90000,
 };
 
 /**
@@ -266,6 +301,18 @@ export class Listener {
   private once = false;
   /** this session heard something: it ended because a sentence was done, not because the microphone failed */
   private heardSome = false;
+  /* the long session (iPhone): renewed at a quiet moment, watched in case the audio stops under it */
+  private hard: ReturnType<typeof setTimeout> | null = null;
+  private deafTimer: ReturnType<typeof setTimeout> | null = null;
+  private endWait: ReturnType<typeof setTimeout> | null = null;
+  private refreshDue = false;
+  private quietSince = 0;
+  /** when the audio stopped under a long session (recent ones) */
+  private deaths: number[] = [];
+  /** the long session failed here: one sentence at a time until the end of this game */
+  private longOff = false;
+  /** a session closed by hand was taken as ended: its late «end» must not close the next one */
+  private ignoreEndUntil = 0;
 
   constructor(
     private readonly engine: SpeechEngine,
@@ -304,15 +351,24 @@ export class Listener {
       this.engine.onStart(() => {
         this.running = true;
         this.set('listening');
-        if (this.continuous() && !this.engine.keepsAlive) {
-          // renewed before Apple closes it: a fresh session also forgets the words already said
+        if (this.longSession()) {
+          // renewed before Apple closes it, at a quiet moment (never in the middle of a sentence)
           this.clearRefresh();
+          this.refreshDue = false;
+          this.quietSince = 0;
           this.refresh = setTimeout(() => {
             this.refresh = null;
-            if (this.running) this.engine.abort();
+            this.refreshDue = true;
+            this.renewIfQuiet();
           }, this.timing.refreshMs);
+          this.hard = setTimeout(() => {
+            this.hard = null;
+            this.closeAndReopen();
+          }, this.timing.hardRefreshMs);
+          this.armDeaf();
         }
       }),
+      ...(this.engine.onVolume ? [this.engine.onVolume((v) => this.onVolume(v))] : []),
       this.engine.onResult((r) => {
         if (!this.wanted) return;
         this.heardSome = true;
@@ -323,6 +379,12 @@ export class Listener {
       }),
       this.engine.onError((code) => this.handleError(code)),
       this.engine.onEnd(() => {
+        // the late end of a session already taken as ended: the one running now goes on
+        if (this.ignoreEndUntil && this.now() < this.ignoreEndUntil) {
+          this.ignoreEndUntil = 0;
+          return;
+        }
+        this.ignoreEndUntil = 0;
         this.running = false;
         this.clearRefresh();
         // a session that ended after a sentence is a healthy one: it does not count towards the «too many
@@ -362,25 +424,95 @@ export class Listener {
       this.engine.update(lang, hints);
       return;
     }
-    // the phone's recognizer: a new language needs a new session; new words simply count from the next one (it
-    // reopens by itself after every sentence or a few seconds of silence). Closing it at every card made iPhone
-    // stop hearing after the first card.
-    if (langChanged && this.running) this.engine.abort();
+    // the phone's recognizer: a new language needs a new session at once
+    if (langChanged && this.running) {
+      this.closeAndReopen();
+      return;
+    }
+    // new words (the new card's answer): in a long session, from the next quiet moment; one sentence at a time, they
+    // simply count from the next sentence
+    if (this.running && this.longSession()) {
+      this.refreshDue = true;
+      this.renewIfQuiet();
+    }
+  }
+
+  /** A long session on the phone's recognizer (not an engine that never ends by itself). */
+  private longSession(): boolean {
+    return this.continuous() && !this.engine.keepsAlive;
+  }
+
+  private onVolume(v: number): void {
+    if (!this.running || !this.longSession()) return;
+    // a sound from the microphone: the audio is alive
+    this.armDeaf();
+    if (v < this.timing.quietLevel) {
+      if (!this.quietSince) this.quietSince = this.now();
+    } else {
+      this.quietSince = 0;
+    }
+    this.renewIfQuiet();
+  }
+
+  private renewIfQuiet(): void {
+    if (!this.refreshDue || !this.running || !this.quietSince) return;
+    if (this.now() - this.quietSince < this.timing.quietMs) return;
+    this.closeAndReopen();
+  }
+
+  private armDeaf(): void {
+    if (!this.engine.onVolume) return;
+    if (this.deafTimer) clearTimeout(this.deafTimer);
+    this.deafTimer = setTimeout(() => {
+      this.deafTimer = null;
+      if (!this.running || !this.longSession()) return;
+      // not a sound for seconds: the audio stopped under the session. Twice in a short time: the long session does
+      // not work on this phone now, so back to one sentence at a time (it always works) until the end of the game.
+      const t = this.now();
+      this.deaths = [...this.deaths.filter((d) => t - d < this.timing.deathWindowMs), t];
+      if (this.deaths.length >= this.timing.deathsToFallback) this.longOff = true;
+      this.closeAndReopen();
+    }, this.timing.deafMs);
+  }
+
+  /** Close the session and open a new one; if it does not say it ended, take it as ended. */
+  private closeAndReopen(): void {
+    if (!this.running) return;
+    this.refreshDue = false;
+    this.clearRefresh();
+    this.engine.abort();
+    if (!this.running || !this.wanted) return;
+    this.endWait = setTimeout(() => {
+      this.endWait = null;
+      if (!this.running || !this.wanted) return;
+      this.running = false;
+      this.heardSome = false;
+      this.ignoreEndUntil = this.now() + 3000;
+      this.set('starting');
+      this.schedule(this.timing.restartMs);
+    }, this.timing.endWaitMs);
   }
 
   /**
-   * One long session only with an engine made for it (`keepsAlive`). The phone's recognizer listens one sentence at a
-   * time, as it always did: the long session stopped hearing after the first card on iPhone.
+   * One long session for the hands-free game (iPhone): the microphone never closes between sentences, so nothing said
+   * is lost while it reopens. It once stopped hearing after the first card — the sound effects switched the audio off
+   * under it (fixed: gameSounds.ts) — and now it is watched: if the audio stops again, it falls back to one sentence
+   * at a time. Dictation always listens one sentence at a time.
    */
   private continuous(): boolean {
-    return (
-      !!this.engine.keepsAlive && (this.hooks.purpose ?? 'commands') === 'commands' && !this.once
-    );
+    const long = !!this.engine.keepsAlive || (!!this.engine.longSessions && !this.longOff);
+    return long && (this.hooks.purpose ?? 'commands') === 'commands' && !this.once;
   }
 
   private clearRefresh(): void {
     if (this.refresh) clearTimeout(this.refresh);
     this.refresh = null;
+    if (this.hard) clearTimeout(this.hard);
+    this.hard = null;
+    if (this.deafTimer) clearTimeout(this.deafTimer);
+    this.deafTimer = null;
+    if (this.endWait) clearTimeout(this.endWait);
+    this.endWait = null;
   }
 
   end(): void {
@@ -451,6 +583,7 @@ export class Listener {
         alternatives: 5,
         purpose: this.hooks.purpose ?? 'commands',
         continuous: this.continuous(),
+        volume: this.longSession() && !!this.engine.onVolume,
       });
     } catch {
       this.notBefore = t + this.timing.retryMs;

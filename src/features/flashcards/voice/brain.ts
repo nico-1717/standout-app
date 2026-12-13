@@ -117,6 +117,16 @@ export class VoiceBrain {
    * before new words means a new sentence), and the text said before the pause.
    */
   private follow = new Map<string, { prevText: string; prevChange: number; base: string }>();
+  /**
+   * The last result closed a sentence (final). In a long session the next result is a NEW sentence: the old words, and
+   * the wait after a vote, are over (unless the same final arrives twice).
+   */
+  private sentenceDone = false;
+  private lastFinal = { text: '', at: 0 };
+  /** the words now heard are a new sentence, begun after the last one closed (not the end of the old one) */
+  private newSentence = false;
+  /** the vote that started the wait: its words, said again in that time, are the recognizer repeating it */
+  private settleIntent: Intent | null = null;
 
   constructor(
     private readonly commands: CommandSet,
@@ -127,18 +137,61 @@ export class VoiceBrain {
 
   /** Cosa fare con quello che ho sentito. `null` = niente (non era un comando, era l'eco, era un doppione). */
   hear(raw: EngineResult): VoiceAction | null {
+    const first = normalize(raw.alternatives[0] ?? '');
+    if (this.sentenceDone && first) {
+      this.sentenceDone = false;
+      // the same closed sentence sent again: still the old words
+      if (first === this.lastFinal.text && this.now() - this.lastFinal.at < DEDUPE_MS) {
+        if (raw.isFinal) this.sentenceDone = true;
+        return null;
+      }
+      // a new sentence: the old words are gone (the wait after a vote stays, but see `act`)
+      this.spent = [];
+      this.follow.clear();
+      this.newSentence = true;
+    }
+    if (raw.isFinal && first) {
+      this.sentenceDone = true;
+      this.lastFinal = { text: first, at: this.now() };
+    }
+    return this.act(raw);
+  }
+
+  private act(raw: EngineResult): VoiceAction | null {
     const view = this.view();
     const allowed = allowedIntents(view.phase, view.vocab);
     if (!allowed.length) return null;
     const rest = this.track(raw);
-    if (this.now() < this.settledUntil) return null;
-    const r = this.unspent(raw);
-    if (!r) return null;
-    const action = this.decide(r, rest, view, allowed);
+    let action: VoiceAction | null;
+    if (this.now() < this.settledUntil) {
+      // right after a vote: the rest of that sentence never counts; a NEW sentence counts at once, but only when its
+      // words are exactly a command (or the expected answer) — never a sound like the old vote
+      if (!this.newSentence) return null;
+      action = this.strict(raw, view, allowed);
+    } else {
+      const r = this.unspent(raw);
+      if (!r) return null;
+      action = this.decide(r, rest, view, allowed);
+    }
     if (!action || !this.fresh(action)) return null;
     this.spent = raw.alternatives.map(normalize).filter(Boolean);
-    if (action.kind === 'grade') this.settledUntil = this.now() + GRADE_SETTLE_MS;
+    if (action.kind === 'grade') {
+      this.settledUntil = this.now() + GRADE_SETTLE_MS;
+      this.settleIntent = action.correct ? 'corretto' : 'errato';
+      this.newSentence = false;
+    }
     return action;
+  }
+
+  /** Only what is exactly a command, or exactly the expected answer (the first transcript, not the echo). */
+  private strict(r: EngineResult, view: VoiceView, allowed: readonly Intent[]): VoiceAction | null {
+    const first = r.alternatives[0] ?? '';
+    if (!first.trim() || this.echo.isEcho(first)) return null;
+    const intent = this.commands.exact(normalize(first), view.phase);
+    // the vote just taken, again: the recognizer repeating it (also as «ron» for «wrong»), not a new command
+    if (intent && intent === this.settleIntent) return null;
+    if (intent && allowed.includes(intent)) return toAction(intent, view);
+    return this.said([first], view);
   }
 
   /** A new listening session starts: what was said before is gone from the transcript. */
@@ -146,6 +199,8 @@ export class VoiceBrain {
     this.spent = [];
     this.follow.clear();
     this.settledUntil = 0;
+    this.sentenceDone = false;
+    this.newSentence = false;
   }
 
   /**

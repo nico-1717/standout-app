@@ -38,6 +38,7 @@ describe('Listener', () => {
         alternatives: 5,
         purpose: 'commands',
         continuous: false,
+        volume: false,
       },
     ]);
     expect(states).toEqual(['starting', 'listening']);
@@ -209,5 +210,108 @@ describe('Listener', () => {
     l.end();
     l.end();
     expect(engine.releases).toBe(1);
+  });
+});
+
+describe('Listener: one long session on iPhone, watched', () => {
+  function long() {
+    const engine = new FakeEngine().withVolume();
+    engine.longSessions = true;
+    const heard: EngineResult[] = [];
+    const states: ListenerState[] = [];
+    const l = new Listener(engine, {
+      onResult: (r) => heard.push(r),
+      onState: (s) => states.push(s),
+    });
+    /** the microphone sends its loudness every 250 ms for `ms` */
+    const sound = (v: number, ms: number) => {
+      for (let t = 0; t < ms; t += 250) {
+        engine.volume(v);
+        jest.advanceTimersByTime(250);
+      }
+    };
+    return { engine, heard, states, l, sound };
+  }
+
+  test('the game keeps one session across sentences: nothing reopens between them', async () => {
+    const { engine, heard, l, sound } = long();
+    await l.begin('en-GB', ['answer']);
+    expect(engine.starts[0]).toMatchObject({ continuous: true, volume: true });
+    engine.say(['answer']);
+    sound(0, 1000);
+    engine.say(['correct']);
+    sound(0, 1000);
+    expect(heard.map((h) => h.alternatives[0])).toEqual(['answer', 'correct']);
+    expect(engine.starts).toHaveLength(1);
+    expect(engine.aborts).toBe(0);
+  });
+
+  test('renewed before Apple closes it, but only at a quiet moment', async () => {
+    const { engine, l, sound } = long();
+    await l.begin('en-GB', []);
+    sound(0, DEFAULT_TIMING.refreshMs - 500);
+    sound(6, 3000); // someone is speaking when it is due: it waits
+    expect(engine.aborts).toBe(0);
+    sound(0, DEFAULT_TIMING.quietMs + 250);
+    expect(engine.aborts).toBe(1);
+    jest.advanceTimersByTime(DEFAULT_TIMING.restartMs + 1);
+    expect(engine.starts).toHaveLength(2);
+  });
+
+  test('renewed anyway at the hard limit', async () => {
+    const { engine, l, sound } = long();
+    await l.begin('en-GB', []);
+    sound(6, DEFAULT_TIMING.hardRefreshMs + 250);
+    expect(engine.aborts).toBe(1);
+  });
+
+  test('a new card: its answer is listened for from the next quiet moment (no cut while speaking)', async () => {
+    const { engine, l, sound } = long();
+    await l.begin('en-GB', ['house']);
+    sound(6, 1000);
+    l.retune('en-GB', ['bread']);
+    expect(engine.aborts).toBe(0);
+    sound(0, DEFAULT_TIMING.quietMs + 250);
+    expect(engine.aborts).toBe(1);
+    jest.advanceTimersByTime(DEFAULT_TIMING.restartMs + 1);
+    expect(engine.starts[1]).toMatchObject({ hints: ['bread'], continuous: true });
+  });
+
+  test('the audio stops under it: reopened; twice: back to one sentence at a time', async () => {
+    const { engine, l } = long();
+    await l.begin('en-GB', []);
+    // not a sound from the microphone
+    jest.advanceTimersByTime(DEFAULT_TIMING.deafMs + 1);
+    expect(engine.aborts).toBe(1);
+    jest.advanceTimersByTime(DEFAULT_TIMING.restartMs + 1);
+    expect(engine.starts).toHaveLength(2);
+    expect(engine.starts[1]).toMatchObject({ continuous: true });
+    jest.advanceTimersByTime(DEFAULT_TIMING.deafMs + 1);
+    jest.advanceTimersByTime(DEFAULT_TIMING.restartMs + 1);
+    expect(engine.starts[2]).toMatchObject({ continuous: false, volume: false });
+  });
+
+  test('a close that never says «end» is taken as ended; its late «end» does not close the new one', async () => {
+    const { engine, l, states, sound } = long();
+    await l.begin('en-GB', []);
+    engine.silentAbort = true;
+    sound(6, DEFAULT_TIMING.hardRefreshMs + 250);
+    expect(engine.aborts).toBe(1);
+    jest.advanceTimersByTime(DEFAULT_TIMING.endWaitMs + DEFAULT_TIMING.restartMs + 2);
+    expect(engine.starts).toHaveLength(2);
+    // the old session's end, late
+    engine.silentAbort = false;
+    engine.finish();
+    jest.advanceTimersByTime(DEFAULT_TIMING.restartMs + 1);
+    expect(engine.starts).toHaveLength(2);
+    expect(states[states.length - 1]).toBe('listening');
+  });
+
+  test('dictation still listens one sentence at a time', async () => {
+    const engine = new FakeEngine().withVolume();
+    engine.longSessions = true;
+    const l = new Listener(engine, { onResult: () => undefined, purpose: 'dictation' });
+    await l.begin('en-GB', []);
+    expect(engine.starts[0]).toMatchObject({ continuous: false, volume: false });
   });
 });

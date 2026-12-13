@@ -7,6 +7,9 @@ export class FakeEngine implements SpeechEngine {
   starts: EngineStart[] = [];
   update?: (lang: string, hints: string[]) => void;
   keepsAlive?: boolean;
+  longSessions?: boolean;
+  /** an abort that never says «end» (the phone sometimes does not) */
+  silentAbort = false;
   aborts = 0;
   releases = 0;
   private cb = {
@@ -14,6 +17,7 @@ export class FakeEngine implements SpeechEngine {
     error: new Set<(c: EngineError) => void>(),
     start: new Set<() => void>(),
     end: new Set<() => void>(),
+    volume: new Set<(v: number) => void>(),
   };
   requestPermission = async () => this.granted;
   available = () => this.isAvailable;
@@ -27,7 +31,7 @@ export class FakeEngine implements SpeechEngine {
   };
   abort = () => {
     this.aborts++;
-    this.cb.end.forEach((f) => f());
+    if (!this.silentAbort) this.cb.end.forEach((f) => f());
   };
   onResult = (f: (r: EngineResult) => void) => (
     this.cb.result.add(f),
@@ -36,6 +40,15 @@ export class FakeEngine implements SpeechEngine {
   onError = (f: (c: EngineError) => void) => (this.cb.error.add(f), () => this.cb.error.delete(f));
   onStart = (f: () => void) => (this.cb.start.add(f), () => this.cb.start.delete(f));
   onEnd = (f: () => void) => (this.cb.end.add(f), () => this.cb.end.delete(f));
+  onVolume?: (f: (v: number) => void) => () => void;
+  /** the engine sends the loudness (like the phone's, in a long session) */
+  withVolume() {
+    this.onVolume = (f) => (this.cb.volume.add(f), () => this.cb.volume.delete(f));
+    return this;
+  }
+  volume(v: number) {
+    this.cb.volume.forEach((f) => f(v));
+  }
   say(alternatives: string[], isFinal = true) {
     this.cb.result.forEach((f) => f({ alternatives, isFinal }));
   }
