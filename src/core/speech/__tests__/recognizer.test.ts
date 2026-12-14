@@ -265,13 +265,14 @@ describe('Listener: one long session on iPhone, watched', () => {
     expect(engine.aborts).toBe(1);
   });
 
-  test('a new card: its answer is listened for from the next quiet moment (no cut while speaking)', async () => {
+  test('a new card never closes the microphone: its words are used from the next renewal', async () => {
     const { engine, l, sound } = long();
     await l.begin('en-GB', ['house']);
     sound(6, 1000);
     l.retune('en-GB', ['bread']);
+    sound(0, 5000);
     expect(engine.aborts).toBe(0);
-    sound(0, DEFAULT_TIMING.quietMs + 250);
+    sound(0, DEFAULT_TIMING.refreshMs);
     expect(engine.aborts).toBe(1);
     jest.advanceTimersByTime(DEFAULT_TIMING.restartMs + 1);
     expect(engine.starts[1]).toMatchObject({ hints: ['bread'], continuous: true });

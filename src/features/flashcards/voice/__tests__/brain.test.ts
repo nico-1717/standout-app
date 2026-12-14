@@ -370,15 +370,11 @@ describe("voice game brain: the phone's voice in the same sentence (one long lis
     expect(s.say('right')).toEqual({ kind: 'grade', correct: true });
   });
 
-  test('near-words left by the speaker never count, only exact ones', () => {
+  test('a sound-alike command after the reading counts too («brown» for «wrong»)', () => {
     const s = setup({ phase: 'answer' });
     s.echo.start('Please write it down');
-    expect(s.part('please write it down run')).toBeNull();
-    expect(s.part('please write it down run strong')).toBeNull();
-    expect(s.part('please write it down run strong wrong')).toEqual({
-      kind: 'grade',
-      correct: false,
-    });
+    expect(s.part('please write it down')).toBeNull();
+    expect(s.part('please write it down brown')).toEqual({ kind: 'grade', correct: false });
   });
 
   test('the answer said over the reading of the question', () => {

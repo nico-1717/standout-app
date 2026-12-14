@@ -6,9 +6,10 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import Svg, { Circle } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
@@ -128,6 +129,8 @@ export function RoadTrack({
   title,
   right,
   onErrors,
+  back = 0,
+  onBack,
 }: {
   model: RoadModel;
   every: number;
@@ -139,6 +142,12 @@ export function RoadTrack({
   /** a destra nella riga dell'anello: orologio, impostazioni, microfono */
   right?: ReactNode;
   onErrors: (from: number, to: number) => void;
+  /**
+   * The first position still to answer (0 = none). When another card is open, a small arrow under the road points at
+   * it, and a tap goes back there (.f2-ritorno of the website).
+   */
+  back?: number;
+  onBack?: (position: number) => void;
 }) {
   const th = useTheme();
   const { t } = useTranslation();
@@ -158,6 +167,20 @@ export function RoadTrack({
   const beyondStyle = useAnimatedStyle(() => ({ width: roadX(beyondW.get(), width) }));
 
   const ink = inkOn(accent);
+  // the arrow breathes (opacity .55 ↔ 1 in 2.2 s), as on the website
+  const breath = useSharedValue(1);
+  const showBack = back > 0 && back !== model.pos && back <= model.tot && !!onBack;
+  useEffect(() => {
+    if (!showBack || still) {
+      breath.set(0.9);
+      return;
+    }
+    breath.set(0.55);
+    breath.set(
+      withRepeat(withTiming(1, { duration: 1100, easing: Easing.inOut(Easing.sin) }), -1, true),
+    );
+  }, [showBack, still, breath]);
+  const breathStyle = useAnimatedStyle(() => ({ opacity: breath.get() }));
   const path = (
     <View
       accessibilityLabel={t('fc.gm_f2_percorso')}
@@ -273,6 +296,49 @@ export function RoadTrack({
             );
           })
         : null}
+      {width > 0 && showBack ? (
+        <Animated.View
+          style={[
+            {
+              position: 'absolute',
+              top: 17,
+              left: roadX((back / model.tot) * 100, width) - 9,
+              width: 18,
+              height: 10,
+            },
+            breathStyle,
+          ]}
+        >
+          <Pressable
+            testID="fcg-road-back"
+            accessibilityRole="button"
+            accessibilityLabel={t('fc.gm_f2_ritorno')}
+            hitSlop={{ top: 8, bottom: 8, left: 10, right: 10 }}
+            onPress={() => onBack?.(back)}
+            style={({ pressed }) => ({
+              flex: 1,
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+              transform: [{ scale: pressed ? 1.2 : 1 }],
+              shadowColor: accent,
+              shadowOpacity: 0.55,
+              shadowRadius: 4,
+              shadowOffset: { width: 0, height: 1 },
+            })}
+          >
+            <Svg width={12} height={9} viewBox="0 0 12 9">
+              <Path
+                d="M1.5 7.5 6 2l4.5 5.5"
+                fill="none"
+                stroke={accent}
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </Svg>
+          </Pressable>
+        </Animated.View>
+      ) : null}
     </View>
   );
 

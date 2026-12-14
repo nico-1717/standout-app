@@ -852,6 +852,8 @@ export default function GameScreen() {
           wrong={wrongRows.map((p) => p.position)}
           accent={accent}
           onErrors={(a, b) => setErrorsRange([a, b])}
+          back={games.resumePosition(game) ?? 0}
+          onBack={(p) => go(p)}
           title={
             <View
               testID="fcg-progress"

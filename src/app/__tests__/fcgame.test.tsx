@@ -257,6 +257,24 @@ describe('playing', () => {
     expect(mockReplace).toHaveBeenCalledWith({ pathname: '/fc-result', params: { game } });
   });
 
+  test('looking at an earlier card, an arrow on the road goes back to the first card to answer', async () => {
+    const { game } = started();
+    mockParams = { game, position: '1' };
+    await render(wrap(<GameScreen />));
+    await fireEvent(screen.getByLabelText('Game progress'), 'layout', {
+      nativeEvent: { layout: { width: 300, height: 26, x: 0, y: 0 } },
+    });
+    // on the card to answer there is no arrow
+    expect(screen.queryByTestId('fcg-road-back')).toBeNull();
+    await fireEvent.press(screen.getByTestId('fcg-reveal'));
+    await fireEvent.press(screen.getByTestId('fcg-correct'));
+    await fireEvent.press(screen.getByTestId('fcg-back'));
+    expect(screen.getByTestId('fcg-progress')).toHaveTextContent(/^1/);
+    await fireEvent.press(screen.getByTestId('fcg-road-back'));
+    expect(screen.getByTestId('fcg-progress')).toHaveTextContent(/^2/);
+    expect(screen.queryByTestId('fcg-road-back')).toBeNull();
+  });
+
   test('the errors of a stretch offer its boss round again; closing it goes back to the same card', async () => {
     const { games, game } = started();
     mockParams = { game, position: '1' };

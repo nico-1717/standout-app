@@ -429,12 +429,8 @@ export class Listener {
       this.closeAndReopen();
       return;
     }
-    // new words (the new card's answer): in a long session, from the next quiet moment; one sentence at a time, they
-    // simply count from the next sentence
-    if (this.running && this.longSession()) {
-      this.refreshDue = true;
-      this.renewIfQuiet();
-    }
+    // new words (the new card's answer) never reopen the microphone: closing it between cards made the first word
+    // after the card get lost. They are used from the next session (the next sentence, or the periodic renewal).
   }
 
   /** A long session on the phone's recognizer (not an engine that never ends by itself). */

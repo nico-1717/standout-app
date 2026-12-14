@@ -211,9 +211,8 @@ export class VoiceBrain {
   }
 
   /**
-   * A sentence with the reading in it: take the reading's words out; what is left counts only when it is exactly a
-   * command (all of it, or its last words) or the expected answer. Never the «sounds like» matching: the left-overs
-   * of a voice heard through the speaker are full of near-words.
+   * A sentence with the reading in it: take the reading's words out, then read what is left like any sentence
+   * (sound-alike commands too: «brown» for «wrong»). Right after a vote only exact commands, never the same vote.
    */
   private ownWords(
     r: EngineResult,
@@ -232,7 +231,15 @@ export class VoiceBrain {
       if (settling && intent === this.settleIntent) return null;
       return toAction(intent, view);
     }
-    return this.said([mine], view);
+    if (settling) return this.said([mine], view);
+    // the last words as a sentence of their own (what the person said after the reading), then all that is left
+    const tailAlone = words.slice(-TAIL_MAX_WORDS).join(' ');
+    for (const text of tailAlone === mine ? [mine] : [tailAlone, mine]) {
+      const alone = { ...r, alternatives: [text] };
+      const a = r.isFinal ? this.final(alone, view, allowed) : this.interim(alone, view, allowed);
+      if (a) return a;
+    }
+    return null;
   }
 
   /** A new listening session starts: what was said before is gone from the transcript. */
