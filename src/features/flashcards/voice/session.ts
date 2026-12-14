@@ -77,7 +77,10 @@ export class VoiceSession {
       () => {
         const v = d.getView();
         // la risposta è stata sentita: si aspetta il «corretto» automatico
-        return this.auto && v.phase === 'answer' ? { ...v, phase: 'auto-ok' } : v;
+        if (!this.auto) return v;
+        if (v.phase === 'answer') return { ...v, phase: 'auto-ok', autoVote: true };
+        // in the boss too: the answer said right is shown and read, and the «correct» comes by itself
+        return v.phase === 'boss-a' ? { ...v, autoVote: true } : v;
       },
       this.now,
     );

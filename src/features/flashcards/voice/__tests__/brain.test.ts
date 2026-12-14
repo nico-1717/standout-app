@@ -383,3 +383,22 @@ describe("voice game brain: the phone's voice in the same sentence (one long lis
     expect(s.part('smettere di provare give up')).toEqual({ kind: 'said-answer' });
   });
 });
+
+describe('voice game brain: the answer said right, while it is read before the automatic «correct»', () => {
+  test('a sound-alike of «wrong» in the reading never marks it wrong', () => {
+    const s = setup({ vocab: true, phase: 'auto-ok' });
+    s.echo.start('Along the river');
+    expect(s.say('a long the river strong')).toBeNull();
+    s.echo.end();
+    s.wait(3000);
+    expect(s.say('long')).toBeNull();
+    expect(s.say('brown')).toBeNull();
+  });
+
+  test('«wrong» said exactly still counts, and a sound-alike of «correct» too', () => {
+    const s = setup({ vocab: true, phase: 'auto-ok' });
+    expect(s.say('wrong')).toEqual({ kind: 'grade', correct: false });
+    const t = setup({ vocab: true, phase: 'auto-ok' });
+    expect(t.say('write')).toEqual({ kind: 'grade', correct: true });
+  });
+});

@@ -310,8 +310,11 @@ export function buildCommands(dicts: CommandDicts, siteLang: string, vocab: bool
         return vocab ? [] : ['risposta'];
       case 'boss-a':
       case 'answer':
-      case 'auto-ok':
         return ['corretto', 'errato'];
+      case 'auto-ok':
+        // the answer was said right and is being read before the automatic «correct»: a word of that reading heard a
+        // little wrong («long», «run») must never turn it into «wrong». «Wrong» said exactly still counts.
+        return ['corretto'];
       default:
         return [];
     }

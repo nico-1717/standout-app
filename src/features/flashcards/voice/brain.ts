@@ -34,6 +34,8 @@ export interface VoiceView {
   vocab: boolean;
   /** le forme accettate della risposta (parole, domanda in corso) */
   expected: readonly string[];
+  /** the answer was said right and an automatic «correct» is coming (on a card it is the phase 'auto-ok') */
+  autoVote?: boolean;
 }
 
 /** Lo stesso comando due volte di fila entro questo tempo è lo stesso comando (interim + final). */
@@ -354,7 +356,16 @@ export class VoiceBrain {
   }
 
   private commandOf(m: Match | null, allowed: readonly Intent[], view: VoiceView) {
-    return m && allowed.includes(m.intent) ? toAction(m.intent, view) : null;
+    if (!m || !allowed.includes(m.intent)) return null;
+    // the answer was said right and is being read before the automatic «correct»: only an exact «wrong» turns it
+    // round («long», «rung», «brown» are words of the reading heard a little wrong)
+    if (
+      (view.phase === 'auto-ok' || view.autoVote) &&
+      m.intent === 'errato' &&
+      (m.loose || m.score < EXACT_SCORE)
+    )
+      return null;
+    return toAction(m.intent, view);
   }
 
   private said(alts: readonly string[], view: VoiceView): VoiceAction | null {

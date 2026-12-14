@@ -175,6 +175,36 @@ describe('voice session', () => {
     s.session.stop();
   });
 
+  test('words: while the right answer is read, a sound-alike of «wrong» does not turn it wrong', async () => {
+    const s = setup({ vocab: true, expected: answerVariants('to give up') });
+    await s.session.start();
+    s.engine.say(['give up']);
+    s.view.phase = 'answer';
+    s.session.read([seg('a long way to give up')]);
+    s.engine.say(['long']);
+    s.spoken[0]!.done!();
+    s.clock(500);
+    s.engine.say(['strong']);
+    s.clock(AUTO_GRADE_MS + 100);
+    expect(s.actions).toEqual([{ kind: 'reveal' }, { kind: 'grade', correct: true }]);
+    s.session.stop();
+  });
+
+  test('boss: the answer said right is not turned wrong by a sound-alike either', async () => {
+    const s = setup({ vocab: true, phase: 'boss-q', expected: answerVariants('to give up') });
+    await s.session.start();
+    s.engine.say(['give up']);
+    expect(s.actions).toEqual([{ kind: 'reveal' }]);
+    s.view.phase = 'boss-a';
+    s.clock(800);
+    s.engine.say(['long']);
+    expect(s.actions).toEqual([{ kind: 'reveal' }]);
+    s.clock(2500);
+    s.engine.say(['wrong']);
+    expect(s.actions.at(-1)).toEqual({ kind: 'grade', correct: false });
+    s.session.stop();
+  });
+
   test('words: if the card changes (you tapped), the automatic grade is dropped', async () => {
     const s = setup({ vocab: true, expected: answerVariants('to give up') });
     await s.session.start();
