@@ -188,6 +188,22 @@ describe('language game screens', () => {
     expect(screen.getByTestId('fcg-hint-meaning')).toBeTruthy();
   });
 
+  test('hints: changed from the gear, at once on this card, and saved on the profile', async () => {
+    await startGame();
+    expect(screen.getByTestId('fcg-hint-meaning')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('fcg-gear'));
+    expect(screen.getByTestId('fcg-hint-mode-meaning-aperto')).toBeSelected();
+    await fireEvent.press(screen.getByTestId('fcg-hint-mode-meaning-dopo'));
+    expect(screen.getByTestId('fcg-hint-mode-meaning-hint')).toHaveTextContent(
+      'Hidden until you see the answer.',
+    );
+    expect(screen.queryByTestId('fcg-hint-meaning')).toBeNull();
+    await fireEvent.press(screen.getByTestId('fcg-hint-mode-examples-tocco'));
+    const st = (mockServices as { study: StudyRepo }).study.settings();
+    expect(st?.vocab_meaning).toBe('dopo');
+    expect(st?.vocab_examples).toBe('tocco');
+  });
+
   test('examples: the word is blank until the answer, then filled in (also another form of it)', async () => {
     const { languages, course, deck, word } = setup();
     languages.addExample(word, false, 'The house is big');

@@ -7,18 +7,29 @@ import { Sheet } from '@/features/habits/Sheet';
 import { habitsTheme } from '@/features/habits/habitsTheme';
 
 import { CHECKPOINT_STEPS } from '../gameJuice';
+import type { GameKit } from '../gameKit';
+
+type Hints = GameKit['hints'];
+type HintMode = Hints['meaning'];
+const HINT_MODES: readonly HintMode[] = ['aperto', 'tocco', 'dopo'];
 
 /**
- * Le impostazioni della partita che stanno solo su questo telefono: ogni quante carte la pausa con i risultati
- * (0 = nessuna pausa) e i suoni.
+ * Le impostazioni della partita: nelle lingue, come si vedono il significato e gli esempi prima della risposta
+ * (sul profilo, come sul sito); poi ogni quante carte la pausa con i risultati (0 = nessuna pausa), i suoni e la
+ * lettura, che stanno solo su questo telefono.
  */
 export function GameSettingsSheet({
   visible,
   vocab,
+  hints,
+  onHints,
   onClose,
 }: {
   visible: boolean;
   vocab: boolean;
+  /** meaning and examples before the answer (languages only) */
+  hints?: Hints;
+  onHints?: (h: Hints) => void;
   onClose: () => void;
 }) {
   const th = useTheme();
@@ -26,6 +37,56 @@ export function GameSettingsSheet({
   const { localPrefs, updateLocalPrefs } = useApp();
   const ht = habitsTheme(th.scheme, th.brand, th.style);
   const every = localPrefs.fcCheckpoint;
+  /** a row of three choices, the chosen one in the user's colour (like «Read aloud» below) */
+  const segment = <V extends string>(
+    tag: string,
+    value: V,
+    options: readonly (readonly [V, string])[],
+    pick: (v: V) => void,
+  ) => (
+    <View
+      style={{ flexDirection: 'row', padding: 3, borderRadius: 12, backgroundColor: ht.surface2 }}
+    >
+      {options.map(([v, label]) => {
+        const on = value === v;
+        return (
+          <Pressable
+            key={v}
+            testID={`${tag}-${v}`}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: on }}
+            onPress={() => pick(v)}
+            style={{
+              flex: 1,
+              paddingVertical: 9,
+              alignItems: 'center',
+              borderRadius: 10,
+              backgroundColor: on ? th.brand : 'transparent',
+            }}
+          >
+            <Text style={{ color: on ? '#fff' : ht.text, fontWeight: '700', fontSize: 14 }}>
+              {label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+  const hintRow = (key: keyof Hints, tag: string, label: string) =>
+    hints ? (
+      <View key={key} style={{ gap: 10 }}>
+        <Text style={{ color: ht.text, fontWeight: '700', fontSize: 16 }}>{label}</Text>
+        {segment(
+          tag,
+          hints[key],
+          HINT_MODES.map((m) => [m, t(`fcv.gs_${m}`)] as const),
+          (m) => onHints?.({ ...hints, [key]: m }),
+        )}
+        <Text testID={`${tag}-hint`} style={{ color: ht.text2, fontSize: 13 }}>
+          {t(`fcv.gs_${hints[key]}_sub`)}
+        </Text>
+      </View>
+    ) : null;
   return (
     <Sheet
       visible={visible}
@@ -35,6 +96,15 @@ export function GameSettingsSheet({
       onClose={onClose}
     >
       <ScrollView contentContainerStyle={{ padding: 20, gap: 18 }}>
+        {vocab && hints ? (
+          <>
+            <Text style={{ color: ht.text2, fontSize: 13, marginBottom: -6 }}>
+              {t('fcv.gs_sub')}
+            </Text>
+            {hintRow('meaning', 'fcg-hint-mode-meaning', t('fcv.indizio_significato'))}
+            {hintRow('examples', 'fcg-hint-mode-examples', t('fcv.indizio_esempio'))}
+          </>
+        ) : null}
         <View style={{ gap: 10 }}>
           <Text style={{ color: ht.text, fontWeight: '700', fontSize: 16 }}>
             {t('fcv.gs_checkpoint')}

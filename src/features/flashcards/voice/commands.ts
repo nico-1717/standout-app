@@ -179,6 +179,11 @@ export class EchoFilter {
     return t.length > 0 && ` ${this.text} `.includes(` ${t} `);
   }
 
+  /** The text being read (or just read), while its echo can still arrive; '' when there is none. */
+  reading(): string {
+    return this.live() ? this.text : '';
+  }
+
   /** Più larga: tutte le parole sentite sono parole della lettura in corso. */
   isWideEcho(heard: string): boolean {
     if (!this.live()) return false;
@@ -338,3 +343,28 @@ export function buildCommands(dicts: CommandDicts, siteLang: string, vocab: bool
 
   return { match, matchLoose, looseIntents, exact, hints, fillers };
 }
+
+/**
+ * What is left of a transcript once the words of the reading are taken out. In a long listening session the
+ * phone's own voice and the person's words land in the SAME sentence («house the answer»): only the person's part
+ * counts. A word counts as the reading's also when the recognizer heard it a little wrong («hause» for «house»).
+ */
+export function stripReading(heard: string, reading: string): string {
+  const said = normalize(reading).split(' ').filter(Boolean);
+  if (!said.length) return normalize(heard);
+  const own = new Set(said);
+  return normalize(heard)
+    .split(' ')
+    .filter(
+      (w) =>
+        w &&
+        !own.has(w) &&
+        !(
+          w.length >= 4 &&
+          said.some((r) => r.length >= 4 && similarity(w, r) >= ECHO_WORD_SIMILARITY)
+        ),
+    )
+    .join(' ');
+}
+
+const ECHO_WORD_SIMILARITY = 0.75;

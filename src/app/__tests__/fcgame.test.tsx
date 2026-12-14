@@ -257,6 +257,32 @@ describe('playing', () => {
     expect(mockReplace).toHaveBeenCalledWith({ pathname: '/fc-result', params: { game } });
   });
 
+  test('the errors of a stretch offer its boss round again; closing it goes back to the same card', async () => {
+    const { games, game } = started();
+    mockParams = { game, position: '1' };
+    await render(wrap(<GameScreen />));
+    await fireEvent.press(screen.getByTestId('fcg-reveal'));
+    await fireEvent.press(screen.getByTestId('fcg-wrong'));
+    expect(screen.getByTestId('fcg-progress')).toHaveTextContent(/^2/);
+    await fireEvent(screen.getByLabelText('Game progress'), 'layout', {
+      nativeEvent: { layout: { width: 300, height: 26, x: 0, y: 0 } },
+    });
+    await fireEvent.press(screen.getByTestId('fcg-disc-1'));
+    expect(screen.getAllByTestId('fcg-error-row')).toHaveLength(1);
+    expect(screen.getByTestId('fcg-errors-boss')).toHaveTextContent(/Boss round · 1/);
+    await fireEvent.press(screen.getByTestId('fcg-errors-boss'));
+    expect(screen.queryByTestId('fcg-errors')).toBeNull();
+    expect(within(screen.getByTestId('fcg-boss-prompt')).getByText('Q1')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('fcg-boss-show'));
+    await fireEvent.press(screen.getByTestId('fcg-boss-yes'));
+    await fireEvent.press(screen.getByTestId('fcg-boss-end'));
+    expect(screen.queryByTestId('fcg-boss-prompt')).toBeNull();
+    expect(screen.getByTestId('fcg-progress')).toHaveTextContent(/^2/);
+    // the replay does not change the game's votes
+    expect(games.tally(game)).toMatchObject({ correct: 0, wrong: 1 });
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
   test('three right answers in a row celebrate the streak with a toast', async () => {
     const s = setup();
     const deck = s.flashcards.createDeck({ name: 'Streak' })!;

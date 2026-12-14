@@ -340,3 +340,50 @@ describe('voice game brain: the boss round, as on the website', () => {
     expect(s.say('correct')).toEqual({ kind: 'grade', correct: true });
   });
 });
+
+describe("voice game brain: the phone's voice in the same sentence (one long listening session)", () => {
+  test("the reading and the person in one sentence: only the person's words count", () => {
+    const s = setup({ phase: 'question' });
+    s.echo.start('What is the capital of France?');
+    expect(s.part('what is the capital')).toBeNull();
+    expect(s.part('what is the capital of france answer')).toEqual({ kind: 'reveal' });
+  });
+
+  test('the reading heard a little wrong is still the reading', () => {
+    const s = setup({ phase: 'answer' });
+    s.echo.start('The apple is red');
+    expect(s.part('the apples is read')).toBeNull();
+    expect(s.part('the apples is read correct')).toEqual({ kind: 'grade', correct: true });
+  });
+
+  test("the sentence stays the phone's after the reading ends, until it closes", () => {
+    const s = setup({ phase: 'answer' });
+    s.echo.start('Right here');
+    expect(s.part('right')).toBeNull();
+    s.echo.end();
+    s.wait(4000);
+    // still the same sentence: «right» is the phone's word, not a vote
+    expect(s.part('right here right')).toBeNull();
+    expect(s.say('right here right')).toBeNull();
+    // the next sentence is the person's
+    s.wait(500);
+    expect(s.say('right')).toEqual({ kind: 'grade', correct: true });
+  });
+
+  test('near-words left by the speaker never count, only exact ones', () => {
+    const s = setup({ phase: 'answer' });
+    s.echo.start('Please write it down');
+    expect(s.part('please write it down run')).toBeNull();
+    expect(s.part('please write it down run strong')).toBeNull();
+    expect(s.part('please write it down run strong wrong')).toEqual({
+      kind: 'grade',
+      correct: false,
+    });
+  });
+
+  test('the answer said over the reading of the question', () => {
+    const s = setup({ vocab: true, expected: answerVariants('to give up') });
+    s.echo.start('Smettere di provare');
+    expect(s.part('smettere di provare give up')).toEqual({ kind: 'said-answer' });
+  });
+});

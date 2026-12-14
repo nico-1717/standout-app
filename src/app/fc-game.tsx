@@ -188,6 +188,8 @@ export default function GameScreen() {
   const fx = useGameConfetti();
   const [ck, setCk] = useState<CkState | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // meaning and examples before the answer: changed from the gear, they apply at once (and are saved on the profile)
+  const [hints, setHints] = useState(() => kit?.hints ?? null);
   const [errorsRange, setErrorsRange] = useState<[number, number] | null>(null);
   // la partita a voce: accesa o no, il foglio che la spiega, i comandi del boss e a che punto è il suo giro
   const [voiceOn, setVoiceOn] = useState(false);
@@ -449,7 +451,7 @@ export default function GameScreen() {
   const hintBlock = (it: Item) => {
     const blocks: ReactNode[] = [];
     const isOpen = (key: 'meaning' | 'examples') => {
-      const mode = kit.hints[key];
+      const mode = (hints ?? kit.hints)[key];
       return (
         shown || mode === 'aperto' || tapped.has(`${it.play.uuid}:${key}`)
           ? 'open'
@@ -633,6 +635,27 @@ export default function GameScreen() {
               isChild,
             };
           });
+
+  // the boss round of the stretch whose errors are open: the words missed there, to play again
+  const errorsBoss =
+    errorsRange === null ? null : summarizeBlock(allPlays, errorsRange[0], errorsRange[1]);
+  const replayBoss = () => {
+    if (!errorsRange || !errorsBoss?.missed.length) return;
+    const [from, to] = errorsRange;
+    const k = Math.max(1, Math.ceil(to / Math.max(1, everyNow)));
+    setErrorsRange(null);
+    sound('tap');
+    setCk({
+      due: { k, from, to, end: false },
+      count: checkpointCount(total, everyNow, k),
+      summary: errorsBoss,
+      bestStreak: blockBestStreak(allPlays, from, to),
+      records: [],
+      next: pos,
+      phase: 'boss',
+      cards: bossCards(kit, game, errorsBoss.missed),
+    });
+  };
 
   const accent = games.accentAt(game, pos) ?? ROAD_ACCENT;
   const ui = i18n.language === 'it' ? 'it' : 'en';
@@ -1235,11 +1258,18 @@ export default function GameScreen() {
           setErrorsRange(null);
           go(p);
         }}
+        boss={errorsBoss?.missed.length ?? 0}
+        onBoss={replayBoss}
         onClose={() => setErrorsRange(null)}
       />
       <GameSettingsSheet
         visible={settingsOpen}
         vocab={kit.vocab}
+        hints={hints ?? kit.hints}
+        onHints={(h) => {
+          setHints(h);
+          services.study.saveSettings({ vocab_meaning: h.meaning, vocab_examples: h.examples });
+        }}
         onClose={() => setSettingsOpen(false)}
       />
     </View>

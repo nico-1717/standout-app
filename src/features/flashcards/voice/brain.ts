@@ -7,6 +7,7 @@ import type { EngineResult } from '@/core/speech/recognizer';
 
 import {
   EchoFilter,
+  stripReading,
   NEGATIONS,
   normalize,
   saidTheAnswer,
@@ -125,6 +126,11 @@ export class VoiceBrain {
   private lastFinal = { text: '', at: 0 };
   /** the words now heard are a new sentence, begun after the last one closed (not the end of the old one) */
   private newSentence = false;
+  /**
+   * The reading that the phone was doing while this sentence was being heard: its words in the sentence are the
+   * phone's voice, not the person (kept to the end of the sentence, which can close well after the reading).
+   */
+  private taint = '';
   /** the vote that started the wait: its words, said again in that time, are the recognizer repeating it */
   private settleIntent: Intent | null = null;
 
@@ -149,7 +155,10 @@ export class VoiceBrain {
       this.spent = [];
       this.follow.clear();
       this.newSentence = true;
+      this.taint = '';
     }
+    const reading = this.echo.reading();
+    if (reading && first) this.taint = reading;
     if (raw.isFinal && first) {
       this.sentenceDone = true;
       this.lastFinal = { text: first, at: this.now() };
@@ -163,7 +172,14 @@ export class VoiceBrain {
     if (!allowed.length) return null;
     const rest = this.track(raw);
     let action: VoiceAction | null;
-    if (this.now() < this.settledUntil) {
+    if (this.taint) {
+      // the phone's voice is in this sentence: only the person's own words, and only when they are exact
+      const settling = this.now() < this.settledUntil;
+      if (settling && !this.newSentence) return null;
+      const r = settling ? raw : this.unspent(raw);
+      if (!r) return null;
+      action = this.ownWords(r, view, allowed, settling);
+    } else if (this.now() < this.settledUntil) {
       // right after a vote: the rest of that sentence never counts; a NEW sentence counts at once, but only when its
       // words are exactly a command (or the expected answer) — never a sound like the old vote
       if (!this.newSentence) return null;
@@ -194,6 +210,31 @@ export class VoiceBrain {
     return this.said([first], view);
   }
 
+  /**
+   * A sentence with the reading in it: take the reading's words out; what is left counts only when it is exactly a
+   * command (all of it, or its last words) or the expected answer. Never the «sounds like» matching: the left-overs
+   * of a voice heard through the speaker are full of near-words.
+   */
+  private ownWords(
+    r: EngineResult,
+    view: VoiceView,
+    allowed: readonly Intent[],
+    settling: boolean,
+  ): VoiceAction | null {
+    const mine = stripReading(r.alternatives[0] ?? '', this.taint);
+    if (!mine) return null;
+    const words = mine.split(' ');
+    for (let k = Math.min(TAIL_MAX_WORDS, words.length); k >= 1; k--) {
+      const before = words[words.length - k - 1];
+      if (before && NEGATIONS.has(before)) continue;
+      const intent = this.commands.exact(words.slice(-k).join(' '), view.phase);
+      if (!intent || !allowed.includes(intent)) continue;
+      if (settling && intent === this.settleIntent) return null;
+      return toAction(intent, view);
+    }
+    return this.said([mine], view);
+  }
+
   /** A new listening session starts: what was said before is gone from the transcript. */
   newSession(): void {
     this.spent = [];
@@ -201,6 +242,7 @@ export class VoiceBrain {
     this.settledUntil = 0;
     this.sentenceDone = false;
     this.newSentence = false;
+    this.taint = '';
   }
 
   /**

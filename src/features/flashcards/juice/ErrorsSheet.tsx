@@ -15,6 +15,7 @@ export interface ErrorRow {
 /**
  * L'elenco delle carte da rivedere di un tratto del tracciato (#erroriElenco del sito): una tendina sotto
  * l'intestazione, si apre toccando un disco e si chiude toccando fuori. Toccare una riga porta a quella carta.
+ * Under the list, the boss round of that stretch, to play it again (`boss` = how many words it has).
  */
 export function ErrorsSheet({
   visible,
@@ -24,6 +25,8 @@ export function ErrorsSheet({
   top,
   accent,
   onPick,
+  boss = 0,
+  onBoss,
   onClose,
 }: {
   visible: boolean;
@@ -34,6 +37,8 @@ export function ErrorsSheet({
   top: number;
   accent: string;
   onPick: (position: number) => void;
+  boss?: number;
+  onBoss?: () => void;
   onClose: () => void;
 }) {
   const th = useTheme();
@@ -157,6 +162,33 @@ export function ErrorsSheet({
               </Pressable>
             ))}
           </ScrollView>
+          {boss > 0 && onBoss ? (
+            <View
+              style={{
+                padding: 10,
+                borderTopWidth: 0.5,
+                borderTopColor: th.hairline,
+              }}
+            >
+              <Pressable
+                testID="fcg-errors-boss"
+                accessibilityRole="button"
+                onPress={onBoss}
+                style={({ pressed }) => ({
+                  paddingVertical: 12,
+                  borderRadius: 14,
+                  alignItems: 'center',
+                  backgroundColor: '#BF5AF2',
+                  transform: [{ scale: pressed ? 0.97 : 1 }],
+                })}
+              >
+                <Text style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>
+                  {'👑 '}
+                  {t('fcv.ck_boss', { n: boss })}
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
         </Animated.View>
       </Pressable>
     </Modal>
