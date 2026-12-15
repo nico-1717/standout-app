@@ -710,6 +710,38 @@ describe('category page', () => {
     expect(screen.getByTestId(`fcd-learnt-${card}`)).toBeTruthy();
   });
 
+  test('a long deck note is shortened with «Show all»; the pencil edits it', async () => {
+    const { flashcards } = setup();
+    const id = flashcards.createDeck({ name: 'Chem' })!;
+    flashcards.updateDeck(id, { notes: 'line\n'.repeat(20).trim() });
+    mockParams = { id };
+    await render(wrap(<DeckScreen />));
+    expect(screen.queryByTestId('fcd-note')).toBeNull();
+    expect(screen.queryByTestId('fcd-note-more')).toBeNull();
+    await fireEvent(screen.getByTestId('fcd-note-text'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 420 } },
+    });
+    await fireEvent.press(screen.getByTestId('fcd-note-more'));
+    expect(screen.queryByTestId('fcd-note-more')).toBeNull();
+    await fireEvent.press(screen.getByTestId('fcd-note-edit'));
+    await fireEvent.changeText(screen.getByTestId('fcd-note'), 'Short now');
+    await fireEvent(screen.getByTestId('fcd-note'), 'blur');
+    expect(flashcards.deck(id)!.notes).toBe('Short now');
+    expect(screen.getByTestId('fcd-note-text')).toHaveTextContent('Short now');
+  });
+
+  test('a short deck note has no «Show all»', async () => {
+    const { flashcards } = setup();
+    const id = flashcards.createDeck({ name: 'Chem' })!;
+    flashcards.updateDeck(id, { notes: 'Exam on Monday' });
+    mockParams = { id };
+    await render(wrap(<DeckScreen />));
+    await fireEvent(screen.getByTestId('fcd-note-text'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 21 } },
+    });
+    expect(screen.queryByTestId('fcd-note-more')).toBeNull();
+  });
+
   test('move to another parent skips its own branch', async () => {
     const { flashcards } = setup();
     const a = flashcards.createDeck({ name: 'A' })!;

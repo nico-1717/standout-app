@@ -106,6 +106,9 @@ export default function DeckScreen() {
   const [settings, setSettings] = useState(false);
   const [subOpen, setSubOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
+  // a long note is shortened with «Show all», as on the website (more than ~5 lines)
+  const [noteLong, setNoteLong] = useState(false);
+  const [noteAll, setNoteAll] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [menu, setMenu] = useState<'level' | 'sort' | null>(null);
   const ht = useMemo(() => habitsTheme(th.scheme, undefined, th.style), [th.scheme, th.style]);
@@ -221,6 +224,8 @@ export default function DeckScreen() {
   const map = deckMap(decks);
   const crumbs = deckPath(map, id);
   const rich = !!deck.notes && isRichNote(deck.notes);
+  // the note's paper: 10% yellow over the page (solid, so the fade at the end of a long note matches it)
+  const noteBg = th.scheme === 'dark' ? mixHex(th.bg, '#FFD60A', 0.1) : '#FFF8DB';
   const today = localToday();
   const exam = daysToExam(deck.exam_date, today);
 
@@ -1369,7 +1374,7 @@ export default function DeckScreen() {
               paddingTop: 12,
               borderRadius: 16,
               gap: 6,
-              backgroundColor: th.scheme === 'dark' ? 'rgba(255,214,10,.10)' : '#FFF8DB',
+              backgroundColor: noteBg,
               borderWidth: 0.75,
               borderColor: 'rgba(224,168,0,.32)',
               boxShadow: '0 6px 18px -12px rgba(0,0,0,.25)',
@@ -1400,15 +1405,68 @@ export default function DeckScreen() {
               >
                 {t('fc.dn_titolo')}
               </Text>
+              {hasNote && !noteOpen && !rich ? (
+                <Pressable
+                  testID="fcd-note-edit"
+                  accessibilityRole="button"
+                  accessibilityLabel={t('comune.modifica')}
+                  hitSlop={8}
+                  onPress={() => setNoteOpen(true)}
+                  style={{
+                    width: 30,
+                    height: 30,
+                    borderRadius: 15,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Glyph name="pencil" size={16} color={th.text2} stroke={2.2} />
+                </Pressable>
+              ) : null}
             </View>
-            {rich ? (
+            {rich || (hasNote && !noteOpen) ? (
               <>
-                <Text testID="fcd-note-rich" style={{ color: th.text2, fontSize: 13 }}>
-                  {t('fc.app_note_ricche')}
-                </Text>
-                <Text style={{ color: th.text, fontSize: 14.5, lineHeight: 21 }}>
-                  {noteText(deck.notes ?? '')}
-                </Text>
+                {rich ? (
+                  <Text testID="fcd-note-rich" style={{ color: th.text2, fontSize: 13 }}>
+                    {t('fc.app_note_ricche')}
+                  </Text>
+                ) : null}
+                <View
+                  style={
+                    noteLong && !noteAll ? { maxHeight: NOTE_SHORT_H, overflow: 'hidden' } : null
+                  }
+                >
+                  <Text
+                    testID="fcd-note-text"
+                    onPress={rich ? undefined : () => setNoteOpen(true)}
+                    onLayout={(e) => {
+                      if (!noteAll) setNoteLong(e.nativeEvent.layout.height > NOTE_SHORT_H + 12);
+                    }}
+                    style={{ color: th.text, fontSize: 14.5, lineHeight: 21 }}
+                  >
+                    {rich ? noteText(deck.notes ?? '') : (deck.notes ?? '')}
+                  </Text>
+                  {noteLong && !noteAll ? (
+                    <LinearGradient
+                      pointerEvents="none"
+                      colors={[rgba(noteBg, 0), noteBg]}
+                      style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 48 }}
+                    />
+                  ) : null}
+                </View>
+                {noteLong && !noteAll ? (
+                  <Pressable
+                    testID="fcd-note-more"
+                    accessibilityRole="button"
+                    hitSlop={6}
+                    onPress={() => setNoteAll(true)}
+                    style={{ alignSelf: 'flex-start', paddingVertical: 4 }}
+                  >
+                    <Text style={{ color: '#B38600', fontSize: 13, fontWeight: '800' }}>
+                      {t('fc.dn_mostra_tutto')}
+                    </Text>
+                  </Pressable>
+                ) : null}
               </>
             ) : (
               <TextInput
@@ -1994,3 +2052,22 @@ const wordInput = (th: Theme) => ({
   color: th.text,
   fontSize: 16,
 });
+
+/** a long deck note shows this much (the website's 120px) until «Show all» */
+const NOTE_SHORT_H = 120;
+
+/** `a` with `w` (0..1) of `b` on top: a solid colour (only for #rrggbb; anything else stays `a`) */
+function mixHex(a: string, b: string, w: number): string {
+  const rgb = (h: string) =>
+    /^#[0-9a-f]{6}$/i.test(h) ? [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) : null;
+  const x = rgb(a);
+  const y = rgb(b);
+  if (!x || !y) return a;
+  return `#${x
+    .map((v, i) =>
+      Math.round(v * (1 - w) + y[i]! * w)
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')}`;
+}
