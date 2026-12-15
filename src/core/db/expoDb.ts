@@ -68,9 +68,28 @@ export function wrapExpoDb(raw: SQLite.SQLiteDatabase): SqlDb {
 /**
  * Apre (o crea) il database cifrato. Se SQLCipher non c'è (Expo Go, build sbagliata) si ferma:
  * senza questo controllo `PRAGMA key` non darebbe errore e i dati finirebbero in chiaro.
+ *
+ * A database that this key cannot read (a new iPhone set up from the old one: the file comes along, but the key
+ * stays on the old phone, because it is «this device only») is only a copy of what is on the server: it is deleted
+ * and made again empty, and the first sync brings everything back. Before, the app stopped there, empty, and never
+ * synced.
  */
-export async function openEncryptedDb(): Promise<{ db: SqlDb; close: () => void }> {
+export async function openEncryptedDb(
+  onReset?: (why: string) => void,
+): Promise<{ db: SqlDb; close: () => void }> {
   const key = await loadOrCreateKey();
+  const first = await openWithKey(key);
+  if (first.ok) return first.db;
+  onReset?.(first.why);
+  await SQLite.deleteDatabaseAsync(DB_NAME);
+  const again = await openWithKey(key);
+  if (again.ok) return again.db;
+  throw new Error(`database: ${again.why}`);
+}
+
+async function openWithKey(
+  key: string,
+): Promise<{ ok: true; db: { db: SqlDb; close: () => void } } | { ok: false; why: string }> {
   const raw = await SQLite.openDatabaseAsync(DB_NAME);
   // La chiave è esadecimale (solo 0-9a-f): nessun carattere da proteggere nel PRAGMA.
   raw.execSync(`PRAGMA key = "x'${key}'"`);
@@ -79,9 +98,20 @@ export async function openEncryptedDb(): Promise<{ db: SqlDb; close: () => void 
     raw.closeSync();
     throw new DbNotEncryptedError();
   }
-  raw.execSync('PRAGMA journal_mode = WAL');
-  raw.execSync('PRAGMA foreign_keys = ON');
-  return { db: wrapExpoDb(raw), close: () => raw.closeSync() };
+  try {
+    // the first real read: with the wrong key SQLCipher says «file is not a database» here
+    raw.getFirstSync('SELECT count(*) AS n FROM sqlite_master');
+    raw.execSync('PRAGMA journal_mode = WAL');
+    raw.execSync('PRAGMA foreign_keys = ON');
+  } catch (e) {
+    try {
+      raw.closeSync();
+    } catch {
+      // already closed: nothing to do
+    }
+    return { ok: false, why: String((e as Error)?.message ?? e).slice(0, 200) };
+  }
+  return { ok: true, db: { db: wrapExpoDb(raw), close: () => raw.closeSync() } };
 }
 
 /** Per il logout con cancellazione: chiude e rimuove il file e la chiave. */

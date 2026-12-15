@@ -66,6 +66,7 @@ import { DbNotEncryptedError, destroyDatabase, openEncryptedDb } from '../db/exp
 import { migrate } from '../db/migrations';
 import type { SqlDb } from '../db/sqldb';
 import { getState, SyncEngine, setState } from '../sync/engine';
+import { logSync } from '../sync/log';
 import { pendingCount } from '../sync/outbox';
 import { SyncScheduler, type SyncStatusInfo } from '../sync/scheduler';
 import { HttpMediaApi } from '../media/httpMedia';
@@ -261,14 +262,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     opening.current = true;
     void (async () => {
       try {
-        let opened = await openEncryptedDb();
+        const unreadable = (why: string) =>
+          logSync(
+            `local database unreadable (${why}): made again, everything comes back from the server`,
+          );
+        let opened = await openEncryptedDb(unreadable);
         migrate(opened.db);
         // Un altro utente sullo stesso telefono: i dati del primo non devono mai vedersi (né uscire) col secondo.
         const owner = getState(opened.db, 'user_id');
         if (owner !== null && owner !== String(userId)) {
           opened.close();
           await destroyDatabase();
-          opened = await openEncryptedDb();
+          opened = await openEncryptedDb(unreadable);
           migrate(opened.db);
         }
         setState(opened.db, 'user_id', String(userId));
@@ -452,7 +457,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         });
       } catch (e) {
         if (e instanceof DbNotEncryptedError) setFatal('cipher');
-        else throw e;
+        else {
+          // never silent: the Synchronization page shows why nothing arrives
+          logSync(`app start FAILED: ${String((e as Error)?.message ?? e)}`);
+          throw e;
+        }
       } finally {
         opening.current = false;
       }
