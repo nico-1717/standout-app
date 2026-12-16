@@ -20,6 +20,8 @@ export function OptionMenu({
   onPick,
   onClose,
   testID,
+  values,
+  doneLabel,
 }: {
   title: string;
   options: MenuOption[];
@@ -27,14 +29,45 @@ export function OptionMenu({
   onPick: (value: string) => void;
   onClose: () => void;
   testID: string;
+  /** several choices: the ticked ones ('' = the «all» row, which clears them); the menu stays open */
+  values?: readonly string[];
+  doneLabel?: string;
 }) {
   const th = useTheme();
   const ht = useMemo(() => habitsTheme(th.scheme, undefined, th.style), [th.scheme, th.style]);
   return (
-    <Sheet visible title={title} th={ht} onClose={onClose} testID={testID}>
+    <Sheet
+      visible
+      title={title}
+      th={ht}
+      onClose={onClose}
+      testID={testID}
+      footer={
+        values && doneLabel ? (
+          <Pressable
+            testID={`${testID}-done`}
+            accessibilityRole="button"
+            onPress={onClose}
+            style={{
+              flex: 1,
+              paddingVertical: 14,
+              borderRadius: th.radiusButton,
+              alignItems: 'center',
+              backgroundColor: th.brand,
+            }}
+          >
+            <Text style={{ color: '#fff', fontSize: 16, fontWeight: '800' }}>{doneLabel}</Text>
+          </Pressable>
+        ) : undefined
+      }
+    >
       <View style={{ paddingHorizontal: 14, paddingBottom: 20, gap: 4 }}>
         {options.map((o) => {
-          const on = o.value === value;
+          const on = values
+            ? o.value === ''
+              ? values.length === 0
+              : values.includes(o.value)
+            : o.value === value;
           return (
             <Pressable
               key={o.value || 'all'}
@@ -43,7 +76,7 @@ export function OptionMenu({
               accessibilityState={{ selected: on }}
               onPress={() => {
                 onPick(o.value);
-                onClose();
+                if (!values) onClose();
               }}
               style={{
                 flexDirection: 'row',

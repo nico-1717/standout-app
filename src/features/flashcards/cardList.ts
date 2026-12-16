@@ -9,8 +9,8 @@ export const CARD_SORTS: CardSort[] = ['position', 'newest', 'oldest', 'question
 
 export interface CardListFilter {
   text: string;
-  /** '' = tutti i livelli */
-  level: Level | '';
+  /** '' or [] = tutti i livelli; several = any of them */
+  level: Level | '' | readonly Level[];
   sort: CardSort;
 }
 
@@ -46,8 +46,12 @@ export function filterCards(
   f: CardListFilter,
 ): Card[] {
   const words = fold(f.text).split(/\s+/).filter(Boolean);
+  const wanted = new Set<Level>(typeof f.level === 'string' ? (f.level ? [f.level] : []) : f.level);
   const out = cards.filter((c) => {
-    if (f.level && levels.get(c.uuid) !== f.level) return false;
+    if (wanted.size) {
+      const l = levels.get(c.uuid);
+      if (!l || !wanted.has(l)) return false;
+    }
     if (!words.length) return true;
     const h = cardHaystack(c);
     return words.every((w) => h.includes(w));

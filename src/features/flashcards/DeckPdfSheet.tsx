@@ -13,7 +13,8 @@ import { LEVEL_COLORS, LEVELS, type Level } from './levels';
 
 export interface PdfChoice {
   status: FcViewStatus;
-  level: Level | '';
+  /** none = all levels */
+  level: Level[];
   sort: CardSort;
   show: PdfShow;
   paper: 'screen' | 'white';
@@ -58,7 +59,8 @@ export function DeckPdfSheet(p: {
   count: (c: PdfChoice) => number;
   /** the build has no PDF maker yet: the button explains instead */
   available: boolean;
-  onCreate: (c: PdfChoice) => Promise<boolean>;
+  /** makes it; '' when done, otherwise what went wrong */
+  onCreate: (c: PdfChoice) => Promise<string>;
   onClose: () => void;
 }) {
   const th = useTheme();
@@ -67,12 +69,12 @@ export function DeckPdfSheet(p: {
   const [choice, setChoice] = useState<PdfChoice>(p.initial);
   const [openedWith, setOpenedWith] = useState<PdfChoice | null>(null);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState('');
   // each time the sheet opens it starts from the deck as it is on screen
   if (p.visible && openedWith !== p.initial) {
     setOpenedWith(p.initial);
     setChoice(p.initial);
-    setFailed(false);
+    setFailed('');
   }
   const n = p.count(choice);
   const set = (patch: Partial<PdfChoice>) => setChoice((c) => ({ ...c, ...patch }));
@@ -97,13 +99,18 @@ export function DeckPdfSheet(p: {
   );
   const chips = <V extends string>(
     tag: string,
-    value: V,
+    value: V | readonly V[],
     items: readonly (readonly [V, string, string?])[],
     pick: (v: V) => void,
   ) => (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       {items.map(([v, text, dot]) => {
-        const on = v === value;
+        const on =
+          typeof value === 'string'
+            ? v === value
+            : v === ''
+              ? value.length === 0
+              : value.includes(v);
         return (
           <Pressable
             key={v || 'all'}
@@ -159,10 +166,10 @@ export function DeckPdfSheet(p: {
   const create = async () => {
     if (busy || !n || !p.available) return;
     setBusy(true);
-    setFailed(false);
-    const ok = await p.onCreate(choice);
+    setFailed('');
+    const problem = await p.onCreate(choice);
     setBusy(false);
-    if (!ok) setFailed(true);
+    if (problem) setFailed(problem);
   };
 
   return (
@@ -173,7 +180,7 @@ export function DeckPdfSheet(p: {
       onClose={p.onClose}
       testID="fcd-pdf-sheet"
       footer={
-        <View style={{ gap: 8 }}>
+        <View style={{ flex: 1, gap: 8 }}>
           {!p.available ? (
             <Text
               testID="fcd-pdf-update"
@@ -182,12 +189,12 @@ export function DeckPdfSheet(p: {
               {t('fc.pdf_serve_aggiornare')}
             </Text>
           ) : failed ? (
-            <Text
-              testID="fcd-pdf-failed"
-              style={{ color: th.red, fontSize: 13.5, textAlign: 'center' }}
-            >
-              {t('fc.pdf_errore')}
-            </Text>
+            <View testID="fcd-pdf-failed" style={{ gap: 2 }}>
+              <Text style={{ color: th.red, fontSize: 13.5, textAlign: 'center' }}>
+                {t('fc.pdf_errore')}
+              </Text>
+              <Text style={{ color: th.text3, fontSize: 11.5, textAlign: 'center' }}>{failed}</Text>
+            </View>
           ) : !n ? (
             <Text
               testID="fcd-pdf-none"
@@ -225,7 +232,11 @@ export function DeckPdfSheet(p: {
         </View>
       }
     >
-      <ScrollView style={{ maxHeight: 520 }} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={{ maxHeight: 520 }}
+        contentContainerStyle={{ paddingHorizontal: 18 }}
+        showsVerticalScrollIndicator={false}
+      >
         <Text style={{ color: th.text2, fontSize: 13.5 }}>
           {t('fc.pdf_esporta_txt')}. {t('fc.pdf_intere')}
         </Text>
@@ -246,7 +257,15 @@ export function DeckPdfSheet(p: {
             ['', t('fc.cg_tutti_livelli')] as const,
             ...LEVELS.map((l) => [l, t(`fcv.liv_${l}`), LEVEL_COLORS[l]] as const),
           ],
-          (v) => set({ level: v }),
+          // several levels can be ticked; «All levels» clears them
+          (v) =>
+            set({
+              level: !v
+                ? []
+                : choice.level.includes(v)
+                  ? choice.level.filter((x) => x !== v)
+                  : [...choice.level, v],
+            }),
         )}
 
         {label(t('fc.vis_ordina'))}

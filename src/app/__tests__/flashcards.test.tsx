@@ -27,9 +27,14 @@ jest.mock('@/core/media/phoneFiles', () => ({
 jest.mock('@/core/media/pickImage', () => ({ pickImage: jest.fn() }));
 const mockExportPdf = jest.fn(async (_html: string, _name: string) => undefined);
 let mockCanPdf = true;
+const mockSharePdf = jest.fn(async (_uri: string) => undefined);
 jest.mock('@/features/flashcards/exportDeckPdf', () => ({
   canMakePdf: () => mockCanPdf,
-  exportDeckPdf: (html: string, name: string) => mockExportPdf(html, name),
+  makeDeckPdf: async (html: string, name: string) => {
+    await mockExportPdf(html, name);
+    return 'file:///cache/Chem.pdf';
+  },
+  shareDeckPdf: (uri: string) => mockSharePdf(uri),
 }));
 const mockTrigger = jest.fn();
 
@@ -840,6 +845,44 @@ describe('category page', () => {
     expect(html).not.toContain('Base?');
     expect(html).not.toContain('pH &lt; 7');
     expect(html).toContain('background: #FFFFFF');
+    // the sheet closes, then the share sheet opens with the file
+    expect(screen.queryByTestId('fcd-pdf-sheet')).toBeNull();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 500));
+    });
+    expect(mockSharePdf).toHaveBeenCalledWith('file:///cache/Chem.pdf');
+  });
+
+  test('Export as PDF: what went wrong is shown under the button', async () => {
+    const { flashcards } = setup();
+    const id = flashcards.createDeck({ name: 'Chem' })!;
+    flashcards.addCard(id, 'Acid?', 'pH < 7');
+    mockParams = { id };
+    mockExportPdf.mockRejectedValueOnce(new Error('WebKit said no'));
+    await render(wrap(<DeckScreen />));
+    await fireEvent.press(screen.getByTestId('fcd-settings'));
+    await fireEvent.press(screen.getByTestId('fcd-pdf'));
+    await fireEvent.press(screen.getByTestId('fcd-pdf-create'));
+    expect(screen.getByTestId('fcd-pdf-failed')).toHaveTextContent(/WebKit said no/);
+  });
+
+  test('the level filter: several levels at once', async () => {
+    const { flashcards } = setup();
+    const id = flashcards.createDeck({ name: 'Chem' })!;
+    flashcards.addCard(id, 'Acid?', 'pH < 7');
+    mockParams = { id };
+    await render(wrap(<DeckScreen />));
+    await fireEvent.press(screen.getByTestId('fcd-level'));
+    await fireEvent.press(screen.getByTestId('fcd-level-filter-nuova'));
+    // the menu stays open to tick more
+    expect(screen.getByTestId('fcd-level-filter-nuova').props.accessibilityState.selected).toBe(
+      true,
+    );
+    expect(screen.getByTestId('fcd-level-filter-all').props.accessibilityState.selected).toBe(
+      false,
+    );
+    await fireEvent.press(screen.getByTestId('fcd-level-menu-done'));
+    expect(screen.getByTestId('fcd-level-label')).toHaveTextContent('New');
   });
 
   test('Export as PDF on an app without the PDF maker: it says to install the new version', async () => {

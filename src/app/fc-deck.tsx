@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Fragment, useMemo, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -38,7 +38,7 @@ import { DeckExamples } from '@/features/flashcards/DeckExamples';
 import { DeckViewSheet } from '@/features/flashcards/DeckViewSheet';
 import { DEFAULT_PDF_SHOW, DeckPdfSheet, type PdfChoice } from '@/features/flashcards/DeckPdfSheet';
 import { deckPdfHtml, type PdfCard } from '@/features/flashcards/deckPdf';
-import { canMakePdf, exportDeckPdf } from '@/features/flashcards/exportDeckPdf';
+import { canMakePdf, makeDeckPdf, shareDeckPdf } from '@/features/flashcards/exportDeckPdf';
 import { cardImageUrl, exampleImageUrl, vocabImageUrl } from '@/features/flashcards/media';
 import { pdfLook } from '@/features/flashcards/pdfLook';
 import { FLAG_SVGS } from '@/features/languages/flagSvgs';
@@ -102,7 +102,8 @@ export default function DeckScreen() {
   const [iconsOpen, setIconsOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [text, setText] = useState('');
-  const [level, setLevel] = useState<Level | ''>('');
+  // the levels to show (none = all); several can be ticked
+  const [level, setLevel] = useState<Level[]>([]);
   const [sort, setSort] = useState<CardSort>('position');
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -451,7 +452,7 @@ export default function DeckScreen() {
       kids: kids.map((k) => toPdfCard(k, true)),
     };
   };
-  const makePdf = async (c: PdfChoice): Promise<boolean> => {
+  const makePdf = async (c: PdfChoice): Promise<string> => {
     try {
       const flag = (code: string) => FLAG_SVGS[langEntry(code)?.flag ?? ''] ?? '';
       const html = deckPdfHtml(
@@ -491,10 +492,17 @@ export default function DeckScreen() {
         },
         c.show,
       );
-      await exportDeckPdf(html, deckName);
-      return true;
-    } catch {
-      return false;
+      const uri = await makeDeckPdf(html, deckName);
+      // the share sheet opens once this sheet has gone (iOS shows one sheet at a time)
+      setPdfFrom(null);
+      setTimeout(() => {
+        shareDeckPdf(uri).catch((e: unknown) =>
+          Alert.alert(t('fc.pdf_errore'), String((e as Error)?.message ?? e)),
+        );
+      }, 450);
+      return '';
+    } catch (e) {
+      return String((e as Error)?.message ?? e).slice(0, 300);
     }
   };
 
@@ -1173,16 +1181,37 @@ export default function DeckScreen() {
                   width: 8,
                   height: 8,
                   borderRadius: 4,
-                  backgroundColor: level ? LEVEL_COLORS[level] : 'transparent',
+                  backgroundColor: level.length === 1 ? LEVEL_COLORS[level[0]!] : 'transparent',
                   marginLeft: -2,
-                  display: level ? 'flex' : 'none',
+                  display: level.length === 1 ? 'flex' : 'none',
                 }}
               />
+              {level.length > 1 ? (
+                <View style={{ flexDirection: 'row', marginLeft: -2 }}>
+                  {level.slice(0, 3).map((l, i) => (
+                    <View
+                      key={l}
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: 4,
+                        marginLeft: i ? -2 : 0,
+                        backgroundColor: LEVEL_COLORS[l],
+                      }}
+                    />
+                  ))}
+                </View>
+              ) : null}
               <Text
+                testID="fcd-level-label"
                 numberOfLines={1}
                 style={{ flexShrink: 1, color: th.text, fontSize: 13, fontWeight: '700' }}
               >
-                {level ? t(`fcv.liv_${level}`) : t('fc.vis_tutti_livelli')}
+                {level.length === 1
+                  ? t(`fcv.liv_${level[0]}`)
+                  : level.length
+                    ? t('fc.vis_n_livelli', { n: level.length })
+                    : t('fc.vis_tutti_livelli')}
               </Text>
               <View style={{ transform: [{ rotate: '90deg' }] }}>
                 <Glyph name="chev" size={12} color={th.text2} stroke={2.6} />
@@ -2086,7 +2115,9 @@ export default function DeckScreen() {
         <OptionMenu
           testID="fcd-level-menu"
           title={t('fcv.vis_livello')}
-          value={level}
+          value=""
+          values={level}
+          doneLabel={t('fc.cg_fatto')}
           options={[
             {
               value: '',
@@ -2100,7 +2131,11 @@ export default function DeckScreen() {
               testID: `fcd-level-filter-${l}`,
             })),
           ]}
-          onPick={(v) => setLevel(v === '' ? '' : (LEVELS.find((l) => l === v) ?? ''))}
+          onPick={(v) => {
+            const l = LEVELS.find((x) => x === v);
+            if (!l) setLevel([]);
+            else setLevel(level.includes(l) ? level.filter((x) => x !== l) : [...level, l]);
+          }}
           onClose={() => setMenu(null)}
         />
       ) : null}
