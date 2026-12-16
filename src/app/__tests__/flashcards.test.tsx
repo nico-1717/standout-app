@@ -712,20 +712,48 @@ describe('category page', () => {
     const view = await render(wrap(<DeckScreen />));
     await fireEvent.press(screen.getByTestId('fcd-settings'));
     await fireEvent.press(screen.getByTestId('fcd-edit-deck'));
+    // the website's «Edit category» sheet: nothing changes until Save
+    expect(screen.getByTestId('fcd-edit-sheet')).toBeTruthy();
     await fireEvent.changeText(screen.getByTestId('fcd-name'), 'Chemistry');
-    await fireEvent(screen.getByTestId('fcd-name'), 'blur');
     await fireEvent.press(screen.getByTestId('fcd-color-FF3B30'));
-    await view.rerender(wrap(<DeckScreen />));
+    expect(screen.getByTestId('fcd-edit-sheet')).toHaveTextContent(/Custom colour/);
+    expect(flashcards.deck(id)!.name).toBe('Chem');
+    await fireEvent.press(screen.getByTestId('fcd-edit-save'));
+    expect(screen.queryByTestId('fcd-edit-sheet')).toBeNull();
     expect(flashcards.deck(id)).toMatchObject({
       name: 'Chemistry',
       color: '#FF3B30',
       color_edited: 1,
     });
-    await fireEvent(screen.getByTestId('fcd-pin-switch'), 'valueChange', true);
-    await fireEvent(screen.getByTestId('fcd-archive-switch'), 'valueChange', true);
+
+    // Cancel keeps the deck as it was
+    await view.rerender(wrap(<DeckScreen />));
+    await fireEvent.press(screen.getByTestId('fcd-settings'));
+    await fireEvent.press(screen.getByTestId('fcd-edit-deck'));
+    await fireEvent.changeText(screen.getByTestId('fcd-name'), 'Nope');
+    await fireEvent.press(screen.getByTestId('fcd-edit-cancel'));
+    expect(flashcards.deck(id)!.name).toBe('Chemistry');
+
+    // «More»: pin and archive act at once
+    await fireEvent.press(screen.getByTestId('fcd-settings'));
+    await fireEvent.press(screen.getByTestId('fcd-edit-deck'));
+    await fireEvent.press(screen.getByTestId('fcd-pin'));
+    await fireEvent.press(screen.getByTestId('fcd-archive'));
     expect(flashcards.deck(id)).toMatchObject({ pinned: 1, archived: 1 });
     await fireEvent.press(screen.getByTestId('fcd-color-auto'));
+    expect(screen.getByTestId('fcd-edit-sheet')).toHaveTextContent(/Automatic \(inherited/);
+    await fireEvent.press(screen.getByTestId('fcd-edit-save'));
     expect(flashcards.deck(id)).toMatchObject({ color: '#A0A0A0', color_edited: 0 });
+
+    // the exam date (optional) can be removed
+    flashcards.updateDeck(id, { exam_date: '2027-01-20' });
+    mockVersion += 1;
+    await view.rerender(wrap(<DeckScreen />));
+    await fireEvent.press(screen.getByTestId('fcd-settings'));
+    await fireEvent.press(screen.getByTestId('fcd-edit-deck'));
+    await fireEvent.press(screen.getByTestId('fcd-exam-clear'));
+    await fireEvent.press(screen.getByTestId('fcd-edit-save'));
+    expect(flashcards.deck(id)!.exam_date).toBeNull();
   });
 
   test('icon picker sets and clears the icon', async () => {
@@ -735,10 +763,13 @@ describe('category page', () => {
     await render(wrap(<DeckScreen />));
     await fireEvent.press(screen.getByTestId('fcd-settings'));
     await fireEvent.press(screen.getByTestId('fcd-edit-deck'));
-    await fireEvent.press(screen.getByTestId('fcd-icon-toggle'));
     await fireEvent.press(screen.getByTestId('fcd-icon-atomo'));
+    await fireEvent.press(screen.getByTestId('fcd-edit-save'));
     expect(flashcards.deck(id)!.icon).toBe('atomo');
+    await fireEvent.press(screen.getByTestId('fcd-settings'));
+    await fireEvent.press(screen.getByTestId('fcd-edit-deck'));
     await fireEvent.press(screen.getByTestId('fcd-icon-_auto'));
+    await fireEvent.press(screen.getByTestId('fcd-edit-save'));
     expect(flashcards.deck(id)!.icon).toBeNull();
   });
 
@@ -978,6 +1009,9 @@ describe('category page', () => {
     await fireEvent.press(screen.getByTestId(`deck-pick-${b}`)); // disabled: own child
     expect(flashcards.deck(a)!.parent_uuid).toBeNull();
     await fireEvent.press(screen.getByTestId(`deck-pick-${c}`));
+    expect(screen.getByTestId('fcd-parent')).toHaveTextContent('C');
+    expect(flashcards.deck(a)!.parent_uuid).toBeNull();
+    await fireEvent.press(screen.getByTestId('fcd-edit-save'));
     expect(flashcards.deck(a)!.parent_uuid).toBe(c);
   });
 

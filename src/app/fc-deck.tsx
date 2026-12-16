@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Alert, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -15,6 +15,7 @@ import type { ImportedCard } from '@/features/flashcards/smartImport';
 import { langEntry, langFlag, langName } from '@/features/languages/langs';
 import { VocabCardBody } from '@/features/languages/VocabCardBody';
 import { DeckIcon } from '@/features/flashcards/DeckIcon';
+import { DeckEditSheet } from '@/features/flashcards/DeckEditSheet';
 import {
   DashedBar,
   Glyph,
@@ -59,8 +60,6 @@ import { studyView } from '@/features/flashcards/gameKit';
 import { isTitleCard } from '@/features/flashcards/game';
 import { LEVEL_COLORS, LEVELS, type Level } from '@/features/flashcards/levels';
 import {
-  DECK_ICON_KEYS,
-  DECK_SWATCHES,
   compareDecks,
   daysToExam,
   deckBranch,
@@ -68,7 +67,6 @@ import {
   deckIconSvg,
   deckMap,
   deckPath,
-  examUrgency,
   iconFromName,
   type Deck,
   type SubCard,
@@ -77,8 +75,7 @@ import { rgba } from '@/features/grades/ui';
 import { isRichNote, noteText } from '@/features/projects/notes';
 import { HoIcon } from '@/features/home/HomeKit';
 import { localToday } from '@/features/tasks/groups';
-import { DateTimeField } from '@/ui/DateTimeField';
-import { Card, PrimaryButton, SectionLabel, TextButton } from '@/ui/kit';
+import { Card, PrimaryButton, TextButton } from '@/ui/kit';
 
 const preview = (raw: string | null): string => {
   const t = plainText(raw);
@@ -103,12 +100,10 @@ export default function DeckScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { services, version, changed, localPrefs, updateLocalPrefs } = useApp();
 
-  const [name, setName] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [sub, setSub] = useState('');
+  // the edit sheet opened from the path's pencil: with the parent category open
   const [moving, setMoving] = useState(false);
-  const [iconsOpen, setIconsOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [text, setText] = useState('');
   // the levels to show (none = all); several can be ticked
   const [level, setLevel] = useState<Level[]>([]);
@@ -304,15 +299,6 @@ export default function DeckScreen() {
     }
   };
 
-  const patch = (p: Parameters<typeof repo.updateDeck>[1]) => {
-    repo.updateDeck(id, p);
-    changed();
-  };
-  const saveName = () => {
-    if (name !== null) repo.updateDeck(id, { name });
-    setName(null);
-    changed();
-  };
   const saveNote = () => {
     if (note !== null && !rich) repo.updateDeck(id, { notes: note });
     setNote(null);
@@ -1264,273 +1250,6 @@ export default function DeckScreen() {
         contentContainerStyle={{ padding: 14, paddingBottom: insets.bottom + 96, gap: 14 }}
         keyboardShouldPersistTaps="handled"
       >
-        {settings ? (
-          <Card style={{ padding: 16, gap: 14 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <View
-                style={{
-                  width: 46,
-                  height: 46,
-                  borderRadius: 13,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: deck.color + '26',
-                }}
-              >
-                <DeckIcon name={deckIcon(deck)} color={deck.color} size={26} />
-              </View>
-              <TextInput
-                testID="fcd-name"
-                value={name ?? deck.name}
-                onChangeText={setName}
-                onBlur={saveName}
-                onSubmitEditing={saveName}
-                placeholder={t('fc.app_nome_mazzo')}
-                placeholderTextColor={th.text3}
-                style={{ flex: 1, color: th.text, fontSize: 22, fontWeight: '700' }}
-              />
-            </View>
-            <TextButton
-              testID="fcd-insert"
-              label={t('fc.ifc_inserisci')}
-              onPress={() =>
-                vocab
-                  ? setPasting(true)
-                  : router.push({ pathname: '/fc-insert', params: { deck: id } })
-              }
-            />
-            <View style={{ gap: 6 }}>
-              <SectionLabel>{t('fc.dk_data_esame')}</SectionLabel>
-              <DateTimeField
-                kind="date"
-                testID="fcd-exam"
-                value={deck.exam_date ?? ''}
-                fallback={today}
-                placeholder={t('fc.dk_data_esame')}
-                clearable
-                onChange={(v) => patch({ exam_date: v || null })}
-              />
-              {exam !== null ? (
-                <Text
-                  style={{
-                    color:
-                      examUrgency(exam) === 'urgent'
-                        ? th.red
-                        : examUrgency(exam) === 'near'
-                          ? th.orange
-                          : th.text2,
-                    fontWeight: '600',
-                  }}
-                >
-                  {exam === 0
-                    ? t('fc.dk_esame_oggi')
-                    : exam === 1
-                      ? t('fc.dk_esame_domani')
-                      : t('fc.dk_esame_tra', { n: exam })}
-                </Text>
-              ) : null}
-            </View>
-
-            <View style={{ gap: 8 }}>
-              <SectionLabel>{t('fc.cfc_colore_cartella')}</SectionLabel>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-                <Pressable
-                  hitSlop={6}
-                  testID="fcd-color-auto"
-                  accessibilityRole="radio"
-                  accessibilityLabel={t('fc.app_colore_auto')}
-                  accessibilityState={{ selected: !deck.color_edited }}
-                  onPress={() => patch({ color: null })}
-                  style={{
-                    paddingHorizontal: 12,
-                    height: 32,
-                    borderRadius: 16,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    borderWidth: 2,
-                    borderColor: !deck.color_edited ? th.brand : th.hairline2,
-                  }}
-                >
-                  <Text style={{ color: th.text, fontSize: 13 }}>{t('comune.automatico')}</Text>
-                </Pressable>
-                {DECK_SWATCHES.map((c) => {
-                  const on = !!deck.color_edited && deck.color.toUpperCase() === c;
-                  return (
-                    <Pressable
-                      hitSlop={6}
-                      key={c}
-                      testID={`fcd-color-${c.slice(1)}`}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected: on }}
-                      onPress={() => patch({ color: c })}
-                      style={{
-                        width: 32,
-                        height: 32,
-                        borderRadius: 16,
-                        backgroundColor: c,
-                        borderWidth: on ? 3 : 0,
-                        borderColor: th.text,
-                      }}
-                    />
-                  );
-                })}
-              </View>
-            </View>
-
-            <View style={{ gap: 8 }}>
-              <Pressable
-                testID="fcd-icon-toggle"
-                accessibilityRole="button"
-                onPress={() => setIconsOpen(!iconsOpen)}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
-              >
-                <SectionLabel>{t('fc.dk_icona')}</SectionLabel>
-                <Text style={{ color: th.brand }}>{iconsOpen ? '▲' : '▼'}</Text>
-              </Pressable>
-              {iconsOpen ? (
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                  {[null, ...DECK_ICON_KEYS].map((k) => {
-                    const on = (deck.icon ?? null) === k;
-                    return (
-                      <Pressable
-                        key={k ?? '__auto'}
-                        testID={`fcd-icon-${k ?? '_auto'}`}
-                        accessibilityRole="radio"
-                        accessibilityLabel={k ? t(`fc.ico_${k}`) : t('fc.dk_icona_auto')}
-                        accessibilityState={{ selected: on }}
-                        onPress={() => patch({ icon: k })}
-                        style={{
-                          width: 46,
-                          height: 46,
-                          borderRadius: 12,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          backgroundColor: on ? deck.color + '33' : th.surface2,
-                          borderWidth: on ? 2 : 0,
-                          borderColor: deck.color,
-                        }}
-                      >
-                        {k ? (
-                          <DeckIcon name={k} color={on ? deck.color : th.text2} size={24} />
-                        ) : (
-                          <View style={{ alignItems: 'center' }}>
-                            <DeckIcon
-                              name={autoIcon}
-                              color={on ? deck.color : th.text2}
-                              size={20}
-                            />
-                            <Text style={{ color: th.text2, fontSize: 9 }}>A</Text>
-                          </View>
-                        )}
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              ) : null}
-            </View>
-
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <Text style={{ flex: 1, color: th.text, fontWeight: '600' }}>{t('fc.dk_fissa')}</Text>
-              <Switch
-                testID="fcd-pin-switch"
-                value={!!deck.pinned}
-                onValueChange={(v) => {
-                  repo.setPinned(id, v);
-                  changed();
-                }}
-                trackColor={{ true: th.brand }}
-              />
-            </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <Text style={{ flex: 1, color: th.text, fontWeight: '600' }}>
-                {t('fc.cfc_archivia_questa')}
-              </Text>
-              <Switch
-                testID="fcd-archive-switch"
-                value={!!deck.archived}
-                onValueChange={(v) => {
-                  repo.setArchived(id, v);
-                  changed();
-                }}
-                trackColor={{ true: th.brand }}
-              />
-            </View>
-
-            <View style={{ gap: 6 }}>
-              <SectionLabel>{t('fc.cfc_padre_titolo')}</SectionLabel>
-              <Pressable
-                testID="fcd-parent"
-                accessibilityRole="button"
-                onPress={() => setMoving(!moving)}
-              >
-                <Text style={{ color: th.brand, fontSize: 16 }}>
-                  {deck.parent_uuid ? (map.get(deck.parent_uuid)?.name ?? '—') : t('fc.cfc_tutte')}{' '}
-                  ›
-                </Text>
-              </Pressable>
-              {moving ? (
-                <Card style={{ backgroundColor: th.surface2 }}>
-                  <DeckPicker
-                    decks={decks}
-                    value={deck.parent_uuid}
-                    allowRoot
-                    rootLabel={t('fc.cfc_tutte')}
-                    exclude={new Set(deckBranch(decks, id))}
-                    onCreate={(name, parent) => repo.createDeck({ name, parent })}
-                    onPick={(p) => {
-                      repo.moveDeck(id, p);
-                      setMoving(false);
-                      changed();
-                    }}
-                  />
-                </Card>
-              ) : null}
-            </View>
-            {/* eliminazione */}
-            {data.canDelete ? (
-              deleting ? (
-                <>
-                  <Text style={{ color: th.text, fontWeight: '700' }}>
-                    {t('fc.app_elimina_mazzo')}
-                  </Text>
-                  <View style={{ flexDirection: 'row', gap: 12 }}>
-                    <View style={{ flex: 1 }}>
-                      <TextButton
-                        testID="fcd-delete-cancel"
-                        label={t('comune.annulla')}
-                        onPress={() => setDeleting(false)}
-                      />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <PrimaryButton
-                        testID="fcd-delete-confirm"
-                        danger
-                        label={t('comune.elimina')}
-                        onPress={() => {
-                          repo.removeDeck(id);
-                          changed();
-                          router.back();
-                        }}
-                      />
-                    </View>
-                  </View>
-                </>
-              ) : (
-                <TextButton
-                  testID="fcd-delete"
-                  danger
-                  label={t('comune.elimina')}
-                  onPress={() => setDeleting(true)}
-                />
-              )
-            ) : (
-              <Text testID="fcd-delete-hint" style={{ color: th.text2, fontSize: 13 }}>
-                {t('fc.app_elimina_solo_vuota')}
-              </Text>
-            )}
-          </Card>
-        ) : null}
-
         {virtual ? null : noteOpen || hasNote ? (
           <View
             testID="fcd-note-card"
@@ -2011,6 +1730,51 @@ export default function DeckScreen() {
         </Sheet>
       ) : null}
 
+      {virtual || !settings ? null : (
+        <DeckEditSheet
+          visible
+          openParent={moving}
+          deck={deck}
+          decks={decks}
+          branch={new Set(deckBranch(decks, id))}
+          autoIcon={autoIcon}
+          canDelete={!!data.canDelete}
+          onClose={() => {
+            setSettings(false);
+            setMoving(false);
+          }}
+          onSave={(e) => {
+            repo.updateDeck(id, {
+              name: e.name,
+              color: e.color,
+              icon: e.icon,
+              exam_date: e.exam_date,
+            });
+            if (e.parent !== deck.parent_uuid) repo.moveDeck(id, e.parent);
+            setSettings(false);
+            setMoving(false);
+            changed();
+          }}
+          onPin={(v) => {
+            repo.setPinned(id, v);
+            changed();
+          }}
+          onArchive={(v) => {
+            repo.setArchived(id, v);
+            changed();
+          }}
+          onAddSub={() => {
+            setSettings(false);
+            setMoving(false);
+            setSubOpen(true);
+          }}
+          onDelete={() => {
+            repo.removeDeck(id);
+            changed();
+            router.back();
+          }}
+        />
+      )}
       <DeckViewSheet
         visible={sheet}
         color={deck.color}

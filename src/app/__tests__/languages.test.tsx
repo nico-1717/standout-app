@@ -296,15 +296,17 @@ describe('Deck page (the same page as a study category)', () => {
     await fireEvent.press(screen.getByTestId('fcd-settings'));
     await fireEvent.press(screen.getByTestId('fcd-edit-deck'));
     await fireEvent.changeText(screen.getByTestId('fcd-name'), 'Eat');
-    await fireEvent(screen.getByTestId('fcd-name'), 'blur');
-    expect(languages.deck(deck)!.name).toBe('Eat');
     await fireEvent.press(screen.getByTestId('fcd-color-FF3B30'));
-    expect(languages.deck(deck)).toMatchObject({ color: '#FF3B30', color_edited: 1 });
-    await fireEvent(screen.getByTestId('fcd-pin-switch'), 'valueChange', true);
+    await fireEvent.press(screen.getByTestId('fcd-pin'));
     expect(languages.deck(deck)!.pinned).toBe(1);
+    await fireEvent.press(screen.getByTestId('fcd-edit-save'));
+    expect(languages.deck(deck)!.name).toBe('Eat');
+    expect(languages.deck(deck)).toMatchObject({ color: '#FF3B30', color_edited: 1 });
 
     // with a word inside it cannot be deleted
     await again();
+    await fireEvent.press(screen.getByTestId('fcd-settings'));
+    await fireEvent.press(screen.getByTestId('fcd-edit-deck'));
     expect(screen.getByTestId('fcd-delete-hint')).toBeTruthy();
     expect(screen.queryByTestId('fcd-delete')).toBeNull();
     languages.removeWord(w);
