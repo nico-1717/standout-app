@@ -18,6 +18,8 @@ export interface PdfChoice {
   sort: CardSort;
   show: PdfShow;
   paper: 'screen' | 'white';
+  /** a PDF (as on screen) or a plain text file with all the information */
+  format: 'pdf' | 'txt';
 }
 
 const STATUS_LABELS: Record<FcViewStatus, string> = {
@@ -80,6 +82,9 @@ export function DeckPdfSheet(p: {
     setFailed('');
   }
   const n = p.count(choice);
+  const txt = choice.format === 'txt';
+  // the text file needs no PDF maker: only the PDF waits for the new build
+  const available = txt || p.available;
   const set = (patch: Partial<PdfChoice>) => setChoice((c) => ({ ...c, ...patch }));
   const setShow = (k: keyof PdfShow, v: boolean) =>
     setChoice((c) => ({ ...c, show: { ...c.show, [k]: v } }));
@@ -167,7 +172,7 @@ export function DeckPdfSheet(p: {
   );
 
   const create = async () => {
-    if (busy || !n || !p.available) return;
+    if (busy || !n || !available) return;
     setBusy(true);
     setFailed('');
     const problem = await p.onCreate(choice);
@@ -178,13 +183,13 @@ export function DeckPdfSheet(p: {
   return (
     <Sheet
       visible={p.visible}
-      title={t('fc.pdf_esporta')}
+      title={t(txt ? 'fc.txt_esporta' : 'fc.pdf_esporta')}
       th={ht}
       onClose={p.onClose}
       testID="fcd-pdf-sheet"
       footer={
         <View style={{ flex: 1, gap: 8 }}>
-          {!p.available ? (
+          {!available ? (
             <Text
               testID="fcd-pdf-update"
               style={{ color: th.text2, fontSize: 13.5, textAlign: 'center' }}
@@ -194,7 +199,7 @@ export function DeckPdfSheet(p: {
           ) : failed ? (
             <View testID="fcd-pdf-failed" style={{ gap: 2 }}>
               <Text style={{ color: th.red, fontSize: 13.5, textAlign: 'center' }}>
-                {t('fc.pdf_errore')}
+                {t(txt ? 'fc.txt_errore' : 'fc.pdf_errore')}
               </Text>
               <Text style={{ color: th.text3, fontSize: 11.5, textAlign: 'center' }}>{failed}</Text>
             </View>
@@ -209,7 +214,7 @@ export function DeckPdfSheet(p: {
           <Pressable
             testID="fcd-pdf-create"
             accessibilityRole="button"
-            accessibilityState={{ disabled: busy || !n || !p.available, busy }}
+            accessibilityState={{ disabled: busy || !n || !available, busy }}
             onPress={() => void create()}
             style={({ pressed }) => ({
               flexDirection: 'row',
@@ -219,17 +224,17 @@ export function DeckPdfSheet(p: {
               alignItems: 'center',
               justifyContent: 'center',
               backgroundColor: p.color,
-              opacity: !n || !p.available ? 0.45 : 1,
+              opacity: !n || !available ? 0.45 : 1,
               transform: [{ scale: pressed && n ? 0.97 : 1 }],
             })}
           >
             {busy ? <ActivityIndicator color="#fff" /> : null}
             <Text style={{ color: '#fff', fontSize: 16, fontWeight: '800' }}>
               {busy
-                ? t('fc.pdf_creando')
+                ? t(txt ? 'fc.txt_creando' : 'fc.pdf_creando')
                 : n === 1
-                  ? t('fc.pdf_crea_una')
-                  : t('fc.pdf_crea', { n })}
+                  ? t(txt ? 'fc.txt_crea_una' : 'fc.pdf_crea_una')
+                  : t(txt ? 'fc.txt_crea' : 'fc.pdf_crea', { n })}
             </Text>
           </Pressable>
         </View>
@@ -241,7 +246,7 @@ export function DeckPdfSheet(p: {
         showsVerticalScrollIndicator={false}
       >
         <Text style={{ color: th.text2, fontSize: 13.5 }}>
-          {t('fc.pdf_esporta_txt')}. {t('fc.pdf_intere')}
+          {txt ? t('fc.txt_esporta_txt') : `${t('fc.pdf_esporta_txt')}. ${t('fc.pdf_intere')}`}
         </Text>
 
         {label(t('fc.vis_quali_carte'))}
@@ -286,19 +291,23 @@ export function DeckPdfSheet(p: {
           {toggle('examples', t('fc.pdf_esempi'))}
           {p.vocab ? toggle('notes', t('fc.pdf_note')) : toggle('subcards', t('fc.pdf_sottocarte'))}
           {toggle('level', t('fc.pdf_livello'))}
-          {toggle('images', t('fc.pdf_immagini'))}
+          {txt ? null : toggle('images', t('fc.pdf_immagini'))}
           {toggle('marks', t('fc.pdf_segni'))}
         </View>
 
-        {label(t('fc.pdf_colori'))}
-        {chips(
-          'fcd-pdf-paper',
-          choice.paper,
-          [
-            ['screen', t('fc.pdf_come_schermo')],
-            ['white', t('fc.pdf_carta_bianca')],
-          ] as const,
-          (v) => set({ paper: v }),
+        {txt ? null : (
+          <>
+            {label(t('fc.pdf_colori'))}
+            {chips(
+              'fcd-pdf-paper',
+              choice.paper,
+              [
+                ['screen', t('fc.pdf_come_schermo')],
+                ['white', t('fc.pdf_carta_bianca')],
+              ] as const,
+              (v) => set({ paper: v }),
+            )}
+          </>
         )}
         <View style={{ height: 12 }} />
       </ScrollView>

@@ -28,6 +28,8 @@ jest.mock('@/core/media/pickImage', () => ({ pickImage: jest.fn() }));
 const mockExportPdf = jest.fn(async (_html: string, _name: string) => undefined);
 let mockCanPdf = true;
 const mockSharePdf = jest.fn(async (_uri: string) => undefined);
+const mockExportText = jest.fn((_text: string, _name: string) => undefined);
+const mockShareText = jest.fn(async (_uri: string) => undefined);
 jest.mock('@/features/flashcards/exportDeckPdf', () => ({
   canMakePdf: () => mockCanPdf,
   makeDeckPdf: async (html: string, name: string) => {
@@ -35,6 +37,11 @@ jest.mock('@/features/flashcards/exportDeckPdf', () => ({
     return 'file:///cache/Chem.pdf';
   },
   shareDeckPdf: (uri: string) => mockSharePdf(uri),
+  makeDeckText: (text: string, name: string) => {
+    mockExportText(text, name);
+    return 'file:///cache/Chem.txt';
+  },
+  shareDeckText: (uri: string) => mockShareText(uri),
 }));
 const mockTrigger = jest.fn();
 
@@ -853,6 +860,41 @@ describe('category page', () => {
       await new Promise((r) => setTimeout(r, 500));
     });
     expect(mockSharePdf).toHaveBeenCalledWith('file:///cache/Chem.pdf');
+  });
+
+  test('Export as text: every card with its answer, as a .txt shared after the sheet closes', async () => {
+    const { flashcards, study } = setup();
+    const id = flashcards.createDeck({ name: 'Chem' })!;
+    const a = flashcards.addCard(id, 'Acid?', 'pH < 7')!;
+    flashcards.addCard(id, 'Base?', 'pH > 7');
+    study.setLearnt(a, false, true);
+    mockParams = { id };
+    mockCanPdf = false; // the text file does not need the PDF maker
+    mockExportText.mockClear();
+    mockShareText.mockClear();
+    await render(wrap(<DeckScreen />));
+    await fireEvent.press(screen.getByTestId('fcd-settings'));
+    await fireEvent.press(screen.getByTestId('fcd-txt'));
+    expect(screen.getByTestId('fcd-pdf-sheet')).toBeTruthy();
+    expect(screen.queryByTestId('fcd-pdf-paper-white')).toBeNull();
+    expect(screen.queryByTestId('fcd-pdf-show-images')).toBeNull();
+    expect(screen.getByTestId('fcd-pdf-create')).toHaveTextContent(
+      'Create the text file · 2 cards',
+    );
+    await fireEvent.press(screen.getByTestId('fcd-pdf-create'));
+    expect(mockExportText).toHaveBeenCalledTimes(1);
+    const [text, name] = mockExportText.mock.calls[0]!;
+    expect(name).toBe('Chem');
+    expect(text).toContain('1. Acid?');
+    expect(text).toContain('Answer: pH < 7');
+    expect(text).toContain('Learned');
+    expect(text).toContain('2. Base?');
+    expect(screen.queryByTestId('fcd-pdf-sheet')).toBeNull();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 500));
+    });
+    expect(mockShareText).toHaveBeenCalledWith('file:///cache/Chem.txt');
+    mockCanPdf = true;
   });
 
   test('Export as PDF: the deck notes can be left out', async () => {

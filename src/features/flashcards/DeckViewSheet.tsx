@@ -33,6 +33,7 @@ export function DeckViewSheet(p: {
   onBigEdit?: () => void;
   onEditDeck?: () => void;
   onPdf: () => void;
+  onText: () => void;
   onClose: () => void;
 }) {
   const th = useTheme();
@@ -296,6 +297,27 @@ export function DeckViewSheet(p: {
                   <Text style={{ color: '#fff', fontSize: 10.5, fontWeight: '900' }}>PDF</Text>
                 </View>
                 {title(t('fc.pdf_esporta'), t('fc.pdf_esporta_txt'))}
+                <Glyph name="chev" size={16} color={th.text3} stroke={2.4} />
+              </Pressable>
+              <Pressable
+                testID="fcd-txt"
+                accessibilityRole="button"
+                onPress={p.onText}
+                style={[row, { marginTop: 8 }]}
+              >
+                <View
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 10,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: '#8E8E93',
+                  }}
+                >
+                  <Text style={{ color: '#fff', fontSize: 10.5, fontWeight: '900' }}>TXT</Text>
+                </View>
+                {title(t('fc.txt_esporta'), t('fc.txt_esporta_txt'))}
                 <Glyph name="chev" size={16} color={th.text3} stroke={2.4} />
               </Pressable>
             </View>

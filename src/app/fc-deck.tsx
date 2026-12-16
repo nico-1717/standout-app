@@ -37,8 +37,15 @@ import { DeckCardSide } from '@/features/flashcards/DeckCardSide';
 import { DeckExamples } from '@/features/flashcards/DeckExamples';
 import { DeckViewSheet } from '@/features/flashcards/DeckViewSheet';
 import { DEFAULT_PDF_SHOW, DeckPdfSheet, type PdfChoice } from '@/features/flashcards/DeckPdfSheet';
-import { deckPdfHtml, type PdfCard } from '@/features/flashcards/deckPdf';
-import { canMakePdf, makeDeckPdf, shareDeckPdf } from '@/features/flashcards/exportDeckPdf';
+import { deckPdfHtml, type PdfCard, type PdfDeck } from '@/features/flashcards/deckPdf';
+import { deckText, type TextWords } from '@/features/flashcards/deckText';
+import {
+  canMakePdf,
+  makeDeckPdf,
+  makeDeckText,
+  shareDeckPdf,
+  shareDeckText,
+} from '@/features/flashcards/exportDeckPdf';
 import { cardImageUrl, exampleImageUrl, vocabImageUrl } from '@/features/flashcards/media';
 import { pdfLook } from '@/features/flashcards/pdfLook';
 import { FLAG_SVGS } from '@/features/languages/flagSvgs';
@@ -452,46 +459,48 @@ export default function DeckScreen() {
       kids: kids.map((k) => toPdfCard(k, true)),
     };
   };
+  const pdfDeck = (c: PdfChoice): PdfDeck => {
+    const flag = (code: string) => FLAG_SVGS[langEntry(code)?.flag ?? ''] ?? '';
+    return {
+      name: deckName,
+      color: deck.color,
+      iconSvg: deckIconSvg(deckIcon(deck)),
+      notes: deck.notes ? (rich ? noteText(deck.notes) : deck.notes) : '',
+      lang: langCourse
+        ? {
+            learn: {
+              name: langName(langCourse.learn_lang, uiLang, false),
+              flagSvg: flag(langCourse.learn_lang),
+            },
+            known: {
+              name: langName(langCourse.known_lang, uiLang, false),
+              flagSvg: flag(langCourse.known_lang),
+            },
+          }
+        : null,
+      sides: { q: sideLabel('q'), a: sideLabel('a') },
+      cards: pdfCards(c).map((x) => toPdfCard(x, false)),
+    };
+  };
+  const pdfWords = (): TextWords => ({
+    category: t('vocab.cat_categoria'),
+    cards: (n) => (n === 1 ? t('fc.vis_una_carta_n') : t('fc.vis_n_carte', { n })),
+    notesTitle: t('fc.dn_titolo'),
+    learnt: t('fc.cg_learnt'),
+    title: t('fc.vis_titolo'),
+    subcard: t('fc.vis_sotto_carta'),
+    subCount: (n) => t('fc.vis_n_sottocarte', { n }),
+    examples: (n) => t('fc.vis_n_esempi', { n }),
+    meaning: t('fcv.indizio_significato'),
+    level: (l) => t(`fcv.liv_${l}`),
+    footer: t('fc.pdf_piede', { data: new Date().toLocaleDateString(i18n.language) }),
+    notes: t('fcv.note'),
+    favourite: t('fchub.app_preferita'),
+  });
   const makePdf = async (c: PdfChoice): Promise<string> => {
+    if (c.format === 'txt') return makeText(c);
     try {
-      const flag = (code: string) => FLAG_SVGS[langEntry(code)?.flag ?? ''] ?? '';
-      const html = deckPdfHtml(
-        {
-          name: deckName,
-          color: deck.color,
-          iconSvg: deckIconSvg(deckIcon(deck)),
-          notes: deck.notes ? (rich ? noteText(deck.notes) : deck.notes) : '',
-          lang: langCourse
-            ? {
-                learn: {
-                  name: langName(langCourse.learn_lang, uiLang, false),
-                  flagSvg: flag(langCourse.learn_lang),
-                },
-                known: {
-                  name: langName(langCourse.known_lang, uiLang, false),
-                  flagSvg: flag(langCourse.known_lang),
-                },
-              }
-            : null,
-          sides: { q: sideLabel('q'), a: sideLabel('a') },
-          cards: pdfCards(c).map((x) => toPdfCard(x, false)),
-        },
-        pdfLook(th, c.paper),
-        {
-          category: t('vocab.cat_categoria'),
-          cards: (n) => (n === 1 ? t('fc.vis_una_carta_n') : t('fc.vis_n_carte', { n })),
-          notesTitle: t('fc.dn_titolo'),
-          learnt: t('fc.cg_learnt'),
-          title: t('fc.vis_titolo'),
-          subcard: t('fc.vis_sotto_carta'),
-          subCount: (n) => t('fc.vis_n_sottocarte', { n }),
-          examples: (n) => t('fc.vis_n_esempi', { n }),
-          meaning: t('fcv.indizio_significato'),
-          level: (l) => t(`fcv.liv_${l}`),
-          footer: t('fc.pdf_piede', { data: new Date().toLocaleDateString(i18n.language) }),
-        },
-        c.show,
-      );
+      const html = deckPdfHtml(pdfDeck(c), pdfLook(th, c.paper), pdfWords(), c.show);
       const uri = await makeDeckPdf(html, deckName);
       // the share sheet opens once this sheet has gone (iOS shows one sheet at a time)
       setPdfFrom(null);
@@ -503,6 +512,20 @@ export default function DeckScreen() {
       return '';
     } catch (e) {
       return String((e as Error)?.message ?? e).slice(0, 300);
+    }
+  };
+  const makeText = (c: PdfChoice): Promise<string> => {
+    try {
+      const uri = makeDeckText(deckText(pdfDeck(c), pdfWords(), c.show), deckName);
+      setPdfFrom(null);
+      setTimeout(() => {
+        shareDeckText(uri).catch((e: unknown) =>
+          Alert.alert(t('fc.txt_errore'), String((e as Error)?.message ?? e)),
+        );
+      }, 450);
+      return Promise.resolve('');
+    } catch (e) {
+      return Promise.resolve(String((e as Error)?.message ?? e).slice(0, 300));
     }
   };
 
@@ -2068,6 +2091,18 @@ export default function DeckScreen() {
             sort,
             show: DEFAULT_PDF_SHOW,
             paper: 'screen',
+            format: 'pdf',
+          });
+        }}
+        onText={() => {
+          setSheet(false);
+          setPdfFrom({
+            status: filter,
+            level,
+            sort,
+            show: DEFAULT_PDF_SHOW,
+            paper: 'screen',
+            format: 'txt',
           });
         }}
         onClose={() => setSheet(false)}

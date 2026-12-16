@@ -15,14 +15,14 @@ export function canMakePdf(): boolean {
 }
 
 /** A name a file can have (letters of any language, digits, spaces, `. _ -`). */
-export function pdfFileName(deckName: string): string {
+export function pdfFileName(deckName: string, ext = 'pdf'): string {
   const clean = deckName
     .normalize('NFC')
     .replace(/[^\p{L}\p{N} ._-]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 80);
-  return `${clean || 'Deck'}.pdf`;
+  return `${clean || 'Deck'}.${ext}`;
 }
 
 /** The deck page → a PDF file (A4, no white frame: the page draws its own margins), named after the deck. */
@@ -48,6 +48,28 @@ export async function makeDeckPdf(html: string, deckName: string): Promise<strin
 export async function shareDeckPdf(uri: string): Promise<void> {
   try {
     await Sharing.shareAsync(uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf' });
+  } finally {
+    try {
+      const f = new File(uri);
+      if (f.exists) f.delete();
+    } catch {
+      /* already gone */
+    }
+  }
+}
+
+/** The deck as text → a .txt file named after the deck (UTF-8, with a BOM so every app reads the accents right). */
+export function makeDeckText(text: string, deckName: string): string {
+  const file = new File(Paths.cache, pdfFileName(deckName, 'txt'));
+  file.create({ overwrite: true });
+  file.write('\uFEFF' + text);
+  return file.uri;
+}
+
+/** The share sheet with the text file: save to Files, send, open in Notes. The copy in the cache goes afterwards. */
+export async function shareDeckText(uri: string): Promise<void> {
+  try {
+    await Sharing.shareAsync(uri, { mimeType: 'text/plain', UTI: 'public.plain-text' });
   } finally {
     try {
       const f = new File(uri);
