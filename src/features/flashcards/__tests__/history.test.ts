@@ -186,7 +186,8 @@ describe('the road to 100% in the history', () => {
     expect(chain(s, g)).toMatchObject({ state: 'aperta', climb: [50], toFix: 2, lastUuid: g });
     const r1 = review(s, g, 1); // 2 carte da ripassare, 1 sbagliata
     const c = chain(s, g);
-    expect(c).toMatchObject({ state: 'aperta', climb: [50, 50], toFix: 1, lastUuid: r1 });
+    // 2 right in the game + 1 fixed in the review = 3 of 4: the climb shows the progress, not the review's own 50%
+    expect(c).toMatchObject({ state: 'aperta', climb: [50, 75], toFix: 1, lastUuid: r1 });
   });
 
   test('a review without mistakes wins the game', () => {

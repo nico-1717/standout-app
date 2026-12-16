@@ -138,7 +138,7 @@ export function summarize(rows: HistoryEntry[]): {
 export interface HistoryChain {
   /** 'perfetta' = senza errori al primo colpo; 'conquistata' = un ripasso finito senza errori; 'aperta' = ci sono ancora errori; null = niente di finito */
   state: 'perfetta' | 'conquistata' | 'aperta' | null;
-  /** la precisione di ogni passo (la partita, poi i ripassi con risposte), in ordine */
+  /** the game's %, then after each review (with answers) how much of the game is right by then: never down */
   climb: (number | null)[];
   /** gli errori rimasti nell'ultimo passo finito */
   toFix: number;
@@ -161,9 +161,18 @@ export function chainOf(e: HistoryEntry): HistoryChain {
   else if (e.resume === null && e.wrong === 0 && e.correct > 0) state = 'perfetta';
   else if (last.wrong === 0 && last.game.uuid !== e.game.uuid) state = 'conquistata';
   else state = 'aperta';
+  // the climb: how much of the game you know after each step. The game's own %, then after every review the share
+  // of the game's answers now right (the ones right in the game + those fixed in the reviews so far): it only goes up
+  const base = e.correct + e.wrong;
+  let fixed = e.correct;
+  const climb = members.map((m, i) => {
+    if (i === 0 || !base) return pct(m);
+    fixed += m.correct;
+    return Math.min(100, Math.round((fixed / base) * 100));
+  });
   return {
     state,
-    climb: members.map(pct),
+    climb,
     toFix: last ? last.wrong : 0,
     lastUuid: last ? last.game.uuid : e.game.uuid,
     suspended: members.some((m) => m.resume !== null) || e.retries.some((r) => r.resume !== null),
