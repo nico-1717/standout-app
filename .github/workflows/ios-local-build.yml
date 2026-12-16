@@ -48,7 +48,9 @@ jobs:
         run: |
           grep -n -B4 -A14 -E "error:|\*\* BUILD FAILED|❌|Error:" build.log | head -250 || true
       - name: Send to TestFlight
-        run: eas submit --platform ios --profile production --path "$RUNNER_TEMP/app.ipa" --non-interactive
+        # --no-wait: the upload is done when the submission is scheduled; Expo's queue then sends it to TestFlight
+        # (waiting for that queue once kept this job busy for an hour)
+        run: eas submit --platform ios --profile production --path "$RUNNER_TEMP/app.ipa" --non-interactive --no-wait
       - name: Remember which native version is built
         run: |
           RT="$(npx expo-updates runtimeversion:resolve --platform ios | jq -r .runtimeVersion)"
