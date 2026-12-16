@@ -163,8 +163,70 @@ export function vocabSource(s: Services, course: string): DeckSource {
   };
 }
 
+/** The Favourites category: `fav:` for study, `fav:<course>` for a language course. */
+export const FAV_PREFIX = 'fav:';
+export const favDeckId = (course: string | null): string => `${FAV_PREFIX}${course ?? ''}`;
+export const isFavDeck = (id: string): boolean => id.startsWith(FAV_PREFIX);
+/** the gold of the star */
+export const FAV_COLOR = '#FFB800';
+
+/**
+ * The Favourites category: not a real one, it gathers the cards with the star (or with a sub-card with the star)
+ * from every category, in the order of the categories. Read-only as a category: nothing can be added to it, renamed
+ * or deleted; the cards themselves work as anywhere (open, star, learned, move).
+ */
+export function favoritesSource(s: Services, id: string): DeckSource {
+  const course = id.slice(FAV_PREFIX.length) || null;
+  const base = course ? vocabSource(s, course) : studySource(s);
+  const all = (): Card[] =>
+    course
+      ? s.languages.courseWords(course).map(wordCard)
+      : base.decks().flatMap((d) => base.cards(d.uuid));
+  const favCards = (): Card[] => {
+    const favs = base.favorites();
+    return all().filter(
+      (c) =>
+        favs.has(c.uuid) ||
+        (c.is_father ? base.subcards(c.uuid).some((k) => favs.has(k.uuid)) : false),
+    );
+  };
+  const deck: Deck = {
+    uuid: id,
+    parent_uuid: null,
+    name: '★',
+    color: FAV_COLOR,
+    color_edited: 1,
+    archived: 0,
+    icon: 'stella',
+    notes: null,
+    pinned: 0,
+    exam_date: null,
+  };
+  return {
+    ...base,
+    deck: (d) => (d === id ? deck : base.deck(d)),
+    cards: (d) => (d === id ? favCards() : base.cards(d)),
+    childCounts: (d) => {
+      if (d !== id) return base.childCounts(d);
+      return new Map(
+        favCards()
+          .filter((c) => c.is_father)
+          .map((c) => [c.uuid, base.subcards(c.uuid).length] as const),
+      );
+    },
+    canDeleteDeck: () => false,
+    branchCardCount: (d) => (d === id ? favCards().length : base.branchCardCount(d)),
+    updateDeck: (d, p) => (d === id ? false : base.updateDeck(d, p)),
+    removeDeck: (d) => (d === id ? false : base.removeDeck(d)),
+    moveDeck: (d, p) => (d === id ? false : base.moveDeck(d, p)),
+    setPinned: (d, on) => (d === id ? undefined : base.setPinned(d, on)),
+    setArchived: (d, on) => (d === id ? undefined : base.setArchived(d, on)),
+  };
+}
+
 /** The source of a category: a language one when the uuid is a language category, otherwise study. */
 export function sourceForDeck(s: Services, id: string): DeckSource {
+  if (isFavDeck(id)) return favoritesSource(s, id);
   const lang = s.languages.deck(id);
   return lang ? vocabSource(s, lang.course_uuid) : studySource(s);
 }

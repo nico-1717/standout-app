@@ -42,6 +42,8 @@ export const PAUSE_MAX_SECONDS = 300;
 /** Chi tiene a mente le parole imparate e i record: lo studio (StudyRepo) o un corso di lingua. */
 export interface GameStore {
   learnt(): Set<string>;
+  /** the cards and sub-cards marked with the star */
+  favorites(): Set<string>;
   setLearnt(targetUuid: string, isChild: boolean, on: boolean): unknown;
   bumpRecord(
     kind: string,
@@ -104,7 +106,8 @@ export function directionAt(type: string, gameUuid: string, position: number): '
   return (h + position) % 2 === 0 ? 'w2t' : 't2w';
 }
 
-export type GameStatus = 'all' | '1' | '0';
+/** which cards: all, learned, to learn, or the favourites (★: a card, or a card with a favourite sub-card) */
+export type GameStatus = 'all' | '1' | '0' | 'fav';
 export type GameOrder = 'in_order' | 'random';
 export type Grade = 'correct' | 'wrong' | 'learnt';
 
@@ -961,6 +964,10 @@ export class GameRepo {
    */
   private statusFilter(status: GameStatus, kids: Map<string, string[]>): (c: CardLite) => boolean {
     if (status === 'all') return () => true;
+    if (status === 'fav') {
+      const favs = this.study.favorites();
+      return (c) => favs.has(c.uuid) || (kids.get(c.uuid) ?? []).some((k) => favs.has(k));
+    }
     const learnt = this.study.learnt();
     const isTitle = (c: CardLite): boolean => this.isTitle(c, kids.get(c.uuid)?.length ?? 0);
     return (c) => {
@@ -1001,11 +1008,11 @@ export class GameRepo {
     const decks = this.knownDecks(decksIn);
     // asked for something, but none of it is there: nothing (not «all»)
     if (decksIn.length && !decks.length)
-      return { status: { '0': 0, '1': 0, all: 0 }, levels: perLevel, cards: [] };
+      return { status: { '0': 0, '1': 0, all: 0, fav: 0 }, levels: perLevel, cards: [] };
     const kids = this.childrenByParent();
     const cards = this.cardsFor(decks);
-    const counts = { '0': 0, '1': 0, all: 0 } as Record<GameStatus, number>;
-    for (const st of ['0', '1', 'all'] as GameStatus[])
+    const counts = { '0': 0, '1': 0, all: 0, fav: 0 } as Record<GameStatus, number>;
+    for (const st of ['0', '1', 'all', 'fav'] as GameStatus[])
       counts[st] = cards.filter(this.statusFilter(st, kids)).length;
     const hist = this.histories();
     const out: { uuid: string; level: Level }[] = [];
@@ -1205,7 +1212,9 @@ export class GameRepo {
         .map((r) => r.card_uuid),
     );
     const status: GameStatus =
-      g.card_status === 'all' || g.card_status === '1' ? g.card_status : '0';
+      g.card_status === 'all' || g.card_status === '1' || g.card_status === 'fav'
+        ? g.card_status
+        : '0';
     const passes = this.statusFilter(status, this.childrenByParent());
     const rank = new Map(decks.map((d, i) => [d, i]));
     return this.cardsFor(decks)

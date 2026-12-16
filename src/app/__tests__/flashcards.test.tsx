@@ -174,6 +174,59 @@ describe('categories list', () => {
   });
 });
 
+describe('favourites', () => {
+  test('the Favourites category: on top of the list when there are some, opens every starred card', async () => {
+    const { flashcards, study } = setup();
+    const a = flashcards.createDeck({ name: 'Chem' })!;
+    const b = flashcards.createDeck({ name: 'Bio' })!;
+    const c1 = flashcards.addCard(a, 'Acid?', 'pH < 7')!;
+    flashcards.addCard(a, 'Base?', 'pH > 7');
+    const c3 = flashcards.addCard(b, 'Cell?', 'Unit of life')!;
+    await render(wrap(<FlashcardsScreen />));
+    expect(screen.queryByTestId('fc-favorites')).toBeNull();
+    study.setFavorite(c1, false, true);
+    study.setFavorite(c3, false, true);
+    mockVersion += 1;
+    await screen.rerender(wrap(<FlashcardsScreen />));
+    expect(screen.getByTestId('fc-favorites-count')).toHaveTextContent('2');
+    await fireEvent.press(screen.getByTestId('fc-favorites'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/fc-deck', params: { id: 'fav:' } });
+
+    mockParams = { id: 'fav:' };
+    await render(wrap(<DeckScreen />));
+    expect(screen.getByTestId('fcd-crumb-current')).toHaveTextContent('Favorites');
+    expect(screen.getByTestId(`fcd-card-${c1}`)).toBeTruthy();
+    expect(screen.getByTestId(`fcd-card-${c3}`)).toBeTruthy();
+    expect(screen.getAllByTestId(/^fcd-card-/)).toHaveLength(2);
+    // nothing to add, rename or note here
+    expect(screen.queryByTestId('fcd-add-card')).toBeNull();
+    expect(screen.queryByTestId('fcd-crumb-edit')).toBeNull();
+    expect(screen.queryByTestId('fcd-sub-new')).toBeNull();
+    expect(screen.queryByTestId('fcd-note-add')).toBeNull();
+    // Play: every category, only the favourites
+    await fireEvent.press(screen.getByTestId('fcd-play'));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: '/fc-setup', params: { status: 'fav' } });
+  });
+
+  test('the deck filter has the favourites', async () => {
+    const { flashcards, study } = setup();
+    const a = flashcards.createDeck({ name: 'Chem' })!;
+    const c1 = flashcards.addCard(a, 'Acid?', 'pH < 7')!;
+    const c2 = flashcards.addCard(a, 'Base?', 'pH > 7')!;
+    study.setFavorite(c2, false, true);
+    mockParams = { id: a };
+    await render(wrap(<DeckScreen />));
+    await fireEvent.press(screen.getByTestId('fcd-settings'));
+    await fireEvent.press(screen.getByTestId('fcd-status'));
+    await fireEvent.press(screen.getByTestId('fcd-status-fav'));
+    expect(mockUpdatePrefs).toHaveBeenLastCalledWith({ fcViewStatus: 'fav' });
+    await screen.rerender(wrap(<DeckScreen />));
+    expect(screen.queryByTestId(`fcd-card-${c1}`)).toBeNull();
+    expect(screen.getByTestId(`fcd-card-${c2}`)).toBeTruthy();
+    mockUpdatePrefs({ fcViewStatus: 'all' });
+  });
+});
+
 describe('grid view', () => {
   test('the toggle shows folder squares; a square with kids goes down, the arrow opens it', async () => {
     const { flashcards } = setup();

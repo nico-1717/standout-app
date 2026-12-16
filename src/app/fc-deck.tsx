@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { useApp } from '@/core/app/AppProvider';
 import { useTheme, type Theme } from '@/core/theme/ThemeProvider';
 import { CardViewer } from '@/features/flashcards/CardViewer';
-import { sourceForDeck } from '@/features/flashcards/deckSource';
+import { isFavDeck, sourceForDeck } from '@/features/flashcards/deckSource';
 import { PasteImport } from '@/features/flashcards/PasteImport';
 import { MAX_LINK_JOBS, attachLinkImages, type LinkJob } from '@/features/flashcards/linkImages';
 import type { ImportedCard } from '@/features/flashcards/smartImport';
@@ -207,6 +207,9 @@ export default function DeckScreen() {
     subLevels,
     examples,
   } = data;
+  // the Favourites category: every card with the star; nothing to rename, add or delete here
+  const virtual = isFavDeck(id);
+  const deckName = virtual ? t('fc.gm_preferiti') : deck.name;
   const filter = localPrefs.fcViewStatus;
   const passes =
     filter === 'dup'
@@ -315,7 +318,14 @@ export default function DeckScreen() {
   const playHere = () =>
     router.push({
       pathname: '/fc-setup',
-      params: course ? { preselect: id, course } : { preselect: id },
+      // the Favourites: every category, only the cards with the star
+      params: virtual
+        ? course
+          ? { status: 'fav', course }
+          : { status: 'fav' }
+        : course
+          ? { preselect: id, course }
+          : { preselect: id },
     });
   const autoIcon = iconFromName(deck.name);
 
@@ -446,7 +456,7 @@ export default function DeckScreen() {
       const flag = (code: string) => FLAG_SVGS[langEntry(code)?.flag ?? ''] ?? '';
       const html = deckPdfHtml(
         {
-          name: deck.name,
+          name: deckName,
           color: deck.color,
           iconSvg: deckIconSvg(deckIcon(deck)),
           notes: deck.notes ? (rich ? noteText(deck.notes) : deck.notes) : '',
@@ -481,7 +491,7 @@ export default function DeckScreen() {
         },
         c.show,
       );
-      await exportDeckPdf(html, deck.name);
+      await exportDeckPdf(html, deckName);
       return true;
     } catch {
       return false;
@@ -773,9 +783,9 @@ export default function DeckScreen() {
                 numberOfLines={1}
                 style={{ color: '#fff', fontSize: 16, fontWeight: '800', letterSpacing: -0.2 }}
               >
-                {deck.name}
+                {deckName}
               </Text>
-              {linkedPrj ? (
+              {virtual ? null : linkedPrj ? (
                 <Pressable
                   testID="fcd-project"
                   accessibilityRole="button"
@@ -943,22 +953,24 @@ export default function DeckScreen() {
                 testID="fcd-crumb-current"
                 style={{ color: tone.color, fontSize: 13.5, fontWeight: '800' }}
               >
-                {deck.name}
+                {deckName}
               </Text>
             </View>
-            <Pressable
-              testID="fcd-crumb-edit"
-              accessibilityRole="button"
-              accessibilityLabel={t('fc.vis_cambia_padre')}
-              hitSlop={6}
-              onPress={() => {
-                setSettings(true);
-                setMoving(true);
-              }}
-              style={{ width: 30, height: 30, alignItems: 'center', justifyContent: 'center' }}
-            >
-              <Glyph name="pencil" size={16} color={th.text2} stroke={2.2} />
-            </Pressable>
+            {virtual ? null : (
+              <Pressable
+                testID="fcd-crumb-edit"
+                accessibilityRole="button"
+                accessibilityLabel={t('fc.vis_cambia_padre')}
+                hitSlop={6}
+                onPress={() => {
+                  setSettings(true);
+                  setMoving(true);
+                }}
+                style={{ width: 30, height: 30, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <Glyph name="pencil" size={16} color={th.text2} stroke={2.2} />
+              </Pressable>
+            )}
           </ScrollView>
           <RoundBtn
             th={th}
@@ -973,16 +985,20 @@ export default function DeckScreen() {
             }
             onPress={() => setSheet(true)}
           />
-          <RoundBtn
-            th={th}
-            testID="fcd-add-card"
-            label={t('fc.app_aggiungi_carta')}
-            glyph="plus"
-            tone={{ from: '#FFAA4D', to: '#FF6B2C', shadow: 'rgba(255,122,26,.6)' }}
-            onPress={() =>
-              vocab ? setAdding(true) : router.push({ pathname: '/fc-card', params: { deck: id } })
-            }
-          />
+          {virtual ? null : (
+            <RoundBtn
+              th={th}
+              testID="fcd-add-card"
+              label={t('fc.app_aggiungi_carta')}
+              glyph="plus"
+              tone={{ from: '#FFAA4D', to: '#FF6B2C', shadow: 'rgba(255,122,26,.6)' }}
+              onPress={() =>
+                vocab
+                  ? setAdding(true)
+                  : router.push({ pathname: '/fc-card', params: { deck: id } })
+              }
+            />
+          )}
           <RoundBtn
             th={th}
             testID="fcd-play"
@@ -1463,7 +1479,7 @@ export default function DeckScreen() {
           </Card>
         ) : null}
 
-        {noteOpen || hasNote ? (
+        {virtual ? null : noteOpen || hasNote ? (
           <View
             testID="fcd-note-card"
             style={{
@@ -1743,7 +1759,7 @@ export default function DeckScreen() {
             ) : null}
           </View>
         ) : null}
-        {!subOpen ? (
+        {!subOpen && !virtual ? (
           <Pressable
             testID="fcd-sub-new"
             accessibilityRole="button"
@@ -1998,15 +2014,23 @@ export default function DeckScreen() {
         onStatus={(v) => updateLocalPrefs({ fcViewStatus: v })}
         onFullCards={(v) => updateLocalPrefs({ fcFullCards: v })}
         onFullExamples={(v) => updateLocalPrefs({ fcFullExamples: v })}
-        onBigEdit={() => {
-          setSheet(false);
-          if (vocab) setPasting(true);
-          else router.push({ pathname: '/fc-insert', params: { deck: id } });
-        }}
-        onEditDeck={() => {
-          setSheet(false);
-          setSettings(true);
-        }}
+        onBigEdit={
+          virtual
+            ? undefined
+            : () => {
+                setSheet(false);
+                if (vocab) setPasting(true);
+                else router.push({ pathname: '/fc-insert', params: { deck: id } });
+              }
+        }
+        onEditDeck={
+          virtual
+            ? undefined
+            : () => {
+                setSheet(false);
+                setSettings(true);
+              }
+        }
         onPdf={() => {
           setSheet(false);
           setPdfFrom({

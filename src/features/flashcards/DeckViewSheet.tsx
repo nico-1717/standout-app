@@ -12,6 +12,7 @@ const STATUS_LABELS: Record<FcViewStatus, string> = {
   all: 'fc.vis_tutte_carte',
   '0': 'vocab.vi_da_imparare',
   '1': 'vocab.vi_imparate',
+  fav: 'fc.gm_preferiti',
   dup: 'vocab.vi_duplicati',
 };
 
@@ -28,8 +29,9 @@ export function DeckViewSheet(p: {
   onStatus: (v: FcViewStatus) => void;
   onFullCards: (v: boolean) => void;
   onFullExamples: (v: boolean) => void;
-  onBigEdit: () => void;
-  onEditDeck: () => void;
+  /** not given (the Favourites category): no row */
+  onBigEdit?: () => void;
+  onEditDeck?: () => void;
   onPdf: () => void;
   onClose: () => void;
 }) {
@@ -229,48 +231,52 @@ export function DeckViewSheet(p: {
 
             <View style={{ marginBottom: 18 }}>
               {label(t('fc.vis_strumenti'))}
-              <Pressable
-                testID="fcd-bigedit"
-                accessibilityRole="link"
-                onPress={p.onBigEdit}
-                style={row}
-              >
-                <View
-                  style={{
-                    width: 34,
-                    height: 34,
-                    borderRadius: 10,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: th.green,
-                  }}
+              {p.onBigEdit ? (
+                <Pressable
+                  testID="fcd-bigedit"
+                  accessibilityRole="link"
+                  onPress={p.onBigEdit}
+                  style={row}
                 >
-                  <Glyph name="pencil" size={17} color="#fff" stroke={2.2} />
-                </View>
-                {title(t('fc.vis_big_edit'), t('fc.vis_big_edit_txt'))}
-                <Glyph name="chev" size={16} color={th.text3} stroke={2.4} />
-              </Pressable>
-              <Pressable
-                testID="fcd-edit-deck"
-                accessibilityRole="button"
-                onPress={p.onEditDeck}
-                style={[row, { marginTop: 8 }]}
-              >
-                <View
-                  style={{
-                    width: 34,
-                    height: 34,
-                    borderRadius: 10,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: p.color,
-                  }}
+                  <View
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 10,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: th.green,
+                    }}
+                  >
+                    <Glyph name="pencil" size={17} color="#fff" stroke={2.2} />
+                  </View>
+                  {title(t('fc.vis_big_edit'), t('fc.vis_big_edit_txt'))}
+                  <Glyph name="chev" size={16} color={th.text3} stroke={2.4} />
+                </Pressable>
+              ) : null}
+              {p.onEditDeck ? (
+                <Pressable
+                  testID="fcd-edit-deck"
+                  accessibilityRole="button"
+                  onPress={p.onEditDeck}
+                  style={[row, { marginTop: 8 }]}
                 >
-                  <Glyph name="folder" size={17} color="#fff" stroke={2.2} />
-                </View>
-                {title(t('fc.app_modifica_mazzo'), t('fc.app_modifica_mazzo_txt'))}
-                <Glyph name="chev" size={16} color={th.text3} stroke={2.4} />
-              </Pressable>
+                  <View
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 10,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: p.color,
+                    }}
+                  >
+                    <Glyph name="folder" size={17} color="#fff" stroke={2.2} />
+                  </View>
+                  {title(t('fc.app_modifica_mazzo'), t('fc.app_modifica_mazzo_txt'))}
+                  <Glyph name="chev" size={16} color={th.text3} stroke={2.4} />
+                </Pressable>
+              ) : null}
               <Pressable
                 testID="fcd-pdf"
                 accessibilityRole="button"

@@ -1046,6 +1046,7 @@ export class LanguagesRepo {
   private store(course: string): GameStore {
     return {
       learnt: () => this.learnt(),
+      favorites: () => this.favorites(),
       setLearnt: (t, isChild, on) => this.setLearnt(t, isChild, on),
       bumpRecord: (kind, value, game, lowerWins) =>
         this.bumpRecord(course, kind, value, game, lowerWins),

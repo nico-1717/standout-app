@@ -84,7 +84,8 @@ export default function GameSetupScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { services, version } = useApp();
-  const params = useLocalSearchParams<{ preselect?: string; course?: string }>();
+  // `status=fav`: from the Favourites category (only the cards with the star, of every category)
+  const params = useLocalSearchParams<{ preselect?: string; course?: string; status?: string }>();
   const kit = useMemo(
     () => (services ? kitForCourse(services, params.course) : null),
     [services, params.course],
@@ -96,7 +97,7 @@ export default function GameSetupScreen() {
   const [mixed, setMixed] = useState(false);
   const direction: Direction = mixed ? 'mix' : base;
   const [order, setOrder] = useState<GameOrder>(() => (vocab ? 'random' : 'in_order'));
-  const [status, setStatus] = useState<GameStatus>('0');
+  const [status, setStatus] = useState<GameStatus>(() => (params.status === 'fav' ? 'fav' : '0'));
   const [levels, setLevels] = useState<Level[]>([]);
   // meaning and examples already open on the card (fcvIndiziAperti): a choice saved on the profile
   const [hintsOpen, setHintsOpen] = useState(() => {
@@ -610,6 +611,8 @@ export default function GameSetupScreen() {
                 label: statusLabel('all', t('fc.cg_tutti_stati')),
                 a11y: t('fc.cg_tutti_stati'),
               },
+              // the favourites (★): only the cards with the star
+              { value: 'fav', label: statusLabel('fav', '★'), a11y: t('fc.gm_preferiti') },
             ],
             setStatus,
             false,

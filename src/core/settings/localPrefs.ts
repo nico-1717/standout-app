@@ -19,7 +19,7 @@ export const cleanVoiceRead = (v: unknown): string =>
   typeof v === 'string' && /^[01][12][01][012]$/.test(v) ? v : '1100';
 
 /** Quali carte mostra la vista di un mazzo (il filtro delle impostazioni del sito): tutte, da imparare, imparate, doppie. */
-export const FC_VIEW_STATUSES = ['all', '0', '1', 'dup'] as const;
+export const FC_VIEW_STATUSES = ['all', '0', '1', 'fav', 'dup'] as const;
 export type FcViewStatus = (typeof FC_VIEW_STATUSES)[number];
 export const cleanViewStatus = (v: unknown): FcViewStatus =>
   (FC_VIEW_STATUSES as readonly unknown[]).includes(v) ? (v as FcViewStatus) : 'all';

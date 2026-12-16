@@ -4,6 +4,8 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
+import { FavoritesRow } from '@/features/flashcards/FavoritesRow';
+import { favDeckId, favoritesSource } from '@/features/flashcards/deckSource';
 import { useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
 import { DeckPicker } from '@/features/flashcards/DeckPicker';
@@ -72,6 +74,7 @@ export default function FlashcardsScreen() {
       decks: services.flashcards.decks(),
       counts: services.flashcards.cardCounts(),
       stats: services.games.deckStats(),
+      favs: favoritesSource(services, favDeckId(null)).cards(favDeckId(null)).length,
     };
   }, [services, version]);
   if (!services || !data) return null;
@@ -638,6 +641,13 @@ export default function FlashcardsScreen() {
           <SectionLabel>{t('vocab.cat_categorie')}</SectionLabel>
         ) : null}
 
+        {!found && scope === 'active' && (view !== 'grid' || !folder.length) ? (
+          <FavoritesRow
+            testID="fc-favorites"
+            count={data.favs}
+            onPress={() => router.push({ pathname: '/fc-deck', params: { id: favDeckId(null) } })}
+          />
+        ) : null}
         {found ? (
           found.length ? (
             <Card>

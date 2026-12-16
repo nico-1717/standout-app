@@ -4,6 +4,8 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
+import { FavoritesRow } from '@/features/flashcards/FavoritesRow';
+import { favDeckId, favoritesSource } from '@/features/flashcards/deckSource';
 import { useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
 import {
@@ -71,6 +73,7 @@ export default function LangCourseScreen() {
       words: repo.courseWords(id),
       learnt: repo.learnt(),
       stats: repo.games(id).deckStats(),
+      favs: favoritesSource(services, favDeckId(id)).cards(favDeckId(id)).length,
     };
   }, [services, version, id]);
 
@@ -346,6 +349,13 @@ export default function LangCourseScreen() {
               }
             />
 
+            {scope === 'active' && (view !== 'grid' || !folder.length) ? (
+              <FavoritesRow
+                testID="lcourse-favorites"
+                count={data.favs}
+                onPress={() => openDeck(favDeckId(id))}
+              />
+            ) : null}
             {view === 'grid' ? (
               <DeckGrid
                 prefix="lcourse"

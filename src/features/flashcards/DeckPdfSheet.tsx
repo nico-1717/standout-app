@@ -23,6 +23,7 @@ const STATUS_LABELS: Record<FcViewStatus, string> = {
   all: 'fc.vis_tutte_carte',
   '0': 'vocab.vi_da_imparare',
   '1': 'vocab.vi_imparate',
+  fav: 'fc.gm_preferiti',
   dup: 'vocab.vi_duplicati',
 };
 

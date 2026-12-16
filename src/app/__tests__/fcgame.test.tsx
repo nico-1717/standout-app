@@ -116,6 +116,29 @@ describe('game setup', () => {
     expect(games.game(call.params.game)).not.toBeNull();
   });
 
+  test('only the favourites: from the Favourites category, every category, the starred cards', async () => {
+    const { flashcards, games, study } = setup();
+    const a = flashcards.createDeck({ name: 'A' })!;
+    const b = flashcards.createDeck({ name: 'B' })!;
+    const c1 = flashcards.addCard(a, 'Q1', 'A1')!;
+    flashcards.addCard(a, 'Q2', 'A2');
+    const c3 = flashcards.addCard(b, 'Q3', 'A3')!;
+    study.setFavorite(c1, false, true);
+    study.setFavorite(c3, false, true);
+    mockParams = { status: 'fav' };
+    await render(wrap(<SetupScreen />));
+    expect(screen.getByTestId('fcs-status-fav').props.accessibilityState.selected).toBe(true);
+    expect(screen.getByTestId('fcs-n-fav')).toHaveTextContent('2');
+    expect(screen.getByTestId('fcs-total')).toHaveTextContent('2 cards');
+    await fireEvent.press(screen.getByTestId('fcs-play'));
+    const call = mockReplace.mock.calls.at(-1)![0] as { params: { game: string } };
+    const order = [1, 2, 3].map((n) => games.peekCard(call.params.game, n));
+    expect(new Set(order.slice(0, 2))).toEqual(new Set([c1, c3]));
+    expect(order[2]).toBeNull();
+    expect(games.game(call.params.game)?.card_status).toBe('fav');
+    mockParams = {};
+  });
+
   test('«Hard only» ticks the levels to review; the counts follow', async () => {
     const { db, flashcards, games } = setup();
     const d = flashcards.createDeck({ name: 'A' })!;
