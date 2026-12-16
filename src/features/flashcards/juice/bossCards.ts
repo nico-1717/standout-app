@@ -4,6 +4,10 @@ import type { Target } from '../gameJuice';
 /** Una carta del boss: la domanda, e quello che si scopre con «Mostra». */
 export interface BossCard {
   key: string;
+  /** the card (or sub-card) and its parent card: a miss in the boss is written on it */
+  target: string;
+  isChild: boolean;
+  father: string;
   /** in lingua: il significato da tradurre; in studio: la domanda (testo ricco) */
   prompt: string;
   /** l'esempio con la parola nascosta (solo lingue) */
@@ -29,9 +33,15 @@ export function bossCards(kit: GameKit, game: string, missed: readonly Target[])
   return missed.map((m) => {
     const v = kit.view(game, m.position, m.target, m.isChild);
     const key = `${m.isChild ? 'c' : 'p'}${m.target}`;
+    const who = {
+      target: m.target,
+      isChild: m.isChild,
+      father: kit.games.peekCard(game, m.position) ?? m.target,
+    };
     if (!kit.vocab) {
       return {
         key,
+        ...who,
         prompt: v.question ?? '',
         example: null,
         exampleGap: null,
@@ -48,6 +58,7 @@ export function bossCards(kit: GameKit, game: string, missed: readonly Target[])
     const translation = v.question === word ? (v.answer ?? '') : (v.question ?? '');
     return {
       key,
+      ...who,
       prompt: translation,
       example: v.examples[0]?.text ?? null,
       exampleGap: v.examples[0]?.gap ?? null,

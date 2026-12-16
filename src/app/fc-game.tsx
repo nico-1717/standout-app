@@ -195,6 +195,13 @@ export default function GameScreen() {
   const [voiceOn, setVoiceOn] = useState(false);
   const [introOpen, setIntroOpen] = useState(false);
   const bossControl = useRef<BossControl | null>(null);
+  // the small game where the misses of the boss round open now are written (one per boss round)
+  const bossGame = useRef<string | null>(null);
+  const bossOpen = ck?.phase === 'boss';
+  useEffect(() => {
+    // a new boss round: its misses go into a new small game
+    if (bossOpen) bossGame.current = null;
+  }, [bossOpen, ck?.due.k]);
   // how the boss round ended (read at the end, as on the website)
   const [bossEnd, setBossEnd] = useState<{ got: number; n: number } | null>(null);
   const [bossAt, setBossAt] = useState<{
@@ -1249,9 +1256,18 @@ export default function GameScreen() {
               sound('right', got + 2);
               haptic.tap();
             }}
-            onWrong={() => {
+            onWrong={(card) => {
               sound('wrong');
               haptic.warning();
+              // missed even in the boss: written as a wrong answer, so the card's level goes down
+              if (kit && game)
+                bossGame.current = kit.games.bossMiss(
+                  game,
+                  bossGame.current,
+                  card.target,
+                  card.isChild,
+                  card.father,
+                );
             }}
             onFinish={(got, n) => {
               setBossEnd({ got, n });

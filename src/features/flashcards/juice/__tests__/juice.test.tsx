@@ -188,6 +188,9 @@ describe('boss round', () => {
           cards={[
             {
               key: 'p1',
+              target: 'w1',
+              isChild: false,
+              father: 'w1',
               prompt: 'mi ha aiutato a trovare',
               example: 'She helped me find a flat.',
               exampleGap: null,
@@ -218,6 +221,9 @@ describe('boss round', () => {
   test('missed some: «again» plays only the missed ones, until all are taken', async () => {
     const card = (k: string) => ({
       key: k,
+      target: k,
+      isChild: false,
+      father: k,
       prompt: `Q-${k}`,
       example: null,
       exampleGap: null,

@@ -302,6 +302,45 @@ describe('playing', () => {
     expect(screen.queryByTestId('fcg-road-back')).toBeNull();
   });
 
+  test('a card missed in the boss is written as a wrong answer (its level goes down); a right one is not', async () => {
+    const { games, game, db, c1 } = started();
+    mockParams = { game, position: '1' };
+    await render(wrap(<GameScreen />));
+    await fireEvent.press(screen.getByTestId('fcg-reveal'));
+    await fireEvent.press(screen.getByTestId('fcg-wrong'));
+    await fireEvent(screen.getByLabelText('Game progress'), 'layout', {
+      nativeEvent: { layout: { width: 300, height: 26, x: 0, y: 0 } },
+    });
+    const before = games.histories().get(`p${c1}`)!;
+    expect(before.w).toBe(1);
+    // right in the boss: nothing written
+    await fireEvent.press(screen.getByTestId('fcg-disc-1'));
+    await fireEvent.press(screen.getByTestId('fcg-errors-boss'));
+    await fireEvent.press(screen.getByTestId('fcg-boss-show'));
+    await fireEvent.press(screen.getByTestId('fcg-boss-yes'));
+    await fireEvent.press(screen.getByTestId('fcg-boss-end'));
+    expect(games.histories().get(`p${c1}`)!.w).toBe(1);
+    // missed in the boss: one more wrong, in a small «boss» game of its own
+    await fireEvent.press(screen.getByTestId('fcg-disc-1'));
+    await fireEvent.press(screen.getByTestId('fcg-errors-boss'));
+    await fireEvent.press(screen.getByTestId('fcg-boss-show'));
+    await fireEvent.press(screen.getByTestId('fcg-boss-no'));
+    expect(games.histories().get(`p${c1}`)!.w).toBe(2);
+    const boss = db.all<{ uuid: string; card_status: string; total_father_words: number }>(
+      `SELECT uuid, card_status, total_father_words FROM fc_games WHERE card_status = 'boss'`,
+    );
+    expect(boss).toHaveLength(1);
+    expect(boss[0]!.total_father_words).toBe(1);
+    // «again» in the same boss round: a second miss goes into the same small game
+    await fireEvent.press(screen.getByTestId('fcg-boss-again'));
+    await fireEvent.press(screen.getByTestId('fcg-boss-show'));
+    await fireEvent.press(screen.getByTestId('fcg-boss-no'));
+    expect(games.histories().get(`p${c1}`)!.w).toBe(3);
+    expect(db.all(`SELECT 1 FROM fc_games WHERE card_status = 'boss'`)).toHaveLength(1);
+    // the game itself is untouched
+    expect(games.tally(game)).toMatchObject({ correct: 0, wrong: 1 });
+  });
+
   test('the errors of a stretch offer its boss round again; closing it goes back to the same card', async () => {
     const { games, game } = started();
     mockParams = { game, position: '1' };

@@ -34,7 +34,8 @@ interface BossProps {
   onBurstDone: (id: number) => void;
   /** ogni «L'ho presa» (il numero di quelle prese finora, per il suono) */
   onRight: (got: number) => void;
-  onWrong: () => void;
+  /** each «Missed», with the card */
+  onWrong: (card: BossCard) => void;
   /** alla fine, con quante ne ha prese */
   onFinish: (got: number, total: number) => void;
   onClose: () => void;
@@ -96,8 +97,10 @@ function BossRound({
       setGot(got + 1);
       onRight(got + 1);
     } else {
-      onWrong();
-      if (card) setMissed([...missed, card]);
+      if (card) {
+        onWrong(card);
+        setMissed([...missed, card]);
+      }
     }
     setShown(false);
     setI(i + 1);

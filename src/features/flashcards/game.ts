@@ -1353,6 +1353,7 @@ export class GameRepo {
     target: { card?: string; child?: string },
     answer: string,
     correct: string | null,
+    date: string | null = null,
   ): void {
     const uuid = this.newId();
     const row = {
@@ -1362,7 +1363,7 @@ export class GameRepo {
       correct_answer: correct,
       user_answer: answer,
       position,
-      play_date: null,
+      play_date: date,
     };
     upsertRow(this.db, this.scope.plays, { uuid, ...row });
     enqueue(
@@ -1370,6 +1371,60 @@ export class GameRepo {
       { table: this.scope.plays, uuid, op: 'upsert', isCreate: true, patch: row },
       this.clock(),
     );
+  }
+
+  /**
+   * A card missed again in the boss round: written as a wrong answer, so its level goes down (missed even in the
+   * boss: it is really hard). Right answers in the boss are not written (they come easier there). The misses of one
+   * boss round go into a small game of their own (card_status 'boss', in the history as «Boss round»), created at the
+   * first miss: `bossGame` is that game, or null. Returns the boss game.
+   */
+  bossMiss(
+    parentGame: string,
+    bossGame: string | null,
+    target: string,
+    isChild: boolean,
+    father: string,
+  ): string | null {
+    const parent = this.game(parentGame);
+    if (!parent) return null;
+    let g = bossGame && this.game(bossGame) ? bossGame : null;
+    if (!g) {
+      g = this.createGame(
+        {
+          type: parent.type,
+          card_status: 'boss',
+          game_order: 'random',
+          parent_uuid: null,
+          fathers: 0,
+          total: 0,
+        },
+        this.gameDecks(parentGame),
+        [],
+      );
+    }
+    const game = g;
+    this.db.transaction(() => {
+      const last =
+        this.db.all<{ p: number | null }>(
+          `SELECT MAX(position) AS p FROM ${this.scope.sequence} WHERE game_uuid = ?`,
+          [game],
+        )[0]?.p ?? 0;
+      this.writeSequence(game, [father], last);
+      this.insertPlay(
+        game,
+        last + 1,
+        isChild ? { child: target } : { card: target },
+        'Wrong',
+        null,
+        this.nowStamp(),
+      );
+      const n = last + 1;
+      const patch = { total_father_words: n, total_words_with_children: n, score: 0 };
+      patchRow(this.db, 'fc_games', game, patch);
+      enqueue(this.db, { table: 'fc_games', uuid: game, op: 'upsert', patch }, this.clock());
+    });
+    return game;
   }
 
   /** La carta di una posizione, solo letta (l'anteprima dello swipe: niente righe create). */
