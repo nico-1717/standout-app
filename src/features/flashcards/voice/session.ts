@@ -5,6 +5,7 @@
  */
 import {
   Listener,
+  type EngineResult,
   type FatalReason,
   type ListenerState,
   type SpeechEngine,
@@ -87,7 +88,11 @@ export class VoiceSession {
     this.listener = new Listener(
       d.engine,
       {
-        onResult: (r) => {
+        onResult: (raw) => {
+          // in one long listening session a sentence can go on across cards: what was heard before the card changed
+          // belongs to the old card (on screen and for the commands)
+          const r = this.onlyThisCard(raw);
+          if (!r) return;
           const first = r.alternatives[0];
           // anche le parole a metà frase: si vede subito cosa sta capendo
           if (first) d.onHeard?.(first, r.isFinal);
@@ -96,7 +101,10 @@ export class VoiceSession {
         },
         onState: (s) => {
           // a NEW session (not just the end of a sentence in a long one): the old words are gone
-          if (s === 'listening' && this.listenerState === 'starting') this.brain.newSession();
+          if (s === 'listening' && this.listenerState === 'starting') {
+            this.brain.newSession();
+            this.sentence = { text: '', done: true, card: this.sentence.card, before: '' };
+          }
           this.listenerState = s;
           d.onState?.(s);
         },
@@ -108,6 +116,33 @@ export class VoiceSession {
       undefined,
       this.now,
     );
+  }
+
+  /** The sentence being heard: its text so far, whether it ended, and its part heard before this card. */
+  private sentence = { text: '', done: true, card: '', before: '' };
+
+  private onlyThisCard(r: EngineResult): EngineResult | null {
+    const first = r.alternatives[0] ?? '';
+    const card = this.d.getView().card;
+    const s = this.sentence;
+    if (s.done) {
+      // a new sentence: nothing before it
+      this.sentence = { text: first, done: r.isFinal, card, before: '' };
+      return r;
+    }
+    if (card !== s.card) {
+      // the card changed in the middle of this sentence: what it had so far stays with the old card
+      s.before = s.text;
+      s.card = card;
+      this.brain.newCard();
+    }
+    s.text = first;
+    s.done = r.isFinal;
+    if (!s.before) return r;
+    const alternatives = r.alternatives
+      .map((a) => afterWords(a, s.before))
+      .filter((a): a is string => !!a);
+    return alternatives.length ? { ...r, alternatives } : null;
   }
 
   /** Chiede il permesso e accende il microfono. `false` = non si può (`onFatal` ha già detto perché). */
@@ -245,4 +280,17 @@ export class VoiceSession {
       if (stillThere && !this.stopped) this.d.onAction({ kind: 'grade', correct: true });
     }, wait);
   }
+}
+
+/**
+ * `text` without its first words when they are `before` (what was already heard of this sentence); '' when there is
+ * nothing after them. Counted in words: the recognizer may fix a word it had already given (case, a letter).
+ */
+export function afterWords(text: string, before: string): string {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  const old = before.trim().split(/\s+/).filter(Boolean);
+  if (!old.length) return text;
+  if (words.length <= old.length) return '';
+  // the same number of words: the recognizer may have fixed one of them, but they are still the old ones
+  return words.slice(old.length).join(' ');
 }

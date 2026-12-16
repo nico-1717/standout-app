@@ -205,10 +205,18 @@ export class VoiceBrain {
   private strict(r: EngineResult, view: VoiceView, allowed: readonly Intent[]): VoiceAction | null {
     const first = r.alternatives[0] ?? '';
     if (!first.trim() || this.echo.isEcho(first)) return null;
-    const intent = this.commands.exact(normalize(first), view.phase);
-    // the vote just taken, again: the recognizer repeating it (also as «ron» for «wrong»), not a new command
-    if (intent && intent === this.settleIntent) return null;
-    if (intent && allowed.includes(intent)) return toAction(intent, view);
+    // the whole sentence, or its last words («… and now answer»), exactly a command
+    const words = normalize(first).split(' ').filter(Boolean);
+    for (let k = words.length; k >= 1; k--) {
+      if (k < words.length && k > TAIL_MAX_WORDS) continue;
+      const before = words[words.length - k - 1];
+      if (before && NEGATIONS.has(before)) continue;
+      const intent = this.commands.exact(words.slice(-k).join(' '), view.phase);
+      if (!intent) continue;
+      // the vote just taken, again: the recognizer repeating it (also as «ron» for «wrong»), not a new command
+      if (intent === this.settleIntent) return null;
+      if (allowed.includes(intent)) return toAction(intent, view);
+    }
     return this.said([first], view);
   }
 
@@ -242,6 +250,16 @@ export class VoiceBrain {
       if (a) return a;
     }
     return null;
+  }
+
+  /**
+   * The card changed in the middle of a sentence: the rest of it (the session gives only the new words) is like a
+   * new sentence for the new card: an exact command counts at once, even right after a vote.
+   */
+  newCard(): void {
+    this.spent = [];
+    this.follow.clear();
+    this.newSentence = true;
   }
 
   /** A new listening session starts: what was said before is gone from the transcript. */

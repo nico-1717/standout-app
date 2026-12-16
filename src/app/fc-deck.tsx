@@ -111,6 +111,8 @@ export default function DeckScreen() {
   // measure: once cut to 120 pt the text measures short, and turning that back into «short» made it flip forever
   const [longNote, setLongNote] = useState<string | null>(null);
   const [noteAll, setNoteAll] = useState(false);
+  // scrolled to the end inside the shortened note: no fade over the last lines
+  const [noteAtEnd, setNoteAtEnd] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [menu, setMenu] = useState<'level' | 'sort' | null>(null);
   const ht = useMemo(() => habitsTheme(th.scheme, undefined, th.style), [th.scheme, th.style]);
@@ -1434,23 +1436,35 @@ export default function DeckScreen() {
                     {t('fc.app_note_ricche')}
                   </Text>
                 ) : null}
-                <View
-                  style={
-                    noteLong && !noteAll ? { maxHeight: NOTE_SHORT_H, overflow: 'hidden' } : null
-                  }
-                >
-                  <Text
-                    testID="fcd-note-text"
-                    onPress={rich ? undefined : () => setNoteOpen(true)}
-                    onLayout={(e) => {
-                      if (e.nativeEvent.layout.height > NOTE_SHORT_H + 12)
-                        setLongNote(deck.notes ?? '');
+                {/* shortened, the note scrolls inside its box (no need to open it all) */}
+                <View>
+                  <ScrollView
+                    testID="fcd-note-scroll"
+                    style={noteLong && !noteAll ? { maxHeight: NOTE_SHORT_H } : null}
+                    scrollEnabled={noteLong && !noteAll}
+                    nestedScrollEnabled
+                    showsVerticalScrollIndicator={noteLong && !noteAll}
+                    scrollEventThrottle={32}
+                    onScroll={(e) => {
+                      const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+                      setNoteAtEnd(
+                        contentOffset.y + layoutMeasurement.height >= contentSize.height - 4,
+                      );
                     }}
-                    style={{ color: th.text, fontSize: 14.5, lineHeight: 21 }}
                   >
-                    {rich ? noteText(deck.notes ?? '') : (deck.notes ?? '')}
-                  </Text>
-                  {noteLong && !noteAll ? (
+                    <Text
+                      testID="fcd-note-text"
+                      onPress={rich ? undefined : () => setNoteOpen(true)}
+                      onLayout={(e) => {
+                        if (e.nativeEvent.layout.height > NOTE_SHORT_H + 12)
+                          setLongNote(deck.notes ?? '');
+                      }}
+                      style={{ color: th.text, fontSize: 14.5, lineHeight: 21 }}
+                    >
+                      {rich ? noteText(deck.notes ?? '') : (deck.notes ?? '')}
+                    </Text>
+                  </ScrollView>
+                  {noteLong && !noteAll && !noteAtEnd ? (
                     <LinearGradient
                       pointerEvents="none"
                       colors={[rgba(noteBg, 0), noteBg]}
@@ -1458,16 +1472,19 @@ export default function DeckScreen() {
                     />
                   ) : null}
                 </View>
-                {noteLong && !noteAll ? (
+                {noteLong ? (
                   <Pressable
-                    testID="fcd-note-more"
+                    testID={noteAll ? 'fcd-note-less' : 'fcd-note-more'}
                     accessibilityRole="button"
                     hitSlop={6}
-                    onPress={() => setNoteAll(true)}
+                    onPress={() => {
+                      setNoteAll(!noteAll);
+                      setNoteAtEnd(false);
+                    }}
                     style={{ alignSelf: 'flex-start', paddingVertical: 4 }}
                   >
                     <Text style={{ color: '#B38600', fontSize: 13, fontWeight: '800' }}>
-                      {t('fc.dn_mostra_tutto')}
+                      {t(noteAll ? 'fc.dn_mostra_meno' : 'fc.dn_mostra_tutto')}
                     </Text>
                   </Pressable>
                 ) : null}

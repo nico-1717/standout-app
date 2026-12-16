@@ -18,6 +18,7 @@ function setup(over: Partial<SessionView> = {}) {
   const spoken: { text: string; lang: string; once?: boolean; done?: () => void }[] = [];
   const states: boolean[] = [];
   const fatals: string[] = [];
+  const heard: string[] = [];
   const session = new VoiceSession({
     engine,
     speak: async (text, lang, o) => {
@@ -30,13 +31,14 @@ function setup(over: Partial<SessionView> = {}) {
     onAction: (a) => actions.push(a),
     onSpeaking: (on) => states.push(on),
     onFatal: (w) => fatals.push(w),
+    onHeard: (text) => heard.push(text),
     now: () => t,
   });
   const clock = (ms: number) => {
     t += ms;
     jest.advanceTimersByTime(ms);
   };
-  return { engine, view, actions, spoken, states, fatals, session, clock };
+  return { engine, view, actions, spoken, states, fatals, heard, session, clock };
 }
 
 const seg = (text: string, lang = 'en-GB', once = true): Segment => ({ text, lang, once });
@@ -187,6 +189,27 @@ describe('voice session', () => {
     s.engine.say(['strong']);
     s.clock(AUTO_GRADE_MS + 100);
     expect(s.actions).toEqual([{ kind: 'reveal' }, { kind: 'grade', correct: true }]);
+    s.session.stop();
+  });
+
+  test('a sentence that goes on across cards: the new card shows (and hears) only the new words', async () => {
+    const s = setup({ phase: 'answer' });
+    await s.session.start();
+    s.engine.say(['the house correct'], false);
+    expect(s.actions).toEqual([{ kind: 'grade', correct: true }]);
+    // the next card, while the same sentence is still being heard
+    s.view.card = 'c2';
+    s.view.phase = 'question';
+    // right after the vote: the new words are a new sentence for the new card, an exact command counts at once
+    s.clock(800);
+    s.engine.say(['the house correct'], false);
+    s.engine.say(['the House correct and now'], false);
+    s.engine.say(['the House correct and now answer'], true);
+    expect(s.heard.slice(1)).toEqual(['and now', 'and now answer']);
+    expect(s.actions.at(-1)).toEqual({ kind: 'reveal' });
+    // a new sentence starts clean
+    s.engine.say(['hello']);
+    expect(s.heard.at(-1)).toBe('hello');
     s.session.stop();
   });
 

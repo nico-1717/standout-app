@@ -184,6 +184,14 @@ export const phoneEngine: SpeechEngine = {
       // the listening reopens it switches on again, so the voice reading the cards goes up and down. The phone's own
       // voice is recognised by the echo filter of the voice mode (as on the website).
       iosVoiceProcessingEnabled: false,
+      // the library's own default is the «measurement» mode: it plays everything at full level and the volume buttons
+      // do nothing, so with the microphone open for the whole game the voice reading the cards was always at the top.
+      // The plain mode follows the phone's volume.
+      iosCategory: {
+        category: 'playAndRecord',
+        categoryOptions: ['defaultToSpeaker', 'allowBluetooth'],
+        mode: 'default',
+      },
     });
   },
   release() {

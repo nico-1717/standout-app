@@ -726,8 +726,15 @@ describe('category page', () => {
       nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 120 } },
     });
     expect(screen.getByTestId('fcd-note-more')).toBeTruthy();
+    // shortened, it scrolls inside its box
+    expect(screen.getByTestId('fcd-note-scroll').props.scrollEnabled).toBe(true);
     await fireEvent.press(screen.getByTestId('fcd-note-more'));
     expect(screen.queryByTestId('fcd-note-more')).toBeNull();
+    expect(screen.getByTestId('fcd-note-scroll').props.scrollEnabled).toBe(false);
+    // and it closes again
+    await fireEvent.press(screen.getByTestId('fcd-note-less'));
+    expect(screen.getByTestId('fcd-note-more')).toBeTruthy();
+    expect(screen.queryByTestId('fcd-note-less')).toBeNull();
     await fireEvent.press(screen.getByTestId('fcd-note-edit'));
     await fireEvent.changeText(screen.getByTestId('fcd-note'), 'Short now');
     await fireEvent(screen.getByTestId('fcd-note'), 'blur');
