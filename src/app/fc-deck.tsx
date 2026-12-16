@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Alert, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -39,6 +39,7 @@ import { DeckViewSheet } from '@/features/flashcards/DeckViewSheet';
 import { DEFAULT_PDF_SHOW, DeckPdfSheet, type PdfChoice } from '@/features/flashcards/DeckPdfSheet';
 import { deckPdfHtml, type PdfCard, type PdfDeck } from '@/features/flashcards/deckPdf';
 import { deckText, type TextWords } from '@/features/flashcards/deckText';
+import { onAskPaste } from '@/features/flashcards/deckEvents';
 import {
   canMakePdf,
   makeDeckPdf,
@@ -135,10 +136,15 @@ export default function DeckScreen() {
   const ht = useMemo(() => habitsTheme(th.scheme, undefined, th.style), [th.scheme, th.style]);
   const [linkProblem, setLinkProblem] = useState<string | null>(null);
   // language categories: the + adds a word here, «insert» pastes a list of words
-  const [adding, setAdding] = useState(false);
   const [pasting, setPasting] = useState(false);
-  const [word, setWord] = useState('');
-  const [translation, setTranslation] = useState('');
+  // «Add many cards at once» from the new word page: it goes back here and the import sheet opens
+  useEffect(
+    () =>
+      onAskPaste((deck) => {
+        if (deck === id) setPasting(true);
+      }),
+    [id],
+  );
   const [imported, setImported] = useState<number | null>(null);
   const [pictures, setPictures] = useState<{
     done: number;
@@ -351,13 +357,6 @@ export default function DeckScreen() {
         known: { name: langName(langCourse.known_lang, uiLang), code: langCourse.known_lang },
       }
     : undefined;
-  const addWord = () => {
-    if (services.languages.addWord(id, { word, translation })) {
-      setWord('');
-      setTranslation('');
-      changed();
-    }
-  };
   const importWords = (list: ImportedCard[]) => {
     let n = 0;
     const jobs: LinkJob[] = [];
@@ -1024,8 +1023,9 @@ export default function DeckScreen() {
               glyph="plus"
               tone={{ from: '#FFAA4D', to: '#FF6B2C', shadow: 'rgba(255,122,26,.6)' }}
               onPress={() =>
+                // a word is added in the same page as its editing, as on the website
                 vocab
-                  ? setAdding(true)
+                  ? router.push({ pathname: '/lang-word', params: { deck: id } })
                   : router.push({ pathname: '/fc-card', params: { deck: id } })
               }
             />
@@ -1978,52 +1978,6 @@ export default function DeckScreen() {
 
       {vocab ? (
         <Sheet
-          visible={adding}
-          title={t('vocab.vi_aggiungi_parola')}
-          th={ht}
-          onClose={() => setAdding(false)}
-          testID="fcd-word-sheet"
-        >
-          <View style={{ gap: 10 }}>
-            <SectionLabel>{sideLabel('q')}</SectionLabel>
-            <TextInput
-              testID="fcd-word"
-              value={word}
-              onChangeText={setWord}
-              placeholder={t('fcv.ph_parola')}
-              placeholderTextColor={th.text3}
-              autoFocus
-              style={wordInput(th)}
-            />
-            <SectionLabel>{sideLabel('a')}</SectionLabel>
-            <TextInput
-              testID="fcd-translation"
-              value={translation}
-              onChangeText={setTranslation}
-              placeholder={t('fcv.ph_traduzione')}
-              placeholderTextColor={th.text3}
-              onSubmitEditing={addWord}
-              style={wordInput(th)}
-            />
-            <PrimaryButton
-              testID="fcd-word-add"
-              label={t('vocab.vi_aggiungi_parola')}
-              disabled={!word.trim()}
-              onPress={addWord}
-            />
-            <TextButton
-              testID="fcd-word-paste"
-              label={t('fc.ibfai_sec_importa_titolo')}
-              onPress={() => {
-                setAdding(false);
-                setPasting(true);
-              }}
-            />
-          </View>
-        </Sheet>
-      ) : null}
-      {vocab ? (
-        <Sheet
           visible={pasting}
           title={t('fc.ibfai_sec_importa_titolo')}
           th={ht}
@@ -2273,15 +2227,6 @@ function ToolBtn({
     </Pressable>
   );
 }
-
-const wordInput = (th: Theme) => ({
-  backgroundColor: th.surface2,
-  borderRadius: 12,
-  paddingHorizontal: 14,
-  paddingVertical: 11,
-  color: th.text,
-  fontSize: 16,
-});
 
 /** a long deck note shows this much (the website's 120px) until «Show all» */
 const NOTE_SHORT_H = 120;

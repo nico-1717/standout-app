@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { memoryDb } from '@/core/db/__tests__/testDb';
 import { migrate } from '@/core/db/migrations';
@@ -7,6 +7,7 @@ import { imageFromBytes, imageFromLink } from '@/core/media/fetchImage';
 import { pickImage } from '@/core/media/pickImage';
 import '@/core/i18n';
 import { ThemeProvider } from '@/core/theme/ThemeProvider';
+import { askPaste } from '@/features/flashcards/deckEvents';
 import { LanguagesRepo } from '@/features/languages/repo';
 import { ProjectsRepo } from '@/features/projects/repo';
 
@@ -250,13 +251,12 @@ describe('Deck page (the same page as a study category)', () => {
     expect(screen.getByTestId('fcd-hero')).toBeTruthy();
     expect(screen.getByTestId('fcd-empty')).toBeTruthy();
 
+    // «+» opens the word page in insert mode, as on the website
     await fireEvent.press(screen.getByTestId('fcd-add-card'));
-    await fireEvent.changeText(screen.getByTestId('fcd-word'), 'Brot');
-    await fireEvent.changeText(screen.getByTestId('fcd-translation'), 'pane');
-    await fireEvent.press(screen.getByTestId('fcd-word-add'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/lang-word', params: { deck } });
+    languages.addWord(deck, { word: 'Brot', translation: 'pane' });
+    bump();
     const w = languages.words(deck)[0]!;
-    expect(w).toMatchObject({ word: 'Brot', translation: 'pane' });
-    expect(screen.getByTestId('fcd-word').props.value).toBe('');
     await again();
 
     // the two sides carry the languages' names, like the website
@@ -326,8 +326,8 @@ describe('Deck page (the same page as a study category)', () => {
     const deck = languages.createDeck(c, { name: 'Animals' })!;
     mockParams = { id: deck };
     await render(wrap(<LangDeckScreen />));
-    await fireEvent.press(screen.getByTestId('fcd-add-card'));
-    await fireEvent.press(screen.getByTestId('fcd-word-paste'));
+    // «Add many cards at once» on the new word page goes back here and opens the import
+    await act(async () => askPaste(deck));
     await fireEvent.changeText(
       screen.getByTestId('fcdi-text'),
       'Word\tTranslation\tLink\nKatze\tgatto\thttps://a.b/k.png',
@@ -350,8 +350,8 @@ describe('Deck page (the same page as a study category)', () => {
     const deck = languages.createDeck(c, { name: 'Food' })!;
     mockParams = { id: deck };
     const view = await render(wrap(<LangDeckScreen />));
-    await fireEvent.press(screen.getByTestId('fcd-add-card'));
-    await fireEvent.press(screen.getByTestId('fcd-word-paste'));
+    // «Add many cards at once» on the new word page goes back here and opens the import
+    await act(async () => askPaste(deck));
     await fireEvent.changeText(
       screen.getByTestId('fcdi-text'),
       'Word\tTranslation\tMeaning\tExample\tNotes\nBrot\tpane\tfood from flour\tIch esse Brot\tneuter\nKäse\tformaggio\t\t\t',
@@ -387,6 +387,81 @@ describe('Deck page (the same page as a study category)', () => {
     await fireEvent.changeText(screen.getByTestId('fcd-sub-input'), 'Fruit');
     await fireEvent.press(screen.getByTestId('fcd-sub-add'));
     expect(languages.decks(c).find((d) => d.name === 'Fruit')!.parent_uuid).toBe(deck);
+  });
+});
+
+describe('New word page (insert mode, as the website)', () => {
+  function newWord() {
+    const s = setup();
+    const c = s.languages.addCourse('it', 'de', 'en') as string;
+    const deck = s.languages.createDeck(c, { name: 'Food' })!;
+    const other = s.languages.createDeck(c, { name: 'Drinks' })!;
+    mockParams = { deck };
+    return { ...s, c, deck, other };
+  }
+
+  test('nothing is created until saved; the save creates the word with its examples, then it is its editor', async () => {
+    const { languages, deck } = newWord();
+    await render(wrap(<LangWordScreen />));
+    expect(screen.getByTestId('lw-savebar')).toHaveTextContent(/New word/);
+    expect(screen.getByTestId('lw-bulk')).toBeTruthy();
+    expect(screen.getByTestId('lw-category')).toHaveTextContent('Food');
+    // no picture, learnt or forms yet; no delete
+    expect(screen.queryByTestId('lw-learnt')).toBeNull();
+    expect(screen.queryByTestId('lw-delete')).toBeNull();
+
+    await fireEvent.changeText(screen.getByTestId('lw-word'), 'Brot');
+    await fireEvent(screen.getByTestId('lw-word'), 'blur');
+    await fireEvent.changeText(screen.getByTestId('lw-translation'), 'pane');
+    await fireEvent(screen.getByTestId('lw-translation'), 'blur');
+    await fireEvent.changeText(screen.getByTestId('lw-notes'), 'das Brot');
+    await fireEvent.changeText(screen.getByTestId('lw-draft-ex'), 'Ich esse Brot.');
+    await fireEvent.press(screen.getByTestId('lw-draft-ex-add'));
+    expect(screen.getByTestId('lw-draft-ex-0')).toHaveTextContent(/Ich esse Brot\./);
+    expect(languages.words(deck)).toHaveLength(0);
+
+    await fireEvent.press(screen.getByTestId('lw-save'));
+    const [w] = languages.words(deck);
+    expect(w).toMatchObject({ word: 'Brot', translation: 'pane', notes: 'das Brot' });
+    expect(languages.examples(w!.uuid).map((e) => e.example_text)).toEqual(['Ich esse Brot.']);
+    // now it is the word's editor: learnt, delete, and saving again changes the same word
+    expect(screen.getByTestId('lw-savebar')).toHaveTextContent(/Edit word/);
+    expect(screen.getByTestId('lw-learnt')).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId('lw-meaning'), 'baked food');
+    await fireEvent.press(screen.getByTestId('lw-save'));
+    expect(languages.words(deck)).toHaveLength(1);
+    expect(languages.word(w!.uuid)!.meaning).toBe('baked food');
+  });
+
+  test('the category can be changed before saving; closing with only blanks creates nothing', async () => {
+    const { languages, deck, other } = newWord();
+    const view = await render(wrap(<LangWordScreen />));
+    await fireEvent.press(screen.getByTestId('lw-category'));
+    await fireEvent.press(screen.getByText('Drinks'));
+    expect(screen.getByTestId('lw-category')).toHaveTextContent('Drinks');
+    await fireEvent.changeText(screen.getByTestId('lw-word'), 'Wasser');
+    await fireEvent.press(screen.getByTestId('lw-close'));
+    expect(languages.words(other).map((x) => x.word)).toEqual(['Wasser']);
+    expect(languages.words(deck)).toHaveLength(0);
+    await view.unmount();
+
+    mockParams = { deck };
+    await render(wrap(<LangWordScreen />));
+    await fireEvent.press(screen.getByTestId('lw-close'));
+    expect(languages.words(deck)).toHaveLength(0);
+    expect(mockBack).toHaveBeenCalled();
+  });
+
+  test('«Add many cards at once» goes back and asks the deck for its import', async () => {
+    const { deck } = newWord();
+    const asked: string[] = [];
+    const { onAskPaste } = jest.requireActual('@/features/flashcards/deckEvents');
+    const stop = onAskPaste((d: string) => asked.push(d));
+    await render(wrap(<LangWordScreen />));
+    await fireEvent.press(screen.getByTestId('lw-bulk'));
+    expect(mockBack).toHaveBeenCalled();
+    expect(asked).toEqual([deck]);
+    stop();
   });
 });
 
