@@ -44,6 +44,7 @@ export const DEFAULT_PDF_SHOW: PdfShow = {
   notes: true,
   images: true,
   marks: true,
+  deckNote: true,
 };
 
 /**
@@ -54,6 +55,8 @@ export function DeckPdfSheet(p: {
   visible: boolean;
   color: string;
   vocab: boolean;
+  /** the deck has notes: the choice to put them in the PDF */
+  hasNote: boolean;
   initial: PdfChoice;
   /** how many cards these choices give */
   count: (c: PdfChoice) => number;
@@ -278,6 +281,7 @@ export function DeckPdfSheet(p: {
 
         {label(t('fc.pdf_mostra'))}
         <View style={{ gap: 8 }}>
+          {p.hasNote ? toggle('deckNote', t('fc.pdf_nota_mazzo')) : null}
           {toggle('answer', t('fc.pdf_risposte'))}
           {toggle('examples', t('fc.pdf_esempi'))}
           {p.vocab ? toggle('notes', t('fc.pdf_note')) : toggle('subcards', t('fc.pdf_sottocarte'))}

@@ -69,6 +69,8 @@ export interface PdfShow {
   images: boolean;
   /** the 🧐 / ✓ and the star at the top of each card */
   marks: boolean;
+  /** the deck notes, under the banner */
+  deckNote: boolean;
 }
 
 export interface PdfDeck {
@@ -441,7 +443,7 @@ function cardHtml(
 /** The whole page. One row per card (and its sub-cards): a card is never cut between two pages. */
 export function deckPdfHtml(deck: PdfDeck, look: PdfLook, words: PdfWords, show: PdfShow): string {
   const tone = { light: shade(deck.color, 14), color: deck.color, dark: shade(deck.color, -18) };
-  const notes = deck.notes.trim();
+  const notes = show.deckNote ? deck.notes.trim() : '';
   const rows: string[] = [];
   rows.push(
     `<div class="hero" style="background:linear-gradient(135deg,${tone.light},${tone.color} 55%,${tone.dark})">` +

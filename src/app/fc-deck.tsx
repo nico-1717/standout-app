@@ -2077,6 +2077,7 @@ export default function DeckScreen() {
           visible
           color={deck.color}
           vocab={!!(vocab && langCourse)}
+          hasNote={!!(deck.notes && deck.notes.trim())}
           initial={pdfFrom}
           count={(c) => pdfCards(c).length}
           available={canMakePdf()}

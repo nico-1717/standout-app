@@ -36,6 +36,7 @@ const all: PdfShow = {
   notes: true,
   images: true,
   marks: true,
+  deckNote: true,
 };
 const card = (over: Partial<PdfCard> = {}): PdfCard => ({
   uuid: 'c1',
@@ -101,6 +102,14 @@ describe('deck PDF page', () => {
     expect(html).not.toContain('to think it will happen');
     expect(html).not.toContain('L:facile');
     expect(html).not.toContain('🧐');
+  });
+
+  test('the deck notes can be left out', () => {
+    const html = deckPdfHtml(deck([card()]), look, words, { ...all, deckNote: false });
+    expect(html).not.toContain('Ask these questions in order.');
+    expect(html).not.toContain('Deck notes');
+    // the hero + one card + the footer
+    expect(rows(html)).toBe(3);
   });
 
   test('a study card with its sub-cards: each sub-card a row of its own; sub-cards can be left out', () => {

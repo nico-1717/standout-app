@@ -832,6 +832,8 @@ describe('category page', () => {
     await fireEvent.press(screen.getByTestId('fcd-pdf'));
     expect(screen.getByTestId('fcd-pdf-sheet')).toBeTruthy();
     expect(screen.getByTestId('fcd-pdf-create')).toHaveTextContent('Create the PDF · 2 cards');
+    // no deck notes: no choice about them
+    expect(screen.queryByTestId('fcd-pdf-show-deckNote')).toBeNull();
     // only the learnt ones
     await fireEvent.press(screen.getByTestId('fcd-pdf-status-1'));
     expect(screen.getByTestId('fcd-pdf-create')).toHaveTextContent('Create the PDF · 1 card');
@@ -851,6 +853,26 @@ describe('category page', () => {
       await new Promise((r) => setTimeout(r, 500));
     });
     expect(mockSharePdf).toHaveBeenCalledWith('file:///cache/Chem.pdf');
+  });
+
+  test('Export as PDF: the deck notes can be left out', async () => {
+    const { flashcards } = setup();
+    const id = flashcards.createDeck({ name: 'Chem' })!;
+    flashcards.addCard(id, 'Acid?', 'pH < 7');
+    flashcards.updateDeck(id, { notes: 'Exam on Monday' });
+    mockParams = { id };
+    mockCanPdf = true;
+    mockExportPdf.mockClear();
+    await render(wrap(<DeckScreen />));
+    await fireEvent.press(screen.getByTestId('fcd-settings'));
+    await fireEvent.press(screen.getByTestId('fcd-pdf'));
+    await fireEvent(screen.getByTestId('fcd-pdf-show-deckNote'), 'valueChange', false);
+    await fireEvent.press(screen.getByTestId('fcd-pdf-create'));
+    expect(mockExportPdf.mock.calls[0]![0]).toContain('Acid?');
+    expect(mockExportPdf.mock.calls[0]![0]).not.toContain('Exam on Monday');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 500));
+    });
   });
 
   test('Export as PDF: what went wrong is shown under the button', async () => {
