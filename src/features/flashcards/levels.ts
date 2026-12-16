@@ -5,6 +5,11 @@
  *
  * La storia è una stringa, dalla risposta più vecchia alla più recente: 'C'/'W' = giusta/sbagliata in una partita
  * normale, 'c'/'w' = in un ripasso degli errori (conta meno). Si guardano le ultime 30 risposte.
+ *
+ * Il PESO di una giusta (16/12/2026, chiesto da Nico): il primo tentativo (la partita) x1, il secondo (ripasso 1) x0.5,
+ * il terzo (ripasso 2) x0.25 e così via: la lettera dice a che tentativo ('C' partita, 'c' ripasso 1, 'd' ripasso 2 …
+ * 'h' dal ripasso 6). Una sbagliata pesa sempre x1: 'W' nella partita, 'w' in qualunque ripasso. Le giuste di fila in
+ * fondo, sommate col peso, fanno in_ripresa (1), quasi (2) e la_sai (3).
  */
 export const LEVELS = [
   'difficilissima',
@@ -32,11 +37,51 @@ export const levelRank = (l: string): number => {
 export const needsReview = (l: string): boolean =>
   l === 'difficilissima' || l === 'difficile' || l === 'da_imparare';
 
-/** La lettera di una risposta nella storia. */
-export const answerLetter = (correct: boolean, review: boolean): string => {
-  const l = correct ? 'C' : 'W';
-  return review ? l.toLowerCase() : l;
+/** Le lettere giuste, dal tentativo 1 (la partita) in poi: l'indice è a che ripasso si è. */
+export const RIGHT_LETTERS = 'Ccdefgh';
+/** Fin dove si risale la catena dei ripassi (oltre: 'h'). */
+export const MAX_REVIEW_DEPTH = 6;
+
+/** La lettera di una risposta nella storia. `depth` = a che ripasso (0 la partita; true/false = ripasso 1 / partita). */
+export const answerLetter = (correct: boolean, depth: number | boolean): string => {
+  const d = Math.max(0, Math.min(MAX_REVIEW_DEPTH, Number(depth)));
+  if (!correct) return d > 0 ? 'w' : 'W';
+  return RIGHT_LETTERS.charAt(d);
 };
+
+/** Quanto pesa una lettera giusta (0 una sbagliata). */
+export const letterWeight = (l: string): number => {
+  const i = RIGHT_LETTERS.indexOf(l);
+  return i < 0 || l === '' ? 0 : 1 / (1 << i);
+};
+
+/** Le giuste di fila alla fine della storia, sommate col loro peso. */
+export function weightedRun(s: string): number {
+  let t = 0;
+  for (let i = s.length - 1; i >= 0; i--) {
+    const w = letterWeight(s.charAt(i));
+    if (w <= 0) break;
+    t += w;
+  }
+  return t;
+}
+
+/**
+ * SQL (SQLite): a che ripasso è la partita `g` (0 = la partita), risalendo le madri. `join` va dopo il JOIN di `g`,
+ * `depth` è l'espressione.
+ */
+export function reviewDepthSql(g: string): { join: string; depth: string } {
+  let join = '';
+  const parts = [`(${g}.parent_uuid IS NOT NULL)`];
+  let prev = g;
+  for (let i = 1; i < MAX_REVIEW_DEPTH; i++) {
+    const a = `${g}_m${i}`;
+    join += ` LEFT JOIN fc_games ${a} ON ${a}.uuid = ${prev}.parent_uuid`;
+    parts.push(`(${a}.parent_uuid IS NOT NULL)`);
+    prev = a;
+  }
+  return { join, depth: `(${parts.join(' + ')})` };
+}
 
 const count = (s: string, ch: string): number => s.split(ch).length - 1;
 
@@ -48,8 +93,10 @@ export function levelOfPrefix(s: string, n: number, rec: boolean, err?: boolean)
   const normal = s.replace(/[a-z]/g, ''); // solo le partite normali
   // mai sbagliata: con una risposta sola «sembra facile», da due in poi «facile»
   if (!wrongEver) return n >= 2 ? 'facile' : 'sembra_facile';
-  if (n <= 2 && !all.includes('C')) return 'da_imparare';
-  if (n >= 3 && all.slice(-3) === 'CCC') return 'la_sai';
+  if (n <= 2 && !/[Ccdefgh]/.test(s)) return 'da_imparare';
+  // le giuste di fila in fondo, ognuna col suo peso: 3 = la sai
+  const run = weightedRun(s);
+  if (run >= 3) return 'la_sai';
   const window = (): Level => {
     // il ripasso sbagliato conta se è fra le ultime cinque risposte
     if (count(normal.slice(-5), 'W') >= 2)
@@ -57,9 +104,9 @@ export function levelOfPrefix(s: string, n: number, rec: boolean, err?: boolean)
     return 'insidiosa';
   };
   if (rec) {
-    const run = normal.length - normal.replace(/C+$/, '').length;
-    if (run === 1) return 'in_ripresa';
-    if (run >= 2) return 'quasi'; // tre di fila sono già «la sai», presa sopra
+    const serie = Math.floor(run);
+    if (serie === 1) return 'in_ripresa';
+    if (serie >= 2) return 'quasi'; // un peso di tre è già «la sai», presa sopra
     const f = window();
     return levelRank(f) < levelRank('difficile') ? f : 'difficile';
   }

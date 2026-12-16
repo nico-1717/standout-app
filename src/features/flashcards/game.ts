@@ -16,8 +16,12 @@ import {
   START_STEP,
   type Level,
   type LevelStep,
+  reviewDepthSql,
 } from './levels';
 import { stamp } from './study';
+
+/** a che ripasso è la partita di una risposta: le giuste pesano x1, x0.5, x0.25… */
+const REVIEW_DEPTH = reviewDepthSql('g');
 
 /** Una materia (un mazzo) nello storico: i suoi numeri soltanto, senza il ramo. */
 export interface SubjectRow {
@@ -396,8 +400,8 @@ export class GameRepo {
       user_answer: string;
       retry: number;
     }>(
-      `SELECT p.card_uuid, p.child_uuid, p.user_answer, (g.parent_uuid IS NOT NULL) AS retry
-         FROM ${this.scope.plays} p LEFT JOIN fc_games g ON g.uuid = p.game_uuid
+      `SELECT p.card_uuid, p.child_uuid, p.user_answer, ${REVIEW_DEPTH.depth} AS retry
+         FROM ${this.scope.plays} p LEFT JOIN fc_games g ON g.uuid = p.game_uuid${REVIEW_DEPTH.join}
         WHERE p.user_answer IN ('Correct', 'Wrong')${this.isVocab ? ' AND g.course_uuid = ?' : ''}
         ORDER BY p.play_date ASC, p.rowid ASC`,
       this.isVocab ? [this.scope.course!] : [],
@@ -409,7 +413,7 @@ export class GameRepo {
       const ok = r.user_answer === 'Correct';
       if (ok) h.c += 1;
       else h.w += 1;
-      h.u = (h.u + answerLetter(ok, !!r.retry)).slice(-HISTORY_LENGTH);
+      h.u = (h.u + answerLetter(ok, r.retry)).slice(-HISTORY_LENGTH);
       out.set(key, h);
     }
     return out;
@@ -444,8 +448,8 @@ export class GameRepo {
       retry: number;
     }>(
       `SELECT p.card_uuid, p.child_uuid, p.user_answer, substr(p.play_date, 1, 10) AS d,
-              (g.parent_uuid IS NOT NULL) AS retry
-         FROM ${this.scope.plays} p LEFT JOIN fc_games g ON g.uuid = p.game_uuid
+              ${REVIEW_DEPTH.depth} AS retry
+         FROM ${this.scope.plays} p LEFT JOIN fc_games g ON g.uuid = p.game_uuid${REVIEW_DEPTH.join}
         WHERE p.user_answer IN ('Correct', 'Wrong') AND p.play_date IS NOT NULL${
           this.isVocab ? ' AND g.course_uuid = ?' : ''
         }
@@ -456,7 +460,7 @@ export class GameRepo {
       if (!key || !units.has(key)) continue;
       const st = advance(
         state.get(key) ?? START_STEP,
-        answerLetter(r.user_answer === 'Correct', !!r.retry),
+        answerLetter(r.user_answer === 'Correct', r.retry),
       );
       state.set(key, st);
       if (isKnown(st.liv, st.n) && !first.has(key)) first.set(key, r.d);
@@ -548,8 +552,8 @@ export class GameRepo {
    */
   levelOfCard(target: string, isChild: boolean): Level {
     const rows = this.db.all<{ user_answer: string; retry: number }>(
-      `SELECT p.user_answer, (g.parent_uuid IS NOT NULL) AS retry
-         FROM ${this.scope.plays} p LEFT JOIN fc_games g ON g.uuid = p.game_uuid
+      `SELECT p.user_answer, ${REVIEW_DEPTH.depth} AS retry
+         FROM ${this.scope.plays} p LEFT JOIN fc_games g ON g.uuid = p.game_uuid${REVIEW_DEPTH.join}
         WHERE p.${isChild ? 'child_uuid' : 'card_uuid'} = ? AND p.user_answer IN ('Correct', 'Wrong')${
           this.isVocab ? ' AND g.course_uuid = ?' : ''
         }
@@ -561,7 +565,7 @@ export class GameRepo {
       const ok = r.user_answer === 'Correct';
       if (ok) h.c += 1;
       else h.w += 1;
-      h.u = (h.u + answerLetter(ok, !!r.retry)).slice(-HISTORY_LENGTH);
+      h.u = (h.u + answerLetter(ok, r.retry)).slice(-HISTORY_LENGTH);
     }
     return levelOf(h.c, h.w, h.u);
   }

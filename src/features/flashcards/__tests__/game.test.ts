@@ -404,6 +404,13 @@ describe('resume, conclude, retry, remove', () => {
     // il ripasso conta in minuscolo nella storia
     s.games.grade(r2, 1, k2, true, 'wrong');
     expect(s.games.histories().get(`c${k2}`)!.u).toBe('Ww');
+    // the review of the review: right there is a 'd' (the 3rd try, weighs x0.25)
+    const r3 = (s.games.retry(r2) as { kind: 'started'; game: string }).game;
+    expect(s.games.game(r3)!.parent_uuid).toBe(r2);
+    s.games.ensurePosition(r3, 1);
+    s.games.grade(r3, 1, k2, true, 'correct');
+    expect(s.games.histories().get(`c${k2}`)!.u).toBe('Wwd');
+    expect(s.games.levelOfCard(k2, true)).toBe(s.games.levelOfKey(`c${k2}`));
   });
 
   test('retry with no mistakes creates nothing', () => {

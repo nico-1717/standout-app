@@ -1,6 +1,16 @@
 import type { SqlDb } from '@/core/db/sqldb';
 
-import { advance, answerLetter, isKnown, START_STEP, type LevelStep } from './levels';
+import {
+  advance,
+  answerLetter,
+  isKnown,
+  reviewDepthSql,
+  START_STEP,
+  type LevelStep,
+} from './levels';
+
+/** a che ripasso è la partita di una risposta: le giuste pesano x1, x0.5, x0.25… */
+const REVIEW_DEPTH = reviewDepthSql('g');
 
 /**
  * Le carte che sai, giorno per giorno (`fcv_conosciute` del sito, per il grafico «Carte che sai» del Hub).
@@ -96,14 +106,14 @@ function learnedUnits(db: SqlDb, kind: LearnedKind): Map<string, LearnedUnit> {
     retry: number;
   }>(
     `SELECT p.card_uuid AS card, p.child_uuid AS child, p.user_answer AS a, substr(p.play_date, 1, 10) AS d,
-            (g.parent_uuid IS NOT NULL) AS retry
-       FROM ${T.plays} p LEFT JOIN fc_games g ON g.uuid = p.game_uuid
+            ${REVIEW_DEPTH.depth} AS retry
+       FROM ${T.plays} p LEFT JOIN fc_games g ON g.uuid = p.game_uuid${REVIEW_DEPTH.join}
       WHERE p.user_answer IN ('Correct', 'Wrong') AND p.play_date IS NOT NULL
       ORDER BY p.play_date ASC, p.rowid ASC`,
   )) {
     const k = r.child ? `c${r.child}` : r.card ? `p${r.card}` : '';
     if (!k || !units.has(k)) continue;
-    const st = advance(step.get(k) ?? START_STEP, answerLetter(r.a === 'Correct', !!r.retry));
+    const st = advance(step.get(k) ?? START_STEP, answerLetter(r.a === 'Correct', r.retry));
     step.set(k, st);
     if (isKnown(st.liv, st.n) && !first.has(k)) first.set(k, r.d);
   }
