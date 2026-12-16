@@ -30,6 +30,7 @@ export function DeckViewSheet(p: {
   onFullExamples: (v: boolean) => void;
   onBigEdit: () => void;
   onEditDeck: () => void;
+  onPdf: () => void;
   onClose: () => void;
 }) {
   const th = useTheme();
@@ -268,6 +269,27 @@ export function DeckViewSheet(p: {
                   <Glyph name="folder" size={17} color="#fff" stroke={2.2} />
                 </View>
                 {title(t('fc.app_modifica_mazzo'), t('fc.app_modifica_mazzo_txt'))}
+                <Glyph name="chev" size={16} color={th.text3} stroke={2.4} />
+              </Pressable>
+              <Pressable
+                testID="fcd-pdf"
+                accessibilityRole="button"
+                onPress={p.onPdf}
+                style={[row, { marginTop: 8 }]}
+              >
+                <View
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 10,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: '#FF3B30',
+                  }}
+                >
+                  <Text style={{ color: '#fff', fontSize: 10.5, fontWeight: '900' }}>PDF</Text>
+                </View>
+                {title(t('fc.pdf_esporta'), t('fc.pdf_esporta_txt'))}
                 <Glyph name="chev" size={16} color={th.text3} stroke={2.4} />
               </Pressable>
             </View>

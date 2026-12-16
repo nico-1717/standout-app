@@ -12,7 +12,7 @@ import { sourceForDeck } from '@/features/flashcards/deckSource';
 import { PasteImport } from '@/features/flashcards/PasteImport';
 import { MAX_LINK_JOBS, attachLinkImages, type LinkJob } from '@/features/flashcards/linkImages';
 import type { ImportedCard } from '@/features/flashcards/smartImport';
-import { langFlag, langName } from '@/features/languages/langs';
+import { langEntry, langFlag, langName } from '@/features/languages/langs';
 import { VocabCardBody } from '@/features/languages/VocabCardBody';
 import { DeckIcon } from '@/features/flashcards/DeckIcon';
 import {
@@ -36,6 +36,12 @@ import { DocView } from '@/features/flashcards/DocView';
 import { DeckCardSide } from '@/features/flashcards/DeckCardSide';
 import { DeckExamples } from '@/features/flashcards/DeckExamples';
 import { DeckViewSheet } from '@/features/flashcards/DeckViewSheet';
+import { DEFAULT_PDF_SHOW, DeckPdfSheet, type PdfChoice } from '@/features/flashcards/DeckPdfSheet';
+import { deckPdfHtml, type PdfCard } from '@/features/flashcards/deckPdf';
+import { canMakePdf, exportDeckPdf } from '@/features/flashcards/exportDeckPdf';
+import { cardImageUrl, exampleImageUrl, vocabImageUrl } from '@/features/flashcards/media';
+import { pdfLook } from '@/features/flashcards/pdfLook';
+import { FLAG_SVGS } from '@/features/languages/flagSvgs';
 import { OptionMenu } from '@/features/flashcards/OptionMenu';
 import { CONFLICT_KEY } from '@/features/flashcards/ProjectDeckCard';
 import { Sheet } from '@/features/habits/Sheet';
@@ -51,6 +57,7 @@ import {
   daysToExam,
   deckBranch,
   deckIcon,
+  deckIconSvg,
   deckMap,
   deckPath,
   examUrgency,
@@ -103,6 +110,8 @@ export default function DeckScreen() {
   const [joinNote, setJoinNote] = useState<string | null>(null);
   const [viewing, setViewing] = useState(false);
   const [sheet, setSheet] = useState(false);
+  // «Export as PDF»: the choices it opens with (the deck as it is on screen when it is opened)
+  const [pdfFrom, setPdfFrom] = useState<PdfChoice | null>(null);
   const [settings, setSettings] = useState(false);
   const [subOpen, setSubOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
@@ -395,6 +404,89 @@ export default function DeckScreen() {
     </Text>
   );
   const shadow = th.scheme === 'dark' ? undefined : '0 1px 3px rgba(0,0,0,.08)';
+
+  // ---- «Export as PDF»: the same cards as the list, with the choices of the sheet
+  const pdfCards = (c: PdfChoice) => {
+    const pass =
+      c.status === 'dup'
+        ? (x: (typeof data.cards)[number]) => isDuplicateCard(x, data.questions)
+        : src.games.cardFilter(c.status);
+    const base = c.status === 'all' ? data.cards : data.cards.filter(pass);
+    return filterCards(base, levels, { text, level: c.level, sort: c.sort });
+  };
+  const toPdfCard = (c: (typeof data.cards)[number] | SubCard, child: boolean): PdfCard => {
+    const word = !!(vocab && langCourse);
+    const title = !child && 'is_father' in c && isTitleCard(c, childCounts.get(c.uuid) ?? 0);
+    const extra = word ? repo.extra(c.uuid) : null;
+    const kids = !child ? (subs.get(c.uuid) ?? []) : [];
+    return {
+      uuid: c.uuid,
+      kind: title ? 'title' : word ? 'word' : 'study',
+      learnt: learnt.has(c.uuid),
+      fav: favorites.has(c.uuid),
+      level: (child ? subLevels.get(c.uuid) : levels.get(c.uuid)) ?? null,
+      subCount: !child && 'is_father' in c && c.is_father ? (childCounts.get(c.uuid) ?? 0) : 0,
+      question: word ? plainText(c.question_desc) : c.question_desc,
+      answer: c.answer_desc,
+      questionImage: word ? vocabImageUrl(c.question_image) : cardImageUrl(c.question_image),
+      answerImage: cardImageUrl(c.answer_image),
+      meaning: extra?.meaning ?? null,
+      notes: extra?.notes ?? null,
+      examples: (examples.get(c.uuid) ?? []).map((e) => ({
+        uuid: e.uuid,
+        text: e.example_text,
+        gap: 'gap_text' in e ? (e.gap_text as string | null) : null,
+        image: exampleImageUrl(e.example_image),
+      })),
+      kids: kids.map((k) => toPdfCard(k, true)),
+    };
+  };
+  const makePdf = async (c: PdfChoice): Promise<boolean> => {
+    try {
+      const flag = (code: string) => FLAG_SVGS[langEntry(code)?.flag ?? ''] ?? '';
+      const html = deckPdfHtml(
+        {
+          name: deck.name,
+          color: deck.color,
+          iconSvg: deckIconSvg(deckIcon(deck)),
+          notes: deck.notes ? (rich ? noteText(deck.notes) : deck.notes) : '',
+          lang: langCourse
+            ? {
+                learn: {
+                  name: langName(langCourse.learn_lang, uiLang, false),
+                  flagSvg: flag(langCourse.learn_lang),
+                },
+                known: {
+                  name: langName(langCourse.known_lang, uiLang, false),
+                  flagSvg: flag(langCourse.known_lang),
+                },
+              }
+            : null,
+          sides: { q: sideLabel('q'), a: sideLabel('a') },
+          cards: pdfCards(c).map((x) => toPdfCard(x, false)),
+        },
+        pdfLook(th, c.paper),
+        {
+          category: t('vocab.cat_categoria'),
+          cards: (n) => (n === 1 ? t('fc.vis_una_carta_n') : t('fc.vis_n_carte', { n })),
+          notesTitle: t('fc.dn_titolo'),
+          learnt: t('fc.cg_learnt'),
+          title: t('fc.vis_titolo'),
+          subcard: t('fc.vis_sotto_carta'),
+          subCount: (n) => t('fc.vis_n_sottocarte', { n }),
+          examples: (n) => t('fc.vis_n_esempi', { n }),
+          meaning: t('fcv.indizio_significato'),
+          level: (l) => t(`fcv.liv_${l}`),
+          footer: t('fc.pdf_piede', { data: new Date().toLocaleDateString(i18n.language) }),
+        },
+        c.show,
+      );
+      await exportDeckPdf(html, deck.name);
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   const renderCard = (c: (typeof data.cards)[number] | SubCard, child: boolean) => {
     const title = !child && 'is_father' in c && isTitleCard(c, childCounts.get(c.uuid) ?? 0);
@@ -1915,8 +2007,30 @@ export default function DeckScreen() {
           setSheet(false);
           setSettings(true);
         }}
+        onPdf={() => {
+          setSheet(false);
+          setPdfFrom({
+            status: filter,
+            level,
+            sort,
+            show: DEFAULT_PDF_SHOW,
+            paper: 'screen',
+          });
+        }}
         onClose={() => setSheet(false)}
       />
+      {pdfFrom ? (
+        <DeckPdfSheet
+          visible
+          color={deck.color}
+          vocab={!!(vocab && langCourse)}
+          initial={pdfFrom}
+          count={(c) => pdfCards(c).length}
+          available={canMakePdf()}
+          onCreate={makePdf}
+          onClose={() => setPdfFrom(null)}
+        />
+      ) : null}
 
       {!selecting && !viewing ? (
         <Pressable

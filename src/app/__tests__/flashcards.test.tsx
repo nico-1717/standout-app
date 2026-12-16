@@ -25,6 +25,12 @@ jest.mock('@/core/media/phoneFiles', () => ({
   phoneFiles: { delete: jest.fn() },
 }));
 jest.mock('@/core/media/pickImage', () => ({ pickImage: jest.fn() }));
+const mockExportPdf = jest.fn(async (_html: string, _name: string) => undefined);
+let mockCanPdf = true;
+jest.mock('@/features/flashcards/exportDeckPdf', () => ({
+  canMakePdf: () => mockCanPdf,
+  exportDeckPdf: (html: string, name: string) => mockExportPdf(html, name),
+}));
 const mockTrigger = jest.fn();
 
 let mockServices: unknown;
@@ -752,6 +758,51 @@ describe('category page', () => {
       nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 21 } },
     });
     expect(screen.queryByTestId('fcd-note-more')).toBeNull();
+  });
+
+  test('Export as PDF: from the settings, the cards of the choices, as they look', async () => {
+    const { flashcards, study } = setup();
+    const id = flashcards.createDeck({ name: 'Chem' })!;
+    const a = flashcards.addCard(id, 'Acid?', 'pH < 7')!;
+    flashcards.addCard(id, 'Base?', 'pH > 7')!;
+    study.setLearnt(a, false, true);
+    mockParams = { id };
+    mockCanPdf = true;
+    mockExportPdf.mockClear();
+    await render(wrap(<DeckScreen />));
+    await fireEvent.press(screen.getByTestId('fcd-settings'));
+    await fireEvent.press(screen.getByTestId('fcd-pdf'));
+    expect(screen.getByTestId('fcd-pdf-sheet')).toBeTruthy();
+    expect(screen.getByTestId('fcd-pdf-create')).toHaveTextContent('Create the PDF · 2 cards');
+    // only the learnt ones
+    await fireEvent.press(screen.getByTestId('fcd-pdf-status-1'));
+    expect(screen.getByTestId('fcd-pdf-create')).toHaveTextContent('Create the PDF · 1 card');
+    await fireEvent(screen.getByTestId('fcd-pdf-show-answer'), 'valueChange', false);
+    await fireEvent.press(screen.getByTestId('fcd-pdf-paper-white'));
+    await fireEvent.press(screen.getByTestId('fcd-pdf-create'));
+    expect(mockExportPdf).toHaveBeenCalledTimes(1);
+    const [html, name] = mockExportPdf.mock.calls[0]!;
+    expect(name).toBe('Chem');
+    expect(html).toContain('Acid?');
+    expect(html).not.toContain('Base?');
+    expect(html).not.toContain('pH &lt; 7');
+    expect(html).toContain('background: #FFFFFF');
+  });
+
+  test('Export as PDF on an app without the PDF maker: it says to install the new version', async () => {
+    const { flashcards } = setup();
+    const id = flashcards.createDeck({ name: 'Chem' })!;
+    flashcards.addCard(id, 'Acid?', 'pH < 7');
+    mockParams = { id };
+    mockCanPdf = false;
+    mockExportPdf.mockClear();
+    await render(wrap(<DeckScreen />));
+    await fireEvent.press(screen.getByTestId('fcd-settings'));
+    await fireEvent.press(screen.getByTestId('fcd-pdf'));
+    expect(screen.getByTestId('fcd-pdf-update')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('fcd-pdf-create'));
+    expect(mockExportPdf).not.toHaveBeenCalled();
+    mockCanPdf = true;
   });
 
   test('move to another parent skips its own branch', async () => {
