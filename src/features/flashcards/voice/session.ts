@@ -216,7 +216,8 @@ export class VoiceSession {
       queueMicrotask(() => this.finished(mine));
       return;
     }
-    this.echo.start(voci.map((v) => v.text).join(' '));
+    // a segment that is not «once» is said twice (normal, then slower): its words come twice
+    this.echo.start(voci.map((v) => (v.once === false ? `${v.text} ${v.text}` : v.text)).join(' '));
     this.d.onSpeaking?.(true);
     this.reading = mine;
     let i = 0;

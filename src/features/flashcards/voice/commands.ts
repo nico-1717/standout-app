@@ -351,23 +351,33 @@ export function buildCommands(dicts: CommandDicts, siteLang: string, vocab: bool
  * What is left of a transcript once the words of the reading are taken out. In a long listening session the
  * phone's own voice and the person's words land in the SAME sentence («house the answer»): only the person's part
  * counts. A word counts as the reading's also when the recognizer heard it a little wrong («hause» for «house»).
+ *
+ * Each word of the reading is taken out ONCE (`used` says which ones the sentences before already took): «… say boss
+ * to practise them, or continue» heard, and then the person's «boss» stays (the reading said it once, and it is
+ * already used). In order first (the reading going on), then anywhere.
  */
-export function stripReading(heard: string, reading: string): string {
+export function stripReading(
+  heard: string,
+  reading: string,
+  used: readonly boolean[] = [],
+): { text: string; used: boolean[] } {
   const said = normalize(reading).split(' ').filter(Boolean);
-  if (!said.length) return normalize(heard);
-  const own = new Set(said);
-  return normalize(heard)
-    .split(' ')
-    .filter(
-      (w) =>
-        w &&
-        !own.has(w) &&
-        !(
-          w.length >= 4 &&
-          said.some((r) => r.length >= 4 && similarity(w, r) >= ECHO_WORD_SIMILARITY)
-        ),
-    )
-    .join(' ');
+  const words = normalize(heard).split(' ').filter(Boolean);
+  const took = said.map((_, k) => !!used[k]);
+  const same = (w: string, r: string) =>
+    w === r || (w.length >= 4 && r.length >= 4 && similarity(w, r) >= ECHO_WORD_SIMILARITY);
+  const out: string[] = [];
+  let at = 0;
+  for (const w of words) {
+    let j = -1;
+    for (let k = at; k < said.length && j < 0; k++) if (!took[k] && same(w, said[k]!)) j = k;
+    for (let k = 0; k < at && j < 0; k++) if (!took[k] && same(w, said[k]!)) j = k;
+    if (j >= 0) {
+      took[j] = true;
+      at = j + 1;
+    } else out.push(w);
+  }
+  return { text: out.join(' '), used: took };
 }
 
 const ECHO_WORD_SIMILARITY = 0.75;

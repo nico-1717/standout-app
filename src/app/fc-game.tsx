@@ -195,6 +195,8 @@ export default function GameScreen() {
   const [voiceOn, setVoiceOn] = useState(false);
   const [introOpen, setIntroOpen] = useState(false);
   const bossControl = useRef<BossControl | null>(null);
+  // how the boss round ended (read at the end, as on the website)
+  const [bossEnd, setBossEnd] = useState<{ got: number; n: number } | null>(null);
   const [bossAt, setBossAt] = useState<{ phase: 'q' | 'a' | 'over'; index: number }>({
     phase: 'q',
     index: 0,
@@ -562,6 +564,14 @@ export default function GameScreen() {
       voicePhase = 'ck';
       voiceKey = 'boss:over';
       voiceHint = t('fc.vg_di_continua', { continua: say('continua') });
+      // «Boss defeated! Say continue.» / «3 out of 5. Say continue.»
+      if (bossEnd)
+        voiceScript = segment(
+          bossEnd.got === bossEnd.n
+            ? t('fc.vg_boss_vinto')
+            : t('fc.vg_boss_parziale', { g: bossEnd.got, n: bossEnd.n }),
+          voiceLang,
+        );
     } else if (bossAt.phase === 'q') {
       voicePhase = 'boss-q';
       voiceKey = `boss:${bossAt.index}:q`;
@@ -1204,6 +1214,7 @@ export default function GameScreen() {
               haptic.warning();
             }}
             onFinish={(got, n) => {
+              setBossEnd({ got, n });
               if (got === n) {
                 sound('boss');
                 haptic.success();

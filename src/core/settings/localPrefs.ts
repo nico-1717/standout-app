@@ -28,6 +28,9 @@ export const cleanViewStatus = (v: unknown): FcViewStatus =>
 export type TreeView = 'list' | 'grid';
 export const cleanTreeView = (v: unknown): TreeView => (v === 'grid' ? 'grid' : 'list');
 
+/** the steps of the reading volume */
+export const READ_VOLUMES: readonly number[] = [0.25, 0.5, 0.75, 1];
+
 /** Preferenze che restano su questo telefono (il sito non le ha): non si sincronizzano. */
 export interface LocalPrefs {
   /** colori più forti e linee ben visibili (Altro › Stile) */
@@ -38,6 +41,8 @@ export interface LocalPrefs {
   fcSounds: boolean;
   /** flashcard: la lettura ad alta voce fuori dalla partita a voce (`tts-mode` del sito): mai, al tocco, automatica */
   fcReadMode: 'no' | 'click' | 'auto';
+  /** flashcard: how loud the voice reads the cards (0.25 … 1), on top of the phone's volume */
+  fcReadVolume: number;
   /** flashcard a voce: lingua dei comandi ('' = quella dell'app) */
   fcVoiceLang: string;
   /** flashcard a voce, parole: cosa si legge (`fcv_lettura` del sito) */
@@ -65,6 +70,7 @@ export const DEFAULT_LOCAL_PREFS: LocalPrefs = {
   fcCheckpoint: DEFAULT_CHECKPOINT,
   fcSounds: true,
   fcReadMode: 'click',
+  fcReadVolume: 1,
   fcVoiceLang: '',
   fcVoiceRead: '1100',
   noteCollapsed: false,
@@ -86,6 +92,7 @@ function clean(raw: unknown): LocalPrefs {
     fcCheckpoint: cleanCheckpoint(r.fcCheckpoint),
     fcSounds: r.fcSounds !== false,
     fcReadMode: r.fcReadMode === 'no' || r.fcReadMode === 'auto' ? r.fcReadMode : 'click',
+    fcReadVolume: READ_VOLUMES.includes(r.fcReadVolume as number) ? (r.fcReadVolume as number) : 1,
     fcVoiceLang: cleanVoiceLang(r.fcVoiceLang),
     fcVoiceRead: cleanVoiceRead(r.fcVoiceRead),
     noteCollapsed: r.noteCollapsed === true,

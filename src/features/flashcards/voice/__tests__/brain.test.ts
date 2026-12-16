@@ -362,12 +362,34 @@ describe("voice game brain: the phone's voice in the same sentence (one long lis
     expect(s.part('right')).toBeNull();
     s.echo.end();
     s.wait(4000);
-    // still the same sentence: «right» is the phone's word, not a vote
-    expect(s.part('right here right')).toBeNull();
-    expect(s.say('right here right')).toBeNull();
+    // still the same sentence: its «right here» is the phone's
+    expect(s.part('right here')).toBeNull();
+    expect(s.say('right here')).toBeNull();
     // the next sentence is the person's
     s.wait(500);
     expect(s.say('right')).toEqual({ kind: 'grade', correct: true });
+  });
+
+  test('a word the reading said once, said again by the person, counts («say boss … or continue», then «boss»)', () => {
+    const s = setup({ phase: 'ck' });
+    s.echo.start(
+      'Checkpoint 2. 80 percent, 3 to review. Say boss to practise them now, or continue.',
+    );
+    expect(s.part('checkpoint 2 80 percent 3 to review say boss')).toBeNull();
+    expect(
+      s.part('checkpoint 2 80 percent 3 to review say boss to practise them now or continue'),
+    ).toBeNull();
+    expect(
+      s.part('checkpoint 2 80 percent 3 to review say boss to practise them now or continue boss'),
+    ).toEqual({ kind: 'boss' });
+  });
+
+  test("also in the next sentence: the reading's «boss» was already heard", () => {
+    const s = setup({ phase: 'ck' });
+    s.echo.start('Say boss to practise them now, or continue.');
+    expect(s.say('say boss to practise them now or continue')).toBeNull();
+    s.wait(300);
+    expect(s.say('boss')).toEqual({ kind: 'boss' });
   });
 
   test('a sound-alike command after the reading counts too («brown» for «wrong»)', () => {

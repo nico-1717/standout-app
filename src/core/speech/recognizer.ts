@@ -298,6 +298,8 @@ export class Listener {
   private wanted = false;
   private running = false;
   private lang = '';
+  /** the language of the session open now */
+  private openLang = '';
   private hints: string[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
   private refresh: ReturnType<typeof setTimeout> | null = null;
@@ -432,8 +434,11 @@ export class Listener {
       this.engine.update(lang, hints);
       return;
     }
-    // the phone's recognizer: a new language needs a new session at once
-    if (langChanged && this.running) {
+    // the phone's recognizer: a new language needs a new session at once. Not for the same language of another
+    // country (the cards in en-GB, the commands in en-US): the reopen cut the first words said (the «boss» at a
+    // checkpoint) and the sound playing; it is used from the next session.
+    const sameLanguage = lang.slice(0, 2).toLowerCase() === this.openLang.slice(0, 2).toLowerCase();
+    if (langChanged && this.running && !sameLanguage) {
       this.closeAndReopen();
       return;
     }
@@ -579,6 +584,7 @@ export class Listener {
     }
     this.starts.push(t);
     this.heardSome = false;
+    this.openLang = this.lang;
     try {
       this.engine.start({
         lang: this.lang,

@@ -278,6 +278,20 @@ describe('Listener: one long session on iPhone, watched', () => {
     expect(engine.starts[1]).toMatchObject({ hints: ['bread'], continuous: true });
   });
 
+  test('the same language of another country (cards en-GB, commands en-US) does not reopen it', async () => {
+    const { engine, l, sound } = long();
+    await l.begin('en-GB', []);
+    sound(6, 1000);
+    l.retune('en-US', ['continue']);
+    sound(0, 3000);
+    expect(engine.aborts).toBe(0);
+    // another language does
+    l.retune('it-IT', ['continua']);
+    jest.advanceTimersByTime(DEFAULT_TIMING.endWaitMs + DEFAULT_TIMING.restartMs + 2);
+    expect(engine.aborts).toBe(1);
+    expect(engine.starts.at(-1)).toMatchObject({ lang: 'it-IT' });
+  });
+
   test('the audio stops under it: reopened; twice: back to one sentence at a time', async () => {
     const { engine, l } = long();
     await l.begin('en-GB', []);

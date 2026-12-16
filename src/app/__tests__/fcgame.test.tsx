@@ -30,8 +30,12 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, back: mockBack, replace: mockReplace }),
   useLocalSearchParams: () => mockParams,
 }));
+const mockSpeak = jest.fn();
+const mockUpdateLocal = jest.fn();
+const mockVolume = jest.fn();
 jest.mock('@/core/speech/speak', () => ({
-  speak: jest.fn(),
+  speak: (...a: unknown[]) => mockSpeak(...a),
+  setReadingVolume: (...a: unknown[]) => mockVolume(...a),
   stopSpeaking: jest.fn(),
   warmVoices: jest.fn(),
   readAloud: (...a: unknown[]) => mockRead(...a),
@@ -47,7 +51,7 @@ jest.mock('@/core/app/AppProvider', () => ({
     version: mockVersion,
     changed: jest.fn(),
     localPrefs: mockPrefs,
-    updateLocalPrefs: jest.fn(),
+    updateLocalPrefs: (...a: unknown[]) => mockUpdateLocal(...a),
     authState: { status: 'signedIn', user: { username: 'nico' } },
   }),
 }));
@@ -329,6 +333,19 @@ describe('playing', () => {
     expect(screen.getByTestId('fcg-sounds')).toBeTruthy();
     // la lettura ad alta voce: mai, al tocco, automatica
     expect(screen.getByTestId('fcg-read-mode-click').props.accessibilityState.selected).toBe(true);
+  });
+
+  test('the reading volume: a step is saved, used at once and heard', async () => {
+    const { game } = started();
+    mockParams = { game, position: '1' };
+    mockPrefs = { ...mockPrefs, fcReadVolume: 1 };
+    await render(wrap(<GameScreen />));
+    await fireEvent.press(screen.getByTestId('fcg-gear'));
+    expect(screen.getByTestId('fcg-read-volume-1').props.accessibilityState.selected).toBe(true);
+    await fireEvent.press(screen.getByTestId('fcg-read-volume-0.5'));
+    expect(mockUpdateLocal).toHaveBeenCalledWith({ fcReadVolume: 0.5 });
+    expect(mockVolume).toHaveBeenCalledWith(0.5);
+    expect(mockSpeak).toHaveBeenCalledWith('Reading volume', expect.any(String), { once: true });
   });
 
   test('«Automatic» reading reads the question when it appears and the answer when it is revealed', async () => {

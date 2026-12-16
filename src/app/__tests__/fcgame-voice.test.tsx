@@ -211,6 +211,9 @@ describe('playing by voice', () => {
     await finishReading();
     await say('i got it');
     expect(screen.getByTestId('fcg-boss-result')).toBeTruthy();
+    // the end is read, as on the website
+    expect(mockSpoken.at(-1)?.text).toBe('Boss defeated! Say continue.');
+    await finishReading();
     await say('continue');
     expect(mockReplace).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/fc-result' }));
   });

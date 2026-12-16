@@ -66,6 +66,7 @@ import { DbNotEncryptedError, destroyDatabase, openEncryptedDb } from '../db/exp
 import { migrate } from '../db/migrations';
 import type { SqlDb } from '../db/sqldb';
 import { getState, SyncEngine, setState } from '../sync/engine';
+import { setReadingVolume } from '../speech/speak';
 import { logSync } from '../sync/log';
 import { pendingCount } from '../sync/outbox';
 import { SyncScheduler, type SyncStatusInfo } from '../sync/scheduler';
@@ -224,6 +225,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const settingsStore = useRef<SettingsStore | null>(null);
   const [localPrefs, setLocalPrefs] = useState<LocalPrefs>(DEFAULT_LOCAL_PREFS);
+  // the reading volume is used by every voice that reads (game, deck, card)
+  useEffect(() => setReadingVolume(localPrefs.fcReadVolume), [localPrefs.fcReadVolume]);
   // every microphone listens in the language chosen in Settings ('' = the app's language)
   useEffect(() => setListeningLang(localPrefs.fcVoiceLang), [localPrefs.fcVoiceLang]);
   const localPrefsStore = useRef<LocalPrefsStore | null>(null);

@@ -102,6 +102,12 @@ export function warmVoices(langs: readonly string[] = []): void {
   });
 }
 
+/** How loud the voice reads (the game's «Reading volume», 0.25 … 1). */
+let readingVolume = 1;
+export function setReadingVolume(v: number): void {
+  readingVolume = Math.min(1, Math.max(0.05, v));
+}
+
 /** Si sta già parlando? Una lettura in catena non deve fermare quella prima. */
 let busy = false;
 
@@ -123,8 +129,8 @@ export async function speak(
     // after the microphone the audio may still be set up for listening (quiet): give it back to the speaker
     if (!opts.chain) readyForSpeech();
     const voice = voiceFor(lang);
-    // full volume and normal pitch every time: the voice must not change level from one sentence to the next
-    const base = { language: lang, volume: 1, pitch: 1, ...(voice ? { voice } : {}) };
+    // the same volume and normal pitch every time: the voice must not change level from one sentence to the next
+    const base = { language: lang, volume: readingVolume, pitch: 1, ...(voice ? { voice } : {}) };
     busy = true;
     const finish = () => {
       busy = false;

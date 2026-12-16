@@ -2,12 +2,15 @@ import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
+import { READ_VOLUMES } from '@/core/settings/localPrefs';
+import { setReadingVolume, speak } from '@/core/speech/speak';
 import { useTheme } from '@/core/theme/ThemeProvider';
 import { Sheet } from '@/features/habits/Sheet';
 import { habitsTheme } from '@/features/habits/habitsTheme';
 
 import { CHECKPOINT_STEPS } from '../gameJuice';
 import type { GameKit } from '../gameKit';
+import { resolveVoiceLang } from '../voice/dicts';
 
 type Hints = GameKit['hints'];
 type HintMode = Hints['meaning'];
@@ -33,7 +36,7 @@ export function GameSettingsSheet({
   onClose: () => void;
 }) {
   const th = useTheme();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { localPrefs, updateLocalPrefs } = useApp();
   const ht = habitsTheme(th.scheme, th.brand, th.style);
   const every = localPrefs.fcCheckpoint;
@@ -201,6 +204,29 @@ export function GameSettingsSheet({
           <Text testID="fcg-read-mode-hint" style={{ color: ht.text2, fontSize: 13 }}>
             {t(`fc.gm_lettura_${localPrefs.fcReadMode}_spiega`)}
           </Text>
+        </View>
+        <View style={{ gap: 10 }}>
+          <Text style={{ color: ht.text, fontWeight: '700', fontSize: 16 }}>
+            {t('fc.gm_volume')}
+          </Text>
+          {segment(
+            'fcg-read-volume',
+            String(localPrefs.fcReadVolume),
+            READ_VOLUMES.map((v) => [String(v), `${Math.round(v * 100)}%`] as const),
+            (v) => {
+              updateLocalPrefs({ fcReadVolume: Number(v) });
+              // hear it at once (in the language of the app)
+              setReadingVolume(Number(v));
+              void speak(
+                t('fc.gm_volume'),
+                resolveVoiceLang(localPrefs.fcVoiceLang, i18n.language),
+                {
+                  once: true,
+                },
+              );
+            },
+          )}
+          <Text style={{ color: ht.text2, fontSize: 13 }}>{t('fc.gm_volume_spiega')}</Text>
         </View>
       </ScrollView>
     </Sheet>

@@ -133,6 +133,8 @@ export class VoiceBrain {
    * phone's voice, not the person (kept to the end of the sentence, which can close well after the reading).
    */
   private taint = '';
+  /** the words of the reading that the sentences before already took (each is taken once) */
+  private echoUsed: { reading: string; used: boolean[] } = { reading: '', used: [] };
   /** the vote that started the wait: its words, said again in that time, are the recognizer repeating it */
   private settleIntent: Intent | null = null;
 
@@ -230,7 +232,11 @@ export class VoiceBrain {
     allowed: readonly Intent[],
     settling: boolean,
   ): VoiceAction | null {
-    const mine = stripReading(r.alternatives[0] ?? '', this.taint);
+    const before = this.echoUsed.reading === this.taint ? this.echoUsed.used : [];
+    const strip = stripReading(r.alternatives[0] ?? '', this.taint, before);
+    // a sentence that ended keeps the reading's words it took: the next sentence cannot take them again
+    if (r.isFinal) this.echoUsed = { reading: this.taint, used: strip.used };
+    const mine = strip.text;
     if (!mine) return null;
     const words = mine.split(' ');
     for (let k = Math.min(TAIL_MAX_WORDS, words.length); k >= 1; k--) {
