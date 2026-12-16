@@ -218,6 +218,39 @@ describe('playing by voice', () => {
     expect(mockReplace).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/fc-result' }));
   });
 
+  test('boss missed again: «boss» at the end plays the missed one again, until it is taken', async () => {
+    started();
+    await render(wrap(<GameScreen />));
+    await startVoice();
+    await finishReading();
+    await say('answer');
+    await finishReading();
+    await say('correct');
+    await finishReading();
+    await say('answer');
+    await finishReading();
+    await say('wrong');
+    await finishReading();
+    await say('boss');
+    await finishReading();
+    await say('show me');
+    await finishReading();
+    await say('wrong');
+    expect(screen.getByTestId('fcg-boss-again')).toBeTruthy();
+    expect(mockSpoken.at(-1)?.text).toBe(
+      '0 out of 1. Say boss to try the missed ones again, or continue.',
+    );
+    await finishReading();
+    await say('boss');
+    expect(within(screen.getByTestId('fcg-boss-prompt')).getByText('Q2')).toBeTruthy();
+    await finishReading();
+    await say('show me');
+    await finishReading();
+    await say('i got it');
+    expect(mockSpoken.at(-1)?.text).toBe('Boss defeated! Say continue.');
+    expect(screen.queryByTestId('fcg-boss-again')).toBeNull();
+  });
+
   test('"continue" at the checkpoint skips the boss', async () => {
     started();
     await render(wrap(<GameScreen />));

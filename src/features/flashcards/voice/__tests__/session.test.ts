@@ -98,6 +98,8 @@ describe('voice session', () => {
     const s = setup({ phase: 'answer' });
     await s.session.start();
     s.session.read([seg('Is it right or wrong')]);
+    // the echo comes after the voice has said the word
+    s.clock(1000);
     s.engine.say(['right']);
     expect(s.actions).toEqual([]); // eco
     s.spoken[0]!.done!();

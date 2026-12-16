@@ -425,6 +425,15 @@ describe('playing', () => {
     await fireEvent.press(screen.getByTestId('fcg-back'));
     // la prima è già votata: si vede col suo verdetto e il tasto «Avanti»
     expect(screen.getByTestId('fcg-next')).toBeTruthy();
+    // and on it too: the star and the pencil
+    const first = games.plays(game, 1)[0]!;
+    mockPush.mockClear();
+    await fireEvent.press(screen.getByTestId(`fcg-prev-edit-${first.uuid}`));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/fc-card', params: { id: c1 } });
+    await fireEvent.press(screen.getByTestId(`fcg-prev-favorite-${first.uuid}`));
+    expect(
+      screen.getByTestId(`fcg-prev-favorite-${first.uuid}`).props.accessibilityState.selected,
+    ).toBe(true);
   });
 
   test('with the answer shown, the next card waits behind (the swipe preview)', async () => {

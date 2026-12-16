@@ -214,4 +214,60 @@ describe('boss round', () => {
     await fireEvent.press(screen.getByTestId('fcg-boss-show'));
     expect(flat(screen.getByTestId('fcg-boss-example').props.children)).toContain('helped me find');
   });
+
+  test('missed some: «again» plays only the missed ones, until all are taken', async () => {
+    const card = (k: string) => ({
+      key: k,
+      prompt: `Q-${k}`,
+      example: null,
+      exampleGap: null,
+      reveal: `A-${k}`,
+      meaning: null,
+      promptImage: null,
+      revealImage: null,
+      promptLang: null,
+      revealLang: null,
+    });
+    const finished: [number, number][] = [];
+    const phases: [string, number, number, string | undefined][] = [];
+    await render(
+      wrap(
+        <BossSheet
+          visible
+          vocab={false}
+          cards={[card('a'), card('b'), card('c')]}
+          bursts={[]}
+          onBurstDone={() => undefined}
+          onRight={() => undefined}
+          onWrong={() => undefined}
+          onFinish={(g, n) => finished.push([g, n])}
+          onClose={() => undefined}
+          onPhase={(p, i, r, c) => phases.push([p, i, r, c?.key])}
+        />,
+      ),
+    );
+    for (const ok of [true, false, false]) {
+      await fireEvent.press(screen.getByTestId('fcg-boss-show'));
+      await fireEvent.press(screen.getByTestId(ok ? 'fcg-boss-yes' : 'fcg-boss-no'));
+    }
+    expect(finished).toEqual([[1, 3]]);
+    expect(screen.getByTestId('fcg-boss-again')).toHaveTextContent('Again with the 2 missed');
+    await fireEvent.press(screen.getByTestId('fcg-boss-again'));
+    expect(screen.getByText('Q-b')).toBeTruthy();
+    expect(phases.at(-1)).toEqual(['q', 0, 1, 'b']);
+    await fireEvent.press(screen.getByTestId('fcg-boss-show'));
+    await fireEvent.press(screen.getByTestId('fcg-boss-yes'));
+    await fireEvent.press(screen.getByTestId('fcg-boss-show'));
+    await fireEvent.press(screen.getByTestId('fcg-boss-no'));
+    expect(finished.at(-1)).toEqual([1, 2]);
+    expect(screen.getByTestId('fcg-boss-again')).toHaveTextContent('Again with the 1 missed');
+    await fireEvent.press(screen.getByTestId('fcg-boss-again'));
+    expect(screen.getByText('Q-c')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('fcg-boss-show'));
+    await fireEvent.press(screen.getByTestId('fcg-boss-yes'));
+    // all taken: no more «again»
+    expect(finished.at(-1)).toEqual([1, 1]);
+    expect(screen.queryByTestId('fcg-boss-again')).toBeNull();
+    expect(screen.getByTestId('fcg-boss-end')).toBeTruthy();
+  });
 });

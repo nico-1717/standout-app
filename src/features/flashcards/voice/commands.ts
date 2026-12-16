@@ -150,6 +150,7 @@ export class EchoFilter {
   private text = '';
   /** 0 = sta leggendo adesso */
   private until = 0;
+  private startedAt = 0;
 
   constructor(private readonly now: () => number = () => Date.now()) {}
 
@@ -161,6 +162,17 @@ export class EchoFilter {
         .replace(/[$\\{}_^]/g, ' '),
     );
     this.until = 0;
+    this.startedAt = this.now();
+  }
+
+  /**
+   * How many words of the reading the voice has said by now (an estimate, a little ahead: 3.5 words a second, a bit
+   * faster than the phone's voice). Ended: all of them. A word the voice has not reached yet cannot be its echo.
+   */
+  spokenWords(): number {
+    if (!this.text) return 0;
+    if (this.until) return Number.POSITIVE_INFINITY;
+    return ((this.now() - this.startedAt) * 3.5) / 1000;
   }
 
   /** La lettura è finita: l'eco dura ancora un attimo. */
@@ -354,12 +366,14 @@ export function buildCommands(dicts: CommandDicts, siteLang: string, vocab: bool
  *
  * Each word of the reading is taken out ONCE (`used` says which ones the sentences before already took): «… say boss
  * to practise them, or continue» heard, and then the person's «boss» stays (the reading said it once, and it is
- * already used). In order first (the reading going on), then anywhere.
+ * already used). In order: a word the voice has not reached yet is not taken.
  */
 export function stripReading(
   heard: string,
   reading: string,
   used: readonly boolean[] = [],
+  /** how many words the voice has said by now (`EchoFilter.spokenWords`); all of them when not given */
+  spoken = Number.POSITIVE_INFINITY,
 ): { text: string; used: boolean[] } {
   const said = normalize(reading).split(' ').filter(Boolean);
   const words = normalize(heard).split(' ').filter(Boolean);
@@ -367,11 +381,25 @@ export function stripReading(
   const same = (w: string, r: string) =>
     w === r || (w.length >= 4 && r.length >= 4 && similarity(w, r) >= ECHO_WORD_SIMILARITY);
   const out: string[] = [];
-  let at = 0;
-  for (const w of words) {
+  // where the reading is: after the last word it took (in an earlier sentence too)
+  let at = took.lastIndexOf(true) + 1;
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]!;
     let j = -1;
-    for (let k = at; k < said.length && j < 0; k++) if (!took[k] && same(w, said[k]!)) j = k;
-    for (let k = 0; k < at && j < 0; k++) if (!took[k] && same(w, said[k]!)) j = k;
+    // the reading going on: its next words up to where the voice is now (+2), at least the very next one (the
+    // recognizer may drop a word or two)
+    const reach = Math.min(said.length, Math.max(at + 1, Math.floor(spoken) + ECHO_MARGIN));
+    for (let k = at; k < reach && j < 0; k++) if (!took[k] && same(w, said[k]!)) j = k;
+    // further on only when the next word heard goes on with the reading there: a lone «boss» said by the person
+    // while the voice is still at «Checkpoint 3…» is the person's, not the «boss» the voice will say later
+    for (let k = reach; k < said.length - 1 && j < 0; k++)
+      if (
+        !took[k] &&
+        same(w, said[k]!) &&
+        i + 1 < words.length &&
+        same(words[i + 1]!, said[k + 1]!)
+      )
+        j = k;
     if (j >= 0) {
       took[j] = true;
       at = j + 1;
@@ -379,5 +407,7 @@ export function stripReading(
   }
   return { text: out.join(' '), used: took };
 }
+
+const ECHO_MARGIN = 2;
 
 const ECHO_WORD_SIMILARITY = 0.75;

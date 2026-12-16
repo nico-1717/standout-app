@@ -38,8 +38,8 @@ interface BossProps {
   /** alla fine, con quante ne ha prese */
   onFinish: (got: number, total: number) => void;
   onClose: () => void;
-  /** a voce: a che punto è il giro (ogni volta che cambia carta o si mostra la risposta) */
-  onPhase?: (phase: 'q' | 'a' | 'over', index: number) => void;
+  /** a voce: a che punto è il giro (ogni volta che cambia carta o si mostra la risposta); `round` 0, 1… («again») */
+  onPhase?: (phase: 'q' | 'a' | 'over', index: number, round: number, card?: BossCard) => void;
   /** a voce: i comandi per muovere il giro dall'esterno; `null` quando il foglio si chiude */
   onControl?: (c: BossControl | null) => void;
 }
@@ -48,11 +48,13 @@ interface BossProps {
 export interface BossControl {
   reveal: () => void;
   answer: (ok: boolean) => void;
+  /** at the end with some missed: another round with only those */
+  again: () => void;
 }
 
 function BossRound({
   visible,
-  cards,
+  cards: firstCards,
   vocab,
   bursts,
   onBurstDone,
@@ -69,6 +71,10 @@ function BossRound({
   const [i, setI] = useState(0);
   const [shown, setShown] = useState(false);
   const [got, setGot] = useState(0);
+  // the cards of this round: all the boss's at first, then only the ones missed in the round before («again»)
+  const [cards, setCards] = useState<readonly BossCard[]>(firstCards);
+  const [missed, setMissed] = useState<BossCard[]>([]);
+  const [round, setRound] = useState(0);
 
   const over = i >= cards.length;
   const card = cards[i];
@@ -76,22 +82,34 @@ function BossRound({
 
   useEffect(() => {
     if (visible && over && cards.length > 0) onFinish(got, cards.length);
-    // solo quando si arriva in fondo
+    // solo quando si arriva in fondo (di ogni giro)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [over]);
+  }, [over, round]);
 
   const phase = over ? 'over' : shown ? 'a' : 'q';
   useEffect(() => {
-    onPhase?.(phase, i);
-  }, [phase, i, onPhase]);
+    onPhase?.(phase, i, round, card);
+  }, [phase, i, round, card, onPhase]);
 
   const answer = (ok: boolean) => {
     if (ok) {
       setGot(got + 1);
       onRight(got + 1);
-    } else onWrong();
+    } else {
+      onWrong();
+      if (card) setMissed([...missed, card]);
+    }
     setShown(false);
     setI(i + 1);
+  };
+  const again = () => {
+    if (!over || !missed.length) return;
+    setCards(missed);
+    setMissed([]);
+    setGot(0);
+    setShown(false);
+    setI(0);
+    setRound(round + 1);
   };
 
   useEffect(() => {
@@ -101,6 +119,7 @@ function BossRound({
       answer: (ok) => {
         if (!over) answer(ok);
       },
+      again,
     });
     return () => onControl(null);
   });
@@ -113,7 +132,12 @@ function BossRound({
     'M12.6 2.2c.3 3-1.4 4.6-2.9 6.2C8.2 10 6.6 11.7 6.6 14.6A5.4 5.4 0 0 0 12 20a5.4 5.4 0 0 0 5.4-5.4c0-2.3-1-4-2.1-5.5-.2 1.3-.8 2.3-1.8 2.8.4-3.3-.1-6.8-.9-9.7Z';
 
   /** I tasti del sito (.fcg-btn): alti 52, angoli di 16, testo spesso. */
-  const btn = (testID: string, label: string, tone: 'primo' | 'si' | 'no', onPress: () => void) => (
+  const btn = (
+    testID: string,
+    label: string,
+    tone: 'primo' | 'si' | 'no' | 'boss' | 'piano',
+    onPress: () => void,
+  ) => (
     <Pressable
       testID={testID}
       accessibilityRole="button"
@@ -123,14 +147,28 @@ function BossRound({
         borderRadius: 16,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: tone === 'primo' ? th.blue : tone === 'si' ? th.green : `${th.red}21`,
+        backgroundColor:
+          tone === 'primo'
+            ? th.blue
+            : tone === 'si'
+              ? th.green
+              : tone === 'boss'
+                ? PURPLE
+                : tone === 'piano'
+                  ? ht.surface2
+                  : `${th.red}21`,
         transform: [{ scale: pressed ? 0.97 : 1 }],
-        boxShadow: tone === 'primo' ? `0 8px 22px -10px ${th.blue}CC` : undefined,
+        boxShadow:
+          tone === 'primo'
+            ? `0 8px 22px -10px ${th.blue}CC`
+            : tone === 'boss'
+              ? `0 8px 22px -10px ${PURPLE}CC`
+              : undefined,
       })}
     >
       <Text
         style={{
-          color: tone === 'no' ? th.red : '#fff',
+          color: tone === 'no' ? th.red : tone === 'piano' ? ht.text : '#fff',
           fontWeight: '800',
           fontSize: 16,
           letterSpacing: -0.16,
@@ -153,7 +191,24 @@ function BossRound({
       footer={
         <View style={{ flex: 1, gap: 8 }}>
           {over ? (
-            btn('fcg-boss-end', t('fcv.ck_continua'), 'primo', onClose)
+            <>
+              {missed.length
+                ? btn(
+                    'fcg-boss-again',
+                    missed.length === 1
+                      ? t('fcv.boss_ancora_una')
+                      : t('fcv.boss_ancora', { n: missed.length }),
+                    'boss',
+                    again,
+                  )
+                : null}
+              {btn(
+                'fcg-boss-end',
+                t('fcv.ck_continua'),
+                missed.length ? 'piano' : 'primo',
+                onClose,
+              )}
+            </>
           ) : shown ? (
             <>
               {btn('fcg-boss-no', t('fcv.boss_mancato'), 'no', () => answer(false))}

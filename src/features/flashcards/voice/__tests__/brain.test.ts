@@ -101,6 +101,8 @@ describe('voice game brain', () => {
   test('the voice reading the card is not the user (echo)', () => {
     const s = setup({ phase: 'question' });
     s.echo.start('Is this statement right or wrong?');
+    // the echo of a word comes after the voice has said it
+    s.wait(1200);
     expect(s.say('right')).toBeNull();
     expect(s.say('wrong')).toBeNull();
     s.echo.end();
@@ -382,6 +384,22 @@ describe("voice game brain: the phone's voice in the same sentence (one long lis
     expect(
       s.part('checkpoint 2 80 percent 3 to review say boss to practise them now or continue boss'),
     ).toEqual({ kind: 'boss' });
+  });
+
+  test('«boss» said while the voice is still reading counts at once (the voice had not said it yet)', () => {
+    const s = setup({ phase: 'ck' });
+    s.echo.start(
+      'Checkpoint 2. 80 percent, 3 to review. Say boss to practise them now, or continue.',
+    );
+    expect(s.part('checkpoint 2 80 percent')).toBeNull();
+    expect(s.part('checkpoint 2 80 percent boss')).toEqual({ kind: 'boss' });
+  });
+
+  test('«continue» while the boss result is read', () => {
+    const s = setup({ phase: 'ck' });
+    s.echo.start('Boss defeated! Say continue.');
+    expect(s.part('boss defeated')).toBeNull();
+    expect(s.part('boss defeated continue')).toEqual({ kind: 'continue' });
   });
 
   test("also in the next sentence: the reading's «boss» was already heard", () => {

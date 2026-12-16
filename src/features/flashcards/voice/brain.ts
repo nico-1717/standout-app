@@ -233,7 +233,9 @@ export class VoiceBrain {
     settling: boolean,
   ): VoiceAction | null {
     const before = this.echoUsed.reading === this.taint ? this.echoUsed.used : [];
-    const strip = stripReading(r.alternatives[0] ?? '', this.taint, before);
+    // the reading being read now: only the words the voice has reached; an earlier one: all of it was said
+    const spoken = this.echo.reading() === this.taint ? this.echo.spokenWords() : Infinity;
+    const strip = stripReading(r.alternatives[0] ?? '', this.taint, before, spoken);
     // a sentence that ended keeps the reading's words it took: the next sentence cannot take them again
     if (r.isFinal) this.echoUsed = { reading: this.taint, used: strip.used };
     const mine = strip.text;

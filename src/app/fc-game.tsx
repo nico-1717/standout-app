@@ -197,13 +197,19 @@ export default function GameScreen() {
   const bossControl = useRef<BossControl | null>(null);
   // how the boss round ended (read at the end, as on the website)
   const [bossEnd, setBossEnd] = useState<{ got: number; n: number } | null>(null);
-  const [bossAt, setBossAt] = useState<{ phase: 'q' | 'a' | 'over'; index: number }>({
-    phase: 'q',
-    index: 0,
-  });
+  const [bossAt, setBossAt] = useState<{
+    phase: 'q' | 'a' | 'over';
+    index: number;
+    round: number;
+    card?: BossCard;
+  }>({ phase: 'q', index: 0, round: 0 });
   const onBossPhase = useCallback(
-    (phase: 'q' | 'a' | 'over', index: number) =>
-      setBossAt((b) => (b.phase === phase && b.index === index ? b : { phase, index })),
+    (phase: 'q' | 'a' | 'over', index: number, round: number, card?: BossCard) =>
+      setBossAt((b) =>
+        b.phase === phase && b.index === index && b.round === round && b.card === card
+          ? b
+          : { phase, index, round, card },
+      ),
     [],
   );
   const onBossControl = useCallback((c: BossControl | null) => {
@@ -530,7 +536,8 @@ export default function GameScreen() {
   const voiceLang = resolveVoiceLang(localPrefs.fcVoiceLang, i18n.language);
   const reading = parseReading(kit.vocab ? localPrefs.fcVoiceRead : DEFAULT_READING);
   const say = (intent: string) => commandExample(voiceLang, intent);
-  const bossCard = ck?.phase === 'boss' ? ck.cards[bossAt.index] : undefined;
+  // the card of the boss on screen (in a round «again», one of the missed ones)
+  const bossCard = ck?.phase === 'boss' ? bossAt.card : undefined;
   const segment = (text: string | null | undefined, lang: string | null): Segment[] => {
     const plain = plainSpeech(text);
     return plain && lang ? [{ text: plain, lang, once: true }] : [];
@@ -562,19 +569,22 @@ export default function GameScreen() {
     // il boss: una carta alla volta; a giro finito basta dire «continua»
     if (bossAt.phase === 'over' || !bossCard) {
       voicePhase = 'ck';
-      voiceKey = 'boss:over';
-      voiceHint = t('fc.vg_di_continua', { continua: say('continua') });
-      // «Boss defeated! Say continue.» / «3 out of 5. Say continue.»
+      voiceKey = `boss:over:${bossAt.round}`;
+      const missedSome = !!bossEnd && bossEnd.got < bossEnd.n;
+      voiceHint = missedSome
+        ? t('fc.vg_di_continua_boss', { continua: say('continua'), boss: say('boss') })
+        : t('fc.vg_di_continua', { continua: say('continua') });
+      // «Boss defeated! Say continue.» / «3 out of 5. Say boss to try the missed ones again, or continue.»
       if (bossEnd)
         voiceScript = segment(
-          bossEnd.got === bossEnd.n
-            ? t('fc.vg_boss_vinto')
-            : t('fc.vg_boss_parziale', { g: bossEnd.got, n: bossEnd.n }),
+          missedSome
+            ? t('fc.vg_boss_parziale_ancora', { g: bossEnd.got, n: bossEnd.n })
+            : t('fc.vg_boss_vinto'),
           voiceLang,
         );
     } else if (bossAt.phase === 'q') {
       voicePhase = 'boss-q';
-      voiceKey = `boss:${bossAt.index}:q`;
+      voiceKey = `boss:${bossAt.round}:${bossAt.index}:q`;
       voiceScript = segment(bossCard.prompt, bossCard.promptLang ?? (kit.vocab ? null : voiceLang));
       voiceHint = t('fc.vg_di_risposta', { risposta: say('risposta') });
       if (kit.vocab && bossCard.revealLang) voiceListen = bossCard.revealLang;
@@ -582,7 +592,7 @@ export default function GameScreen() {
       if (kit.vocab) voiceExpected = answerVariants(bossCard.reveal);
     } else {
       voicePhase = 'boss-a';
-      voiceKey = `boss:${bossAt.index}:a`;
+      voiceKey = `boss:${bossAt.round}:${bossAt.index}:a`;
       voiceScript = segment(bossCard.reveal, bossCard.revealLang ?? (kit.vocab ? null : voiceLang));
       voiceHint = sayRightWrong();
       // the same language as the question: the microphone is not switched while the answer is read
@@ -617,6 +627,8 @@ export default function GameScreen() {
         else if (a.kind === 'boss' && ck.cards.length) setCk({ ...ck, phase: 'boss' });
       } else if (a.kind === 'reveal' || a.kind === 'reveal-read') bossControl.current?.reveal();
       else if (a.kind === 'grade') bossControl.current?.answer(a.correct);
+      // at the end, with some missed: «boss» plays them again
+      else if (a.kind === 'boss') bossControl.current?.again();
       else if (a.kind === 'continue') proceed();
       return;
     }
@@ -739,7 +751,35 @@ export default function GameScreen() {
     const titleOnly = it.play.user_answer === 'Titolo';
     return (
       <GameCard key={it.play.uuid} gold={kit.isFavorite(it.target)}>
-        <View style={{ height: 14 }} />
+        {/* as on the open card (and on the website): the star and the pencil also on a card already answered */}
+        <CornerFab
+          testID={`fcg-prev-favorite-${it.play.uuid}`}
+          label={t('fc.gm_preferiti')}
+          side="left"
+          gold={kit.isFavorite(it.target)}
+          onPress={() => {
+            kit.setFavorite(it.target, it.isChild, !kit.isFavorite(it.target));
+            haptic.tap();
+            refresh();
+          }}
+        >
+          <Icon
+            d={ICONS.star}
+            size={16}
+            color={kit.isFavorite(it.target) ? '#fff' : th.text2}
+            fill={kit.isFavorite(it.target)}
+            width={2}
+          />
+        </CornerFab>
+        <CornerFab
+          testID={`fcg-prev-edit-${it.play.uuid}`}
+          label={t('comune.modifica')}
+          side="right"
+          onPress={() => openEdit(it)}
+        >
+          <Icon d={ICONS.pencil} size={16} color={th.text2} />
+        </CornerFab>
+        <View style={{ height: 38 }} />
         {items.length > 1 || it.isChild ? <CardTitle label={label(it)} child={it.isChild} /> : null}
         <SectionTitle {...sideTag(it, 'q')} />
         <CardImage name={it.questionImage} zoom />
@@ -1234,7 +1274,7 @@ export default function GameScreen() {
         expected={voiceExpected}
         cardKey={
           ck?.phase === 'boss'
-            ? `boss:${ck.due.k}:${bossAt.index}`
+            ? `boss:${ck.due.k}:${bossAt.round}:${bossAt.index}`
             : (current?.play.uuid ?? ck?.due.k.toString() ?? '')
         }
         scriptKey={voiceKey}
