@@ -107,7 +107,9 @@ export default function DeckScreen() {
   const [subOpen, setSubOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   // a long note is shortened with «Show all», as on the website (more than ~5 lines)
-  const [noteLong, setNoteLong] = useState(false);
+  // which note text was measured as long: a new text is measured again. Only «long» is ever recorded from the
+  // measure: once cut to 120 pt the text measures short, and turning that back into «short» made it flip forever
+  const [longNote, setLongNote] = useState<string | null>(null);
   const [noteAll, setNoteAll] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [menu, setMenu] = useState<'level' | 'sort' | null>(null);
@@ -225,6 +227,7 @@ export default function DeckScreen() {
   const crumbs = deckPath(map, id);
   const rich = !!deck.notes && isRichNote(deck.notes);
   // the note's paper: 10% yellow over the page (solid, so the fade at the end of a long note matches it)
+  const noteLong = longNote !== null && longNote === (deck.notes ?? '');
   const noteBg = th.scheme === 'dark' ? mixHex(th.bg, '#FFD60A', 0.1) : '#FFF8DB';
   const today = localToday();
   const exam = daysToExam(deck.exam_date, today);
@@ -1440,7 +1443,8 @@ export default function DeckScreen() {
                     testID="fcd-note-text"
                     onPress={rich ? undefined : () => setNoteOpen(true)}
                     onLayout={(e) => {
-                      if (!noteAll) setNoteLong(e.nativeEvent.layout.height > NOTE_SHORT_H + 12);
+                      if (e.nativeEvent.layout.height > NOTE_SHORT_H + 12)
+                        setLongNote(deck.notes ?? '');
                     }}
                     style={{ color: th.text, fontSize: 14.5, lineHeight: 21 }}
                   >

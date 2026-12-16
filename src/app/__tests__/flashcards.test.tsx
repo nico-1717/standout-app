@@ -721,6 +721,11 @@ describe('category page', () => {
     await fireEvent(screen.getByTestId('fcd-note-text'), 'layout', {
       nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 420 } },
     });
+    // cut to 120 pt, the text measures short: it must stay shortened (it used to flip back and forth)
+    await fireEvent(screen.getByTestId('fcd-note-text'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 120 } },
+    });
+    expect(screen.getByTestId('fcd-note-more')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('fcd-note-more'));
     expect(screen.queryByTestId('fcd-note-more')).toBeNull();
     await fireEvent.press(screen.getByTestId('fcd-note-edit'));
