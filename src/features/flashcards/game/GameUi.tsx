@@ -570,7 +570,9 @@ export function RevealVeil(p: {
       <Animated.View
         pointerEvents="none"
         style={[
-          { position: 'absolute', top: 0, left: 0, width: w + 44, height: 400, opacity: 0.7 },
+          // the full width without waiting for onLayout: sized from `w`, a card that arrived without a new layout
+          // event (it had been drawn behind the previous one) kept a 44 px strip of dots on the left
+          { position: 'absolute', top: 0, left: 0, right: -44, height: 400, opacity: 0.7 },
           dots,
         ]}
       >
