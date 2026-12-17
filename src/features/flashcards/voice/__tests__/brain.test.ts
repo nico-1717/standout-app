@@ -395,6 +395,26 @@ describe("voice game brain: the phone's voice in the same sentence (one long lis
     expect(s.part('checkpoint 2 80 percent boss')).toEqual({ kind: 'boss' });
   });
 
+  test('the phone does not hear its own voice: «boss» / «continue» said alone while it reads count at once', () => {
+    // the voice has already said its «boss» (the microphone did not hear it: nothing of the reading came in)
+    const s = setup({ phase: 'ck' });
+    s.echo.start('3 out of 5. Say boss to try the missed ones again, or continue.');
+    s.wait(1500);
+    expect(s.say('boss')).toEqual({ kind: 'boss' });
+    const c = setup({ phase: 'ck' });
+    c.echo.start('Boss defeated! Say continue.');
+    c.wait(900);
+    expect(c.part('continue')).toEqual({ kind: 'continue' });
+  });
+
+  test('…but when the microphone does hear the voice, its own lone «boss» is still the echo', () => {
+    const s = setup({ phase: 'ck' });
+    s.echo.start('3 out of 5. Say boss to try the missed ones again, or continue.');
+    expect(s.say('3 out of 5 say')).toBeNull();
+    s.wait(1500);
+    expect(s.say('boss')).toBeNull();
+  });
+
   test('«continue» while the boss result is read', () => {
     const s = setup({ phase: 'ck' });
     s.echo.start('Boss defeated! Say continue.');

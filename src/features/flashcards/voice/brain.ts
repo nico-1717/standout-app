@@ -233,6 +233,15 @@ export class VoiceBrain {
     settling: boolean,
   ): VoiceAction | null {
     const before = this.echoUsed.reading === this.taint ? this.echoUsed.used : [];
+    // At a checkpoint / the end of a boss round the reading says the commands itself («say boss … or continue»).
+    // When nothing of this reading has come in (the phone does not hear its own voice), a sentence that is exactly
+    // «boss» or «continue» is the person, said over the voice: it counts at once, as Nico asked.
+    if (view.phase === 'ck' && !before.some(Boolean)) {
+      const whole = normalize(r.alternatives[0] ?? '');
+      const intent = whole ? this.commands.exact(whole, view.phase) : null;
+      if (intent && allowed.includes(intent) && !(settling && intent === this.settleIntent))
+        return toAction(intent, view);
+    }
     // the reading being read now: only the words the voice has reached; an earlier one: all of it was said
     const spoken = this.echo.reading() === this.taint ? this.echo.spokenWords() : Infinity;
     const strip = stripReading(r.alternatives[0] ?? '', this.taint, before, spoken);
