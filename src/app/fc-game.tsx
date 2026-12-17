@@ -313,7 +313,6 @@ export default function GameScreen() {
     const v = kit.view(game, pos, target, isChild);
     return { play: p, target, isChild, ...v };
   });
-  const father = items.find((i) => !i.isChild);
   const current = items.find((i) => stateOf(i.play.user_answer) === 'open') ?? null;
   const total = games.totalPositions(game);
   const closed = games.closedPositions(game);
@@ -1015,21 +1014,6 @@ export default function GameScreen() {
         ) : null}
 
         {/* il padre sopra i suoi sottoconcetti (.card-title-header) */}
-        {father && current?.isChild ? (
-          <View
-            style={{
-              paddingTop: 10,
-              paddingHorizontal: 4,
-              paddingBottom: 14,
-              marginBottom: 14,
-              borderBottomWidth: 1.5,
-              borderBottomColor: th.hairline,
-            }}
-          >
-            <DocView testID="fcg-father" raw={father.question} size={18} />
-          </View>
-        ) : null}
-
         {current ? (
           <SwipeCard
             s={sw}
