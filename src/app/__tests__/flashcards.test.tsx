@@ -681,7 +681,7 @@ describe('category page', () => {
     await fireEvent.press(screen.getByTestId('fcd-history'));
     expect(mockPush).toHaveBeenCalledWith('/fc-history');
     await fireEvent.press(screen.getByTestId('fcd-crumb-edit'));
-    expect(screen.getByTestId('fcd-parent')).toBeTruthy();
+    expect(screen.getByTestId('fcd-parent-sheet')).toBeTruthy();
   });
 
   test('the hero shows the linked project (also from a parent) and opens it; without one it offers to link', async () => {
@@ -754,6 +754,59 @@ describe('category page', () => {
     await fireEvent.press(screen.getByTestId('fcd-exam-clear'));
     await fireEvent.press(screen.getByTestId('fcd-edit-save'));
     expect(flashcards.deck(id)!.exam_date).toBeNull();
+  });
+
+  test('the header edits the deck as on the website: name in place, pill → colour, icon → icon, pencil → parent', async () => {
+    const { flashcards } = setup();
+    const top = flashcards.createDeck({ name: 'Science' })!;
+    const id = flashcards.createDeck({ name: 'Chem' })!;
+    mockParams = { id };
+    const view = await render(wrap(<DeckScreen />));
+    const again = async () => {
+      mockVersion += 1;
+      await view.rerender(wrap(<DeckScreen />));
+    };
+
+    // the name: tap it, write, done
+    await fireEvent.press(screen.getByTestId('fcd-hero-name'));
+    await fireEvent.changeText(screen.getByTestId('fcd-hero-name-input'), 'Chemistry');
+    await fireEvent(screen.getByTestId('fcd-hero-name-input'), 'submitEditing');
+    expect(flashcards.deck(id)!.name).toBe('Chemistry');
+    await again();
+    expect(screen.getByTestId('fcd-hero-name')).toHaveTextContent('Chemistry');
+    // an empty name changes nothing
+    await fireEvent.press(screen.getByTestId('fcd-hero-name'));
+    await fireEvent.changeText(screen.getByTestId('fcd-hero-name-input'), '  ');
+    await fireEvent(screen.getByTestId('fcd-hero-name-input'), 'blur');
+    expect(flashcards.deck(id)!.name).toBe('Chemistry');
+
+    // the pill: the colour sheet; Cancel changes nothing, Save does
+    await fireEvent.press(screen.getByTestId('fcd-hero-tap'));
+    expect(screen.getByTestId('fcd-color-sheet')).toHaveTextContent(/Default colour/);
+    await fireEvent.press(screen.getByTestId('fcd-color-FF3B30'));
+    expect(screen.getByTestId('fcd-color-sheet')).toHaveTextContent(/Custom colour/);
+    await fireEvent.press(screen.getByTestId('fcd-quick-cancel'));
+    expect(flashcards.deck(id)!.color_edited).toBe(0);
+    await fireEvent.press(screen.getByTestId('fcd-hero-tap'));
+    await fireEvent.press(screen.getByTestId('fcd-color-FF3B30'));
+    await fireEvent.press(screen.getByTestId('fcd-quick-save'));
+    expect(flashcards.deck(id)).toMatchObject({ color: '#FF3B30', color_edited: 1 });
+    expect(screen.queryByTestId('fcd-color-sheet')).toBeNull();
+
+    // the icon: the icon sheet
+    await again();
+    await fireEvent.press(screen.getByTestId('fcd-hero-icon'));
+    expect(screen.queryByTestId('fcd-color-sheet')).toBeNull();
+    await fireEvent.press(screen.getByTestId('fcd-icon-atomo'));
+    await fireEvent.press(screen.getByTestId('fcd-quick-save'));
+    expect(flashcards.deck(id)!.icon).toBe('atomo');
+
+    // the pencil next to the path: the parent, moved at once
+    await again();
+    await fireEvent.press(screen.getByTestId('fcd-crumb-edit'));
+    await fireEvent.press(screen.getByTestId(`deck-pick-${top}`));
+    expect(flashcards.deck(id)!.parent_uuid).toBe(top);
+    expect(screen.queryByTestId('fcd-parent-sheet')).toBeNull();
   });
 
   test('icon picker sets and clears the icon', async () => {

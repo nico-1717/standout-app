@@ -332,79 +332,13 @@ export function DeckEditSheet(p: {
               {e.color ? t('vocab.cat_colore_pers') : t('vocab.cat_auto_eredita')}
             </Text>
           </View>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -5 }}>
-            {[null, ...DECK_SWATCHES].map((c) => {
-              const on = c === null ? e.color === null : e.color?.toUpperCase() === c;
-              return (
-                <View key={c ?? 'auto'} style={{ width: `${100 / 6}%`, padding: 5 }}>
-                  <Pressable
-                    testID={c ? `fcd-color-${c.slice(1)}` : 'fcd-color-auto'}
-                    accessibilityRole="radio"
-                    accessibilityLabel={c ?? t('comune.automatico')}
-                    accessibilityState={{ selected: on }}
-                    onPress={() => set({ color: c })}
-                    style={{
-                      aspectRatio: 1,
-                      borderRadius: 999,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      backgroundColor: c ?? th.surface,
-                      borderWidth: c ? 0 : 1.6,
-                      borderStyle: c ? undefined : on ? 'solid' : 'dashed',
-                      borderColor: c ? undefined : on ? th.brand : th.text3,
-                      transform: [{ scale: on ? 1.08 : 1 }],
-                      boxShadow: on
-                        ? `0 0 0 3px ${th.surface}, 0 0 0 5.5px ${c ?? th.brand}`
-                        : undefined,
-                    }}
-                  >
-                    {c === null ? (
-                      <SvgXml xml={AUTO_COLOR(on ? th.brand : th.text2)} width={15} height={15} />
-                    ) : on ? (
-                      <SvgXml xml={CHECK} width={16} height={16} />
-                    ) : null}
-                  </Pressable>
-                </View>
-              );
-            })}
-          </View>
+          <ColorGrid value={e.color} onPick={(c) => set({ color: c })} />
         </View>
 
         {/* icon */}
         <View>
           {label(t('fc.dk_icona'))}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -4 }}>
-            {[null, ...DECK_ICON_KEYS].map((k) => {
-              const on = e.icon === k;
-              return (
-                <View key={k ?? '__auto'} style={{ width: `${100 / 7}%`, padding: 4 }}>
-                  <Pressable
-                    testID={`fcd-icon-${k ?? '_auto'}`}
-                    accessibilityRole="radio"
-                    accessibilityLabel={k ? t(`fc.ico_${k}`) : t('fc.dk_icona_auto')}
-                    accessibilityState={{ selected: on }}
-                    onPress={() => set({ icon: k })}
-                    style={{
-                      aspectRatio: 1,
-                      borderRadius: 12,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      backgroundColor: on ? alpha(color, 0.2) : k ? th.surface2 : 'transparent',
-                      borderWidth: on ? 2 : k ? 0 : 1.5,
-                      borderStyle: !on && !k ? 'dashed' : 'solid',
-                      borderColor: on ? color : th.hairline2,
-                    }}
-                  >
-                    {k ? (
-                      <DeckIcon name={k} color={on ? color : th.text2} size={20} />
-                    ) : (
-                      <SvgXml xml={AUTO_ICON(on ? color : th.text2)} width={20} height={20} />
-                    )}
-                  </Pressable>
-                </View>
-              );
-            })}
-          </View>
+          <IconGrid value={e.icon} color={color} onPick={(k) => set({ icon: k })} />
         </View>
 
         {/* exam date (optional) */}
@@ -500,5 +434,101 @@ export function DeckEditSheet(p: {
         </View>
       </ScrollView>
     </Sheet>
+  );
+}
+
+/** The colours as on the website: «automatic» (inherited) first, then the swatches; six to a row. */
+export function ColorGrid({
+  value,
+  onPick,
+}: {
+  value: string | null;
+  onPick: (c: string | null) => void;
+}) {
+  const th = useTheme();
+  const { t } = useTranslation();
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -5 }}>
+      {[null, ...DECK_SWATCHES].map((c) => {
+        const on = c === null ? value === null : value?.toUpperCase() === c;
+        return (
+          <View key={c ?? 'auto'} style={{ width: `${100 / 6}%`, padding: 5 }}>
+            <Pressable
+              testID={c ? `fcd-color-${c.slice(1)}` : 'fcd-color-auto'}
+              accessibilityRole="radio"
+              accessibilityLabel={c ?? t('comune.automatico')}
+              accessibilityState={{ selected: on }}
+              onPress={() => onPick(c)}
+              style={{
+                aspectRatio: 1,
+                borderRadius: 999,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: c ?? th.surface,
+                borderWidth: c ? 0 : 1.6,
+                borderStyle: c ? undefined : on ? 'solid' : 'dashed',
+                borderColor: c ? undefined : on ? th.brand : th.text3,
+                transform: [{ scale: on ? 1.08 : 1 }],
+                boxShadow: on ? `0 0 0 3px ${th.surface}, 0 0 0 5.5px ${c ?? th.brand}` : undefined,
+              }}
+            >
+              {c === null ? (
+                <SvgXml xml={AUTO_COLOR(on ? th.brand : th.text2)} width={15} height={15} />
+              ) : on ? (
+                <SvgXml xml={CHECK} width={16} height={16} />
+              ) : null}
+            </Pressable>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+/** The icons as on the website: «automatic» (from the name) first, then the grid; seven to a row. */
+export function IconGrid({
+  value,
+  color,
+  onPick,
+}: {
+  value: string | null;
+  color: string;
+  onPick: (k: string | null) => void;
+}) {
+  const th = useTheme();
+  const { t } = useTranslation();
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -4 }}>
+      {[null, ...DECK_ICON_KEYS].map((k) => {
+        const on = value === k;
+        return (
+          <View key={k ?? '__auto'} style={{ width: `${100 / 7}%`, padding: 4 }}>
+            <Pressable
+              testID={`fcd-icon-${k ?? '_auto'}`}
+              accessibilityRole="radio"
+              accessibilityLabel={k ? t(`fc.ico_${k}`) : t('fc.dk_icona_auto')}
+              accessibilityState={{ selected: on }}
+              onPress={() => onPick(k)}
+              style={{
+                aspectRatio: 1,
+                borderRadius: 12,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: on ? alpha(color, 0.2) : k ? th.surface2 : 'transparent',
+                borderWidth: on ? 2 : k ? 0 : 1.5,
+                borderStyle: !on && !k ? 'dashed' : 'solid',
+                borderColor: on ? color : th.hairline2,
+              }}
+            >
+              {k ? (
+                <DeckIcon name={k} color={on ? color : th.text2} size={20} />
+              ) : (
+                <SvgXml xml={AUTO_ICON(on ? color : th.text2)} width={20} height={20} />
+              )}
+            </Pressable>
+          </View>
+        );
+      })}
+    </View>
   );
 }

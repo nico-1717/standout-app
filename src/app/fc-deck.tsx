@@ -17,6 +17,11 @@ import { VocabCardBody } from '@/features/languages/VocabCardBody';
 import { DeckIcon } from '@/features/flashcards/DeckIcon';
 import { DeckEditSheet } from '@/features/flashcards/DeckEditSheet';
 import {
+  DeckColorSheet,
+  DeckIconSheet,
+  DeckParentSheet,
+} from '@/features/flashcards/DeckQuickSheets';
+import {
   DashedBar,
   Glyph,
   LevelPill,
@@ -102,8 +107,10 @@ export default function DeckScreen() {
 
   const [note, setNote] = useState<string | null>(null);
   const [sub, setSub] = useState('');
-  // the edit sheet opened from the path's pencil: with the parent category open
-  const [moving, setMoving] = useState(false);
+  // editing from the header, as on the website: the pill → colour, the icon → icon, the path's pencil → parent
+  const [quick, setQuick] = useState<'color' | 'icon' | 'parent' | null>(null);
+  // the name renamed in place (in the header)
+  const [renaming, setRenaming] = useState<string | null>(null);
   const [text, setText] = useState('');
   // the levels to show (none = all); several can be ticked
   const [level, setLevel] = useState<Level[]>([]);
@@ -328,6 +335,20 @@ export default function DeckScreen() {
           : { preselect: id },
     });
   const autoIcon = iconFromName(deck.name);
+  /** the name renamed in the header: an empty or unchanged name changes nothing */
+  const saveRename = () => {
+    if (renaming === null) return;
+    const v = renaming.trim();
+    setRenaming(null);
+    if (v && v !== deck.name) {
+      repo.updateDeck(id, { name: v });
+      changed();
+    }
+  };
+  // the colour it would inherit (automatic)
+  const inheritedColor = deck.color_edited
+    ? ((deck.parent_uuid ? map.get(deck.parent_uuid)?.color : null) ?? '#A0A0A0')
+    : deck.color;
 
   const tone = catTones(deck.color);
   // the two sides: question and answer for study, the two languages (with their flags) for a language course
@@ -752,7 +773,13 @@ export default function DeckScreen() {
           borderBottomColor: th.hairline,
         }}
       >
-        <View>
+        <Pressable
+          testID="fcd-hero-tap"
+          accessibilityRole={virtual ? undefined : 'button'}
+          accessibilityLabel={virtual ? undefined : t('fc.vis_colore_categoria')}
+          disabled={virtual}
+          onPress={() => setQuick('color')}
+        >
           <LinearGradient
             testID="fcd-hero"
             colors={[tone.light, tone.color, tone.dark]}
@@ -770,7 +797,13 @@ export default function DeckScreen() {
               boxShadow: `0 8px 20px -8px ${tone.line}, inset 0 1px 0 rgba(255,255,255,.25)`,
             }}
           >
-            <View
+            <Pressable
+              testID="fcd-hero-icon"
+              accessibilityRole={virtual ? undefined : 'button'}
+              accessibilityLabel={virtual ? undefined : t('fc.dk_icona')}
+              disabled={virtual}
+              hitSlop={6}
+              onPress={() => setQuick('icon')}
               style={{
                 width: 34,
                 height: 34,
@@ -781,7 +814,7 @@ export default function DeckScreen() {
               }}
             >
               <DeckIcon name={deckIcon(deck)} color="#fff" size={19} />
-            </View>
+            </Pressable>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text
                 style={{
@@ -795,12 +828,41 @@ export default function DeckScreen() {
                 {t('vocab.cat_categoria')}
                 {examLine ? `  ·  ${examLine}` : ''}
               </Text>
-              <Text
-                numberOfLines={1}
-                style={{ color: '#fff', fontSize: 16, fontWeight: '800', letterSpacing: -0.2 }}
-              >
-                {deckName}
-              </Text>
+              {renaming !== null ? (
+                <TextInput
+                  testID="fcd-hero-name-input"
+                  value={renaming}
+                  onChangeText={setRenaming}
+                  autoFocus
+                  selectTextOnFocus
+                  maxLength={120}
+                  returnKeyType="done"
+                  onSubmitEditing={saveRename}
+                  onBlur={saveRename}
+                  style={{
+                    color: '#fff',
+                    fontSize: 16,
+                    fontWeight: '800',
+                    letterSpacing: -0.2,
+                    padding: 0,
+                    paddingHorizontal: 4,
+                    marginHorizontal: -4,
+                    borderRadius: 6,
+                    backgroundColor: 'rgba(255,255,255,.18)',
+                  }}
+                />
+              ) : (
+                <Text
+                  testID="fcd-hero-name"
+                  numberOfLines={1}
+                  accessibilityRole={virtual ? undefined : 'button'}
+                  accessibilityHint={virtual ? undefined : t('fc.vis_rinomina')}
+                  onPress={virtual ? undefined : () => setRenaming(deck.name)}
+                  style={{ color: '#fff', fontSize: 16, fontWeight: '800', letterSpacing: -0.2 }}
+                >
+                  {deckName}
+                </Text>
+              )}
               {virtual ? null : linkedPrj ? (
                 <Pressable
                   testID="fcd-project"
@@ -911,7 +973,7 @@ export default function DeckScreen() {
               ) : null}
             </Pressable>
           </LinearGradient>
-        </View>
+        </Pressable>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <ScrollView
@@ -978,10 +1040,7 @@ export default function DeckScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={t('fc.vis_cambia_padre')}
                 hitSlop={6}
-                onPress={() => {
-                  setSettings(true);
-                  setMoving(true);
-                }}
+                onPress={() => setQuick('parent')}
                 style={{ width: 30, height: 30, alignItems: 'center', justifyContent: 'center' }}
               >
                 <Glyph name="pencil" size={16} color={th.text2} stroke={2.2} />
@@ -1730,10 +1789,46 @@ export default function DeckScreen() {
         </Sheet>
       ) : null}
 
+      {virtual || quick !== 'color' ? null : (
+        <DeckColorSheet
+          deck={deck}
+          inherited={inheritedColor}
+          onClose={() => setQuick(null)}
+          onSave={(c) => {
+            repo.updateDeck(id, { color: c });
+            setQuick(null);
+            changed();
+          }}
+        />
+      )}
+      {virtual || quick !== 'icon' ? null : (
+        <DeckIconSheet
+          deck={deck}
+          autoIcon={autoIcon}
+          onClose={() => setQuick(null)}
+          onSave={(k) => {
+            repo.updateDeck(id, { icon: k });
+            setQuick(null);
+            changed();
+          }}
+        />
+      )}
+      {virtual || quick !== 'parent' ? null : (
+        <DeckParentSheet
+          deck={deck}
+          decks={decks}
+          branch={new Set(deckBranch(decks, id))}
+          onClose={() => setQuick(null)}
+          onPick={(p) => {
+            if (p !== deck.parent_uuid) repo.moveDeck(id, p);
+            setQuick(null);
+            changed();
+          }}
+        />
+      )}
       {virtual || !settings ? null : (
         <DeckEditSheet
           visible
-          openParent={moving}
           deck={deck}
           decks={decks}
           branch={new Set(deckBranch(decks, id))}
@@ -1741,7 +1836,6 @@ export default function DeckScreen() {
           canDelete={!!data.canDelete}
           onClose={() => {
             setSettings(false);
-            setMoving(false);
           }}
           onSave={(e) => {
             repo.updateDeck(id, {
@@ -1752,7 +1846,6 @@ export default function DeckScreen() {
             });
             if (e.parent !== deck.parent_uuid) repo.moveDeck(id, e.parent);
             setSettings(false);
-            setMoving(false);
             changed();
           }}
           onPin={(v) => {
@@ -1765,7 +1858,6 @@ export default function DeckScreen() {
           }}
           onAddSub={() => {
             setSettings(false);
-            setMoving(false);
             setSubOpen(true);
           }}
           onDelete={() => {
