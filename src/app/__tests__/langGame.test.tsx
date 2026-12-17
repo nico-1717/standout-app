@@ -222,6 +222,27 @@ describe('language game screens', () => {
     expect(screen.getByTestId('fcg-example-1')).toHaveTextContent('Two houses here');
   });
 
+  test('the card waiting behind is drawn as it will come: star, level, pencil and its examples still blank', async () => {
+    const { languages, course, deck } = setup();
+    const run = languages.words(deck).find((w) => w.word === 'run')!.uuid;
+    languages.addExample(run, false, 'I run every day');
+    (mockServices as { study: StudyRepo }).study.saveSettings({ vocab_examples: 'aperto' });
+    const r = languages
+      .games(course)
+      .start({ decks: [deck], status: 'all', order: 'in_order', direction: 'w2t' });
+    if (r.kind !== 'started') throw new Error('not started');
+    mockParams = { game: r.game, position: '1' };
+    await render(wrap(<GameScreen />));
+    expect(screen.queryByTestId('fcg-next-reveal')).toBeNull();
+    await fireEvent.press(screen.getByTestId('fcg-reveal'));
+    // behind the revealed card: the next one, with its top row and its example, the word still hidden
+    expect(screen.getByTestId('fcg-next-reveal')).toBeTruthy();
+    expect(screen.getByTestId('fcg-next-favorite')).toBeTruthy();
+    expect(screen.getByTestId('fcg-next-edit')).toBeTruthy();
+    expect(screen.getByTestId('fcg-next-example-0')).toHaveTextContent('I ____ every day');
+    expect(screen.queryByTestId('fcg-next-hint-meaning')).toBeNull();
+  });
+
   test('examples: a hand-picked hidden part wins over the automatic one', async () => {
     const { languages, course, deck, word } = setup();
     const ex = languages.addExample(word, false, 'The house is big')!;

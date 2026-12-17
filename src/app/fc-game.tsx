@@ -463,12 +463,18 @@ export default function GameScreen() {
   };
 
   /** Significato ed esempi (.fcv-hints): sempre («aperto»), a un tocco, o solo dopo la risposta; vista la risposta, tutti. */
-  const hintBlock = (it: Item) => {
+  /**
+   * The hints (meaning, examples). `next`: the card waiting behind the one being answered, drawn as it will be when
+   * it comes (answer still hidden, nothing tapped yet), with its own testIDs.
+   */
+  const hintBlock = (it: Item, next = false) => {
+    const open = next ? false : shown;
+    const tid = (x: string) => (next ? x.replace('fcg-', 'fcg-next-') : x);
     const blocks: ReactNode[] = [];
     const isOpen = (key: 'meaning' | 'examples') => {
       const mode = (hints ?? kit.hints)[key];
       return (
-        shown || mode === 'aperto' || tapped.has(`${it.play.uuid}:${key}`)
+        open || mode === 'aperto' || (!next && tapped.has(`${it.play.uuid}:${key}`))
           ? 'open'
           : mode === 'tocco'
             ? 'tap'
@@ -480,7 +486,7 @@ export default function GameScreen() {
       blocks.push(
         <HintBox
           key="m"
-          testID="fcg-hint-meaning"
+          testID={tid('fcg-hint-meaning')}
           label={t('fcv.indizio_significato')}
           open={isOpen('meaning') === 'open'}
           onOpen={opener('meaning')}
@@ -495,7 +501,7 @@ export default function GameScreen() {
       blocks.push(
         <HintBox
           key="e"
-          testID="fcg-hint-examples"
+          testID={tid('fcg-hint-examples')}
           label={t('fcv.indizio_esempio')}
           open={isOpen('examples') === 'open'}
           onOpen={opener('examples')}
@@ -504,13 +510,13 @@ export default function GameScreen() {
             {it.examples.map((e, n) => (
               <ExampleLine key={n}>
                 <Text
-                  testID={`fcg-example-${n}`}
+                  testID={tid(`fcg-example-${n}`)}
                   style={{ flex: 1, color: th.text, fontSize: 16, lineHeight: 24 }}
                 >
                   {gapParts(e.text, it.word, e.gap).map((part, k) =>
                     !part.hidden ? (
                       part.text
-                    ) : shown ? (
+                    ) : open ? (
                       <Text key={k} style={{ color: th.purple, fontWeight: '800' }}>
                         {part.text}
                       </Text>
@@ -520,7 +526,7 @@ export default function GameScreen() {
                   )}
                 </Text>
                 {/* l'ascolto compare solo con la risposta: prima la voce direbbe proprio la parola da indovinare */}
-                {shown && it.exampleVoice ? (
+                {open && it.exampleVoice ? (
                   <SpeakButton
                     testID={`fcg-speak-example-${n}`}
                     text={speakable(e.text, it.word)}
@@ -719,8 +725,29 @@ export default function GameScreen() {
     if (!v) return null;
     // exactly the card that will come: as tall as its own content (not as the open card in front), with the
     // question and the veiled answer, so nothing empty shows under it
+    const fav = kit.isFavorite(v.target);
+    const lvl = games.levelOfCard(v.target, v.isChild);
     return (
-      <GameCard gold={kit.isFavorite(v.target)}>
+      <GameCard gold={fav}>
+        {/* the same top row as when it comes: star, level, pencil (only drawn: the card in front takes the taps) */}
+        <CornerFab
+          testID="fcg-next-favorite"
+          label={t('fc.gm_preferiti')}
+          side="left"
+          gold={fav}
+          onPress={() => undefined}
+        >
+          <Icon d={ICONS.star} size={16} color={fav ? '#fff' : th.text2} fill={fav} width={2} />
+        </CornerFab>
+        <CornerFab
+          testID="fcg-next-edit"
+          label={t('comune.modifica')}
+          side="right"
+          onPress={() => undefined}
+        >
+          <Icon d={ICONS.pencil} size={16} color={th.text2} />
+        </CornerFab>
+        <LevelBadge level={lvl} label={t(`fcv.liv_${lvl}`)} />
         <View style={{ height: 38 }} />
         {items.length > 1 || v.isChild ? <CardTitle label={label(v)} child={v.isChild} /> : null}
         <SectionTitle {...sideTag(v, 'q')} />
@@ -747,6 +774,7 @@ export default function GameScreen() {
             onPress={() => undefined}
           />
         </View>
+        {kit.vocab ? hintBlock(v, true) : null}
       </GameCard>
     );
   };
