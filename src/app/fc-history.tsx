@@ -380,12 +380,19 @@ export default function HistoryScreen() {
     period === 'custom'
       ? `${customLow || '…'} – ${customHigh || '…'}`
       : t(`fc.sfc_per_${period === 0 ? 'tutto' : period}_lungo`);
-  // da riprendere (ajax=sospese del sito): da tutto lo storico, non solo dal periodo o dai filtri;
+  // da riprendere (ajax=sospese del sito): solo quelle del periodo scelto (by the game's date: 30 d by default,
+  // «3 months» shows one from 2 months ago, «All» every one), not the other filters;
   // ogni partita o ripasso lasciato a metà è una carta, i più recenti prima, al massimo 20
+  const inPeriod = (date: string | null) => {
+    const d = (date ?? '').slice(0, 10);
+    return (!from || d >= from) && (!to || d <= to);
+  };
   const pausedAll = (entries ?? [])
     .flatMap((e) => {
       const parts: HistoryPart[] = [e, ...e.retries];
-      return parts.filter((p) => p.resume !== null).map((p) => ({ e, part: p, retry: p !== e }));
+      return parts
+        .filter((p) => p.resume !== null && inPeriod(p.game.game_date))
+        .map((p) => ({ e, part: p, retry: p !== e }));
     })
     .sort((a, b) => (b.part.game.game_date ?? '').localeCompare(a.part.game.game_date ?? ''));
   const toResume = pausedAll.slice(0, 20);

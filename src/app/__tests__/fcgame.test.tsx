@@ -889,6 +889,25 @@ describe('history: pick up again and the subject select', () => {
     expect(screen.getByTestId(`fch-resume-card-${game}`)).toBeTruthy();
   });
 
+  test('"Pick up again" shows only the games of the chosen period (30 d by default)', async () => {
+    const { games, game, db } = started();
+    games.ensurePosition(game, 1);
+    games.grade(game, 1, games.plays(game, 1)[0]!.card_uuid!, false, 'correct');
+    // the game was started two months ago
+    const old = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
+    db.run('UPDATE fc_games SET game_date = ? WHERE uuid = ?', [`${old} 10:00:00`, game]);
+    // not offered on the study page / home any more (only the last 30 days)
+    expect(games.unfinished()).toBeNull();
+    await render(wrap(<HistoryScreen />));
+    expect(screen.queryByTestId(`fch-resume-card-${game}`)).toBeNull();
+    await fireEvent.press(screen.getByTestId('fch-period-90'));
+    expect(screen.getByTestId(`fch-resume-card-${game}`)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('fch-period-7'));
+    expect(screen.queryByTestId(`fch-resume-card-${game}`)).toBeNull();
+    await fireEvent.press(screen.getByTestId('fch-period-0'));
+    expect(screen.getByTestId(`fch-resume-card-${game}`)).toBeTruthy();
+  });
+
   test('the subject filter is a select that opens the deck tree', async () => {
     const { games, game, deck, flashcards } = started();
     const other = flashcards.createDeck({ name: 'Other' })!;

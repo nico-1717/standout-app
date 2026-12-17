@@ -1867,7 +1867,8 @@ export class GameRepo {
   }
 
   /**
-   * La partita lasciata a metà: la più recente degli ultimi 90 giorni con almeno una risposta e posizioni ancora aperte.
+   * La partita lasciata a metà: la più recente degli ultimi 30 giorni con almeno una risposta e posizioni ancora aperte
+   * (an older one is not offered on the home or the study page: the History shows it with a longer period).
    */
   unfinished(today: Date = new Date(this.nowMs())): {
     game: GameRow;
@@ -1876,7 +1877,7 @@ export class GameRepo {
     total: number;
     label: string;
   } | null {
-    const limit = stamp(new Date(today.getTime() - 90 * 86_400_000));
+    const limit = stamp(new Date(today.getTime() - 30 * 86_400_000));
     const gc = this.gameCond();
     const candidates = this.db.all<GameRow>(
       `SELECT ${GAME_COLS} FROM fc_games WHERE game_date >= ? AND ${gc.sql} ORDER BY game_date DESC, rowid DESC LIMIT 12`,
