@@ -699,7 +699,8 @@ export default function GameScreen() {
       ? { flag: langFlag(code), label: langName(code, ui, false) }
       : { flag: null, label: t(side === 'q' ? 'fc.ifc_domanda' : 'fc.ifc_risposta') };
   };
-  const big = (it: Item) => kit.vocab && !it.isChild;
+  // a word is a title, its forms under it too (Nico: a sub-word looked like plain text)
+  const big = (_it: Item) => kit.vocab;
   const openEdit = (it: Item) => {
     games.saveCombo(game);
     if (kit.vocab) router.push({ pathname: '/lang-word', params: { id: it.target } });
