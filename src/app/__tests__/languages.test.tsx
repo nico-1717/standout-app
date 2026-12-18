@@ -435,6 +435,44 @@ describe('New word page (insert mode, as the website)', () => {
     expect(languages.word(w!.uuid)!.meaning).toBe('baked food');
   });
 
+  test('automatic saving, as on the website: the new word is created 1.8 s after you stop writing, then kept up to date', async () => {
+    const { languages, deck } = newWord();
+    await render(wrap(<LangWordScreen />));
+    const pause = (ms: number) =>
+      act(async () => {
+        await new Promise((r) => setTimeout(r, ms));
+      });
+    await fireEvent.changeText(screen.getByTestId('lw-translation'), 'pane');
+    await pause(1900);
+    // no word yet: nothing to create
+    expect(languages.words(deck)).toHaveLength(0);
+    await fireEvent.changeText(screen.getByTestId('lw-word'), 'Brot');
+    await pause(1000);
+    expect(languages.words(deck)).toHaveLength(0);
+    await pause(1000);
+    const [w] = languages.words(deck);
+    expect(w).toMatchObject({ word: 'Brot', translation: 'pane' });
+    expect(screen.getByTestId('lw-savebar')).toHaveTextContent(/Edit word/);
+    // editing goes on saving by itself, without leaving the field
+    await fireEvent.changeText(screen.getByTestId('lw-meaning'), 'baked food');
+    await pause(1900);
+    expect(languages.word(w!.uuid)!.meaning).toBe('baked food');
+    expect(languages.words(deck)).toHaveLength(1);
+  }, 20_000);
+
+  test('with automatic saving off, only the save button creates it', async () => {
+    const { languages, deck } = newWord();
+    await render(wrap(<LangWordScreen />));
+    await fireEvent.press(screen.getByTestId('lw-autosave'));
+    await fireEvent.changeText(screen.getByTestId('lw-word'), 'Brot');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1900));
+    });
+    expect(languages.words(deck)).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId('lw-save'));
+    expect(languages.words(deck)).toHaveLength(1);
+  });
+
   test('the category can be changed before saving; closing with only blanks creates nothing', async () => {
     const { languages, deck, other } = newWord();
     const view = await render(wrap(<LangWordScreen />));

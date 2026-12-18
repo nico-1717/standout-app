@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -32,6 +32,9 @@ type Field = keyof WordText;
 
 /** L'ora di adesso (fuori dal disegno: si chiama solo quando si salva). */
 const now = (): number => Date.now();
+
+/** Automatic saving, as on the website (fc_autosave_bar.js): this long after the last change. */
+const AUTOSAVE_MS = 1800;
 
 /** The id of the word while it is being written and not saved yet (as the website's insert mode). */
 const NEW = 'new';
@@ -106,6 +109,15 @@ export default function LangWordScreen() {
       favorites: repo.favorites(),
     };
   }, [services, version, id, newDeck]);
+
+  // AUTOMATIC SAVING, as on the website: with the switch on, the word is saved 1.8 s after the last change while
+  // you write (a new word is created as soon as it has the word). `autoSave` is what to run now, set below.
+  const autoSave = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!autoSave.current) return;
+    const h = setTimeout(() => autoSave.current?.(), AUTOSAVE_MS);
+    return () => clearTimeout(h);
+  }, [edits, localPrefs.fcAutosave]);
 
   if (!services || typeof id !== 'string') return null;
   if (!data) {
@@ -184,6 +196,10 @@ export default function LangWordScreen() {
     changed();
   };
   const saveWord = () => (isNew ? createWord() : commit(id, mine, (p) => repo.updateWord(id, p)));
+  // the latest save (with the latest edits) for the timer above, which is set before the early returns
+  // eslint-disable-next-line react-hooks/refs
+  autoSave.current =
+    autosave && (isNew ? !!(edits[key(NEW, 'word')] ?? '').trim() : dirty) ? saveWord : null;
 
   /** Un campo di testo: si scrive; uscendo dal campo si salva (col salvataggio automatico), o col tasto verde. */
   const field = (
@@ -207,8 +223,8 @@ export default function LangWordScreen() {
         value={edits[key(scope, f)] ?? current ?? ''}
         onChangeText={(v) => setEdits({ ...edits, [key(scope, f)]: v })}
         onBlur={() => {
-          // the forms under the word save when you leave the field; the word itself with the save button too
-          // (a new word is created only by the save button, as on the website)
+          // the forms under the word save when you leave the field; the word itself with the save button, or by
+          // itself while you write when automatic saving is on (above)
           if (isNew) return;
           if (!isWord || autosave) commit(scope, [f], save);
         }}
