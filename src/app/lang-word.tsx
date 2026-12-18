@@ -524,7 +524,8 @@ export default function LangWordScreen() {
                 glyph="plus"
                 onPress={() => {
                   // the website's Bulk entry page (fc_insert.php), in this deck
-                  if (newDeck) router.replace({ pathname: '/fc-insert', params: { deck: newDeck } });
+                  if (newDeck)
+                    router.replace({ pathname: '/fc-insert', params: { deck: newDeck } });
                 }}
               />
               <Card
