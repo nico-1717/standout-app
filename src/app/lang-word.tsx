@@ -60,7 +60,9 @@ export default function LangWordScreen() {
   const { t, i18n } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ id?: string; deck?: string }>();
+  const params = useLocalSearchParams<{ id?: string; deck?: string; parent?: string }>();
+  // a new sub-card (a form) of this word, as the website's insert with parent_id
+  const newParent = typeof params.parent === 'string' ? params.parent : null;
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [newDeck, setNewDeck] = useState<string | null>(
     typeof params.deck === 'string' ? params.deck : null,
@@ -69,14 +71,14 @@ export default function LangWordScreen() {
   const [draftEx, setDraftEx] = useState('');
   const [draftPic, setDraftPic] = useState<PickedFile | null>(null);
   const id: string | undefined =
-    typeof params.id === 'string' ? params.id : (createdId ?? (newDeck ? NEW : undefined));
+    typeof params.id === 'string'
+      ? params.id
+      : (createdId ?? (newDeck || newParent ? NEW : undefined));
   const isNew = id === NEW;
   const { services, version, changed, localPrefs, updateLocalPrefs } = useApp();
 
   const [edits, setEdits] = useState<Partial<Record<string, string>>>({});
   const [savedAt, setSavedAt] = useState<number | null>(null);
-  const [kidWord, setKidWord] = useState('');
-  const [kidTranslation, setKidTranslation] = useState('');
   const [openKid, setOpenKid] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -86,29 +88,31 @@ export default function LangWordScreen() {
     void version;
     if (!services || typeof id !== 'string') return null;
     const repo = services.languages;
+    // a sub-card (a form under a word) is edited in the same page: its deck is its word's
+    const asWord = id === NEW ? null : repo.word(id);
+    const asChild = id === NEW || asWord ? null : repo.child(id);
+    const fatherId = id === NEW ? newParent : (asChild?.parent_uuid ?? null);
+    const father = fatherId ? repo.word(fatherId) : null;
+    const blank = { uuid: NEW, word: '', translation: '', meaning: '', notes: '', image: null };
     const word =
       id === NEW
-        ? {
-            uuid: NEW,
-            word: '',
-            translation: '',
-            meaning: '',
-            notes: '',
-            image: null,
-            category_uuid: newDeck ?? '',
-          }
-        : repo.word(id);
+        ? { ...blank, category_uuid: father ? father.category_uuid : (newDeck ?? '') }
+        : (asWord ??
+          (asChild && father ? { ...asChild, category_uuid: father.category_uuid } : null));
     if (!word) return null;
+    if (fatherId && !father) return null;
     const deck = repo.deck(word.category_uuid);
     return {
       word,
+      father,
+      isChild: !!fatherId,
       deck,
       decks: deck ? repo.decks(deck.course_uuid) : [],
       kids: repo.children(id),
       learnt: repo.learnt(),
       favorites: repo.favorites(),
     };
-  }, [services, version, id, newDeck]);
+  }, [services, version, id, newDeck, newParent]);
 
   // AUTOMATIC SAVING, as on the website: with the switch on, the word is saved 1.8 s after the last change while
   // you write (a new word is created as soon as it has the word). `autoSave` is what to run now, set below.
@@ -132,8 +136,12 @@ export default function LangWordScreen() {
       </View>
     );
   }
-  const { word, deck, decks, kids, learnt, favorites } = data;
+  const { word, deck, decks, kids, learnt, favorites, isChild, father } = data;
   const repo = services.languages;
+  /** Saves the word (or the sub-card) itself. */
+  const save = (p: Partial<WordText>) =>
+    isChild ? repo.updateChild(id, p) : repo.updateWord(id, p);
+  const table = isChild ? 'fc_vocab_subcards' : 'fc_vocab_cards';
   const map = deckMap(decks);
   const path = deck ? [...deckPath(map, deck.uuid), deck].map((d) => d.name).join(' › ') : '';
   const key = (scope: string, f: Field) => `${scope}:${f}`;
@@ -175,15 +183,21 @@ export default function LangWordScreen() {
       const v = edits[key(NEW, f)];
       if (v !== undefined) patch[f] = v;
     }
-    const uuid = newDeck ? repo.addWord(newDeck, patch as WordText) : null;
+    const uuid = isChild
+      ? father
+        ? repo.addChild(father.uuid, patch as WordText)
+        : null
+      : newDeck
+        ? repo.addWord(newDeck, patch as WordText)
+        : null;
     if (!uuid) {
       setError(t('vocab.mi_serve_minimo'));
       return;
     }
-    for (const ex of drafts) repo.addExample(uuid, false, ex);
-    if (draftEx.trim()) repo.addExample(uuid, false, draftEx);
+    for (const ex of drafts) repo.addExample(uuid, isChild, ex);
+    if (draftEx.trim()) repo.addExample(uuid, isChild, draftEx);
     if (draftPic) {
-      services.media.putFile('fc_vocab_cards', uuid, 'image', draftPic.uri, draftPic.mime);
+      services.media.putFile(table, uuid, 'image', draftPic.uri, draftPic.mime);
       services.scheduler.trigger(0);
     }
     setError(null);
@@ -195,7 +209,7 @@ export default function LangWordScreen() {
     setSavedAt(now());
     changed();
   };
-  const saveWord = () => (isNew ? createWord() : commit(id, mine, (p) => repo.updateWord(id, p)));
+  const saveWord = () => (isNew ? createWord() : commit(id, mine, save));
   // the latest save (with the latest edits) for the timer above, which is set before the early returns
   // eslint-disable-next-line react-hooks/refs
   autoSave.current =
@@ -326,7 +340,7 @@ export default function LangWordScreen() {
       // with automatic saving, what the AI wrote is saved at once (the other fields keep their own edits)
       const rest = { ...edits };
       for (const f of Object.keys(patch) as Field[]) delete rest[key(id, f)];
-      if (Object.keys(patch).length && repo.updateWord(id, patch)) setSavedAt(now());
+      if (Object.keys(patch).length && save(patch)) setSavedAt(now());
       setEdits(rest);
     } else {
       const next = { ...edits };
@@ -343,14 +357,6 @@ export default function LangWordScreen() {
       else repo.addExample(id, false, ex);
     }
     changed();
-  };
-
-  const addKid = () => {
-    if (repo.addChild(id, { word: kidWord, translation: kidTranslation })) {
-      setKidWord('');
-      setKidTranslation('');
-      changed();
-    }
   };
 
   const close = () => {
@@ -395,7 +401,7 @@ export default function LangWordScreen() {
                     textTransform: 'uppercase',
                   }}
                 >
-                  {t(isNew ? 'fcv.tb_nuova' : 'fcv.tb_modifica')}
+                  {t(isNew ? (isChild ? 'fcv.tb_nuova_sotto' : 'fcv.tb_nuova') : 'fcv.tb_modifica')}
                 </Text>
               </View>
               <Text
@@ -434,7 +440,8 @@ export default function LangWordScreen() {
                   danger
                   label={t('comune.elimina')}
                   onPress={() => {
-                    repo.removeWord(id);
+                    if (isChild) repo.removeChild(id);
+                    else repo.removeWord(id);
                     changed();
                     router.back();
                   }}
@@ -469,7 +476,46 @@ export default function LangWordScreen() {
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
         >
-          {isNew ? (
+          {isChild && father ? (
+            // as on the website: the way back to the word this sub-card belongs to
+            <Card>
+              <Pressable
+                testID="lw-father"
+                accessibilityRole="button"
+                onPress={() =>
+                  newParent === father.uuid
+                    ? router.back()
+                    : router.push({ pathname: '/lang-word', params: { id: father.uuid } })
+                }
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14 }}
+              >
+                <View style={{ transform: [{ rotate: '180deg' }] }}>
+                  <Glyph name="chev" size={15} color={tone.color} stroke={2.6} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text
+                    style={{
+                      color: th.text3,
+                      fontSize: 11,
+                      fontWeight: '800',
+                      letterSpacing: 1,
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    {t('fc.vis_fcv_carta_padre')}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={{ color: th.text, fontSize: 17, fontWeight: '800' }}
+                  >
+                    {father.word}
+                  </Text>
+                </View>
+              </Pressable>
+            </Card>
+          ) : null}
+
+          {isNew && !isChild ? (
             <>
               {/* as on the website: many words at once, then the category the word goes in */}
               <PillButton
@@ -533,7 +579,7 @@ export default function LangWordScreen() {
                 langName(learnLang, ui, false),
                 th.orange,
               )}
-              {field(id, 'word', word.word, (p) => repo.updateWord(id, p), {
+              {field(id, 'word', word.word, save, {
                 placeholder: t('fcv.ph_parola'),
                 size: 24,
                 bold: true,
@@ -559,7 +605,7 @@ export default function LangWordScreen() {
                     setDraftPic(file);
                     return;
                   }
-                  services.media.putFile('fc_vocab_cards', id, 'image', file.uri, file.mime);
+                  services.media.putFile(table, id, 'image', file.uri, file.mime);
                   services.scheduler.trigger(0);
                   changed();
                 }}
@@ -572,12 +618,12 @@ export default function LangWordScreen() {
             tone.color,
             <>
               {head(<RoundFlag code={knownLang} size={14} />, t('fcv.traduzione'), tone.color)}
-              {field(id, 'translation', word.translation, (p) => repo.updateWord(id, p), {
+              {field(id, 'translation', word.translation, save, {
                 placeholder: t('fcv.ph_traduzione'),
                 speak: { lang: knownVoice, once: true },
               })}
               {head(null, t('fcv.significato'), th.text3, true)}
-              {field(id, 'meaning', word.meaning, (p) => repo.updateWord(id, p), {
+              {field(id, 'meaning', word.meaning, save, {
                 placeholder: t('fcv.ph_significato'),
                 multiline: true,
               })}
@@ -653,7 +699,7 @@ export default function LangWordScreen() {
                   target={id}
                   word={word.word}
                   voice={learnVoice}
-                  isChild={false}
+                  isChild={isChild}
                   tag="lw"
                   onChange={changed}
                   hideTitle
@@ -668,7 +714,7 @@ export default function LangWordScreen() {
               <Eyebrow label={t('fcv.immagine')} color={th.text3} />
               <ImageField
                 testID="lw-imgfield"
-                table="fc_vocab_cards"
+                table={table}
                 uuid={id}
                 slot="image"
                 name={word.image}
@@ -688,7 +734,7 @@ export default function LangWordScreen() {
                 '#B38600',
                 true,
               )}
-              {field(id, 'notes', word.notes, (p) => repo.updateWord(id, p), {
+              {field(id, 'notes', word.notes, save, {
                 placeholder: t('fcv.ph_note'),
                 multiline: true,
                 tint: 'rgba(255,214,10,0.12)',
@@ -713,7 +759,7 @@ export default function LangWordScreen() {
                     />
                   }
                   onChange={(v) => {
-                    repo.setLearnt(id, false, v);
+                    repo.setLearnt(id, isChild, v);
                     changed();
                   }}
                 />
@@ -732,183 +778,163 @@ export default function LangWordScreen() {
                     />
                   }
                   onChange={(v) => {
-                    repo.setFavorite(id, false, v);
+                    repo.setFavorite(id, isChild, v);
                     changed();
                   }}
                 />
               </Card>
 
-              {/* the forms under the word (plural, conjugations…) */}
-              <View style={{ gap: 10 }}>
-                <SectionHead
-                  icon={<Glyph name="card" size={14} color={th.text3} stroke={2.3} />}
-                  label={t('fchub.app_figlie')}
-                />
-                {kids.map((k) => (
-                  <Card key={k.uuid} style={{ padding: 12, gap: 8 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                      <Pressable
-                        testID={`lw-kid-learnt-${k.uuid}`}
-                        accessibilityRole="checkbox"
-                        accessibilityLabel={t('fchub.app_segna_imparata')}
-                        accessibilityState={{ checked: learnt.has(k.uuid) }}
-                        hitSlop={6}
-                        onPress={() => {
-                          repo.setLearnt(k.uuid, true, !learnt.has(k.uuid));
-                          changed();
-                        }}
-                        style={{
-                          width: 28,
-                          height: 28,
-                          borderRadius: 14,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          backgroundColor: learnt.has(k.uuid) ? rgba(th.green, 0.16) : th.surface2,
-                        }}
-                      >
-                        <Glyph
-                          name="check"
-                          size={14}
-                          color={learnt.has(k.uuid) ? th.green : th.text3}
-                          stroke={2.6}
-                        />
-                      </Pressable>
-                      <View style={{ flex: 1, gap: 6 }}>
-                        {field(k.uuid, 'word', k.word, (p) => repo.updateChild(k.uuid, p), {
-                          placeholder: t('fcv.ph_parola'),
-                          bold: true,
-                          speak: { lang: learnVoice },
-                        })}
-                        {field(
-                          k.uuid,
-                          'translation',
-                          k.translation,
-                          (p) => repo.updateChild(k.uuid, p),
-                          {
-                            placeholder: t('fcv.ph_traduzione'),
-                            speak: { lang: knownVoice, once: true },
-                          },
-                        )}
+              {/* the forms under the word (plural, conjugations…): a sub-card has none */}
+              {isChild ? null : (
+                <View style={{ gap: 10 }}>
+                  <SectionHead
+                    icon={<Glyph name="card" size={14} color={th.text3} stroke={2.3} />}
+                    label={t('fchub.app_figlie')}
+                  />
+                  {kids.map((k) => (
+                    <Card key={k.uuid} style={{ padding: 12, gap: 8 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <Pressable
+                          testID={`lw-kid-learnt-${k.uuid}`}
+                          accessibilityRole="checkbox"
+                          accessibilityLabel={t('fchub.app_segna_imparata')}
+                          accessibilityState={{ checked: learnt.has(k.uuid) }}
+                          hitSlop={6}
+                          onPress={() => {
+                            repo.setLearnt(k.uuid, true, !learnt.has(k.uuid));
+                            changed();
+                          }}
+                          style={{
+                            width: 28,
+                            height: 28,
+                            borderRadius: 14,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: learnt.has(k.uuid)
+                              ? rgba(th.green, 0.16)
+                              : th.surface2,
+                          }}
+                        >
+                          <Glyph
+                            name="check"
+                            size={14}
+                            color={learnt.has(k.uuid) ? th.green : th.text3}
+                            stroke={2.6}
+                          />
+                        </Pressable>
+                        <View style={{ flex: 1, gap: 6 }}>
+                          {field(k.uuid, 'word', k.word, (p) => repo.updateChild(k.uuid, p), {
+                            placeholder: t('fcv.ph_parola'),
+                            bold: true,
+                            speak: { lang: learnVoice },
+                          })}
+                          {field(
+                            k.uuid,
+                            'translation',
+                            k.translation,
+                            (p) => repo.updateChild(k.uuid, p),
+                            {
+                              placeholder: t('fcv.ph_traduzione'),
+                              speak: { lang: knownVoice, once: true },
+                            },
+                          )}
+                        </View>
+                        <Pressable
+                          testID={`lw-kid-fav-${k.uuid}`}
+                          accessibilityRole="button"
+                          accessibilityLabel={t('fchub.app_preferita')}
+                          accessibilityState={{ selected: favorites.has(k.uuid) }}
+                          hitSlop={6}
+                          onPress={() => {
+                            repo.setFavorite(k.uuid, true, !favorites.has(k.uuid));
+                            changed();
+                          }}
+                        >
+                          <HoIcon
+                            name="heart"
+                            size={18}
+                            color={favorites.has(k.uuid) ? '#FF2D55' : th.text3}
+                            sw={2.4}
+                          />
+                        </Pressable>
                       </View>
-                      <Pressable
-                        testID={`lw-kid-fav-${k.uuid}`}
-                        accessibilityRole="button"
-                        accessibilityLabel={t('fchub.app_preferita')}
-                        accessibilityState={{ selected: favorites.has(k.uuid) }}
-                        hitSlop={6}
-                        onPress={() => {
-                          repo.setFavorite(k.uuid, true, !favorites.has(k.uuid));
-                          changed();
-                        }}
-                      >
-                        <HoIcon
-                          name="heart"
-                          size={18}
-                          color={favorites.has(k.uuid) ? '#FF2D55' : th.text3}
-                          sw={2.4}
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                        <TextButton
+                          testID={`lw-kid-more-${k.uuid}`}
+                          label={`${t('fcv.es_titolo')} ${openKid === k.uuid ? '▲' : '▼'}`}
+                          onPress={() => setOpenKid(openKid === k.uuid ? null : k.uuid)}
                         />
-                      </Pressable>
-                    </View>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                      <TextButton
-                        testID={`lw-kid-more-${k.uuid}`}
-                        label={`${t('fcv.es_titolo')} ${openKid === k.uuid ? '▲' : '▼'}`}
-                        onPress={() => setOpenKid(openKid === k.uuid ? null : k.uuid)}
-                      />
-                      <TextButton
-                        danger
-                        testID={`lw-kid-delete-${k.uuid}`}
-                        label={t('comune.elimina')}
-                        onPress={() => {
-                          repo.removeChild(k.uuid);
-                          changed();
-                        }}
-                      />
-                    </View>
-                    {openKid === k.uuid ? (
-                      <ImageField
-                        testID={`lw-kid-imgfield-${k.uuid}`}
-                        table="fc_vocab_subcards"
-                        uuid={k.uuid}
-                        slot="image"
-                        name={k.image}
-                        folder="vocab"
-                        label={t('vocab.immagine')}
-                      />
-                    ) : null}
-                    {openKid === k.uuid ? (
-                      <ExamplesBlock
-                        repo={repo}
-                        target={k.uuid}
-                        word={k.word}
-                        voice={learnVoice}
-                        isChild
-                        tag={`lw-kid-${k.uuid}`}
-                        onChange={changed}
-                      />
-                    ) : null}
-                  </Card>
-                ))}
-                <Card style={{ padding: 12, gap: 8 }}>
-                  <TextInput
-                    testID="lw-kid-word"
-                    value={kidWord}
-                    onChangeText={setKidWord}
-                    placeholder={t('fcv.tb_nuova_sotto')}
-                    placeholderTextColor={th.text3}
-                    autoCorrect={false}
-                    returnKeyType="next"
-                    style={{
-                      backgroundColor: th.surface2,
-                      borderRadius: 12,
-                      paddingHorizontal: 13,
-                      paddingVertical: 10,
-                      color: th.text,
-                      fontSize: 16,
-                    }}
-                  />
-                  <TextInput
-                    testID="lw-kid-translation"
-                    value={kidTranslation}
-                    onChangeText={setKidTranslation}
-                    placeholder={t('fcv.ph_traduzione')}
-                    placeholderTextColor={th.text3}
-                    returnKeyType="done"
-                    onSubmitEditing={addKid}
-                    style={{
-                      backgroundColor: th.surface2,
-                      borderRadius: 12,
-                      paddingHorizontal: 13,
-                      paddingVertical: 10,
-                      color: th.text,
-                      fontSize: 16,
-                    }}
-                  />
+                        <TextButton
+                          testID={`lw-kid-open-${k.uuid}`}
+                          label={t('comune.modifica')}
+                          onPress={() =>
+                            router.push({ pathname: '/lang-word', params: { id: k.uuid } })
+                          }
+                        />
+                        <TextButton
+                          danger
+                          testID={`lw-kid-delete-${k.uuid}`}
+                          label={t('comune.elimina')}
+                          onPress={() => {
+                            repo.removeChild(k.uuid);
+                            changed();
+                          }}
+                        />
+                      </View>
+                      {openKid === k.uuid ? (
+                        <ImageField
+                          testID={`lw-kid-imgfield-${k.uuid}`}
+                          table="fc_vocab_subcards"
+                          uuid={k.uuid}
+                          slot="image"
+                          name={k.image}
+                          folder="vocab"
+                          label={t('vocab.immagine')}
+                        />
+                      ) : null}
+                      {openKid === k.uuid ? (
+                        <ExamplesBlock
+                          repo={repo}
+                          target={k.uuid}
+                          word={k.word}
+                          voice={learnVoice}
+                          isChild
+                          tag={`lw-kid-${k.uuid}`}
+                          onChange={changed}
+                        />
+                      ) : null}
+                    </Card>
+                  ))}
+                  {/* a new sub-card opens its own page, as on the website («Add a sub-card») */}
                   <PillButton
                     testID="lw-kid-add"
-                    label={t('vocab.cat_aggiungi')}
+                    label={t('fc.mfc_aggiungi_sottocarta')}
                     tone={tone}
                     glyph="plus"
-                    disabled={!kidWord.trim()}
-                    onPress={addKid}
+                    onPress={() => {
+                      if (dirty) saveWord();
+                      router.push({ pathname: '/lang-word', params: { parent: id } });
+                    }}
                   />
-                </Card>
-              </View>
+                </View>
+              )}
 
-              <Card>
-                <Pressable
-                  testID="lw-move"
-                  accessibilityRole="button"
-                  onPress={() => setMoving(true)}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14 }}
-                >
-                  <Glyph name="folder" size={18} color={tone.color} />
-                  <Text style={{ flex: 1, color: th.text, fontSize: 16, fontWeight: '600' }}>
-                    {t('fc.app_sposta_carta')}
-                  </Text>
-                  <Glyph name="chev" size={16} color={th.text3} stroke={2.4} />
-                </Pressable>
-              </Card>
+              {isChild ? null : (
+                <Card>
+                  <Pressable
+                    testID="lw-move"
+                    accessibilityRole="button"
+                    onPress={() => setMoving(true)}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14 }}
+                  >
+                    <Glyph name="folder" size={18} color={tone.color} />
+                    <Text style={{ flex: 1, color: th.text, fontSize: 16, fontWeight: '600' }}>
+                      {t('fc.app_sposta_carta')}
+                    </Text>
+                    <Glyph name="chev" size={16} color={th.text3} stroke={2.4} />
+                  </Pressable>
+                </Card>
+              )}
             </>
           )}
         </ScrollView>

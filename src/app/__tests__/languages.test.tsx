@@ -652,11 +652,13 @@ describe('Word page', () => {
     const { languages, w } = word();
     const view = await render(wrap(<LangWordScreen />));
     const again = () => view.rerender(wrap(<LangWordScreen />));
-    await fireEvent.changeText(screen.getByTestId('lw-kid-word'), 'Brote');
-    await fireEvent.changeText(screen.getByTestId('lw-kid-translation'), 'pani');
+    // «Add a sub-card» opens its own page, as on the website
     await fireEvent.press(screen.getByTestId('lw-kid-add'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/lang-word', params: { parent: w } });
+    languages.addChild(w, { word: 'Brote', translation: 'pani' });
     const [k] = languages.children(w);
     expect(k).toMatchObject({ word: 'Brote', translation: 'pani' });
+    bump();
     await again();
     await fireEvent.changeText(screen.getByTestId(`lw-kid-translation-${k!.uuid}`), 'pani!');
     await fireEvent(screen.getByTestId(`lw-kid-translation-${k!.uuid}`), 'blur');
@@ -672,6 +674,54 @@ describe('Word page', () => {
     await fireEvent.press(screen.getByTestId(`lw-kid-delete-${k!.uuid}`));
     expect(languages.child(k!.uuid)).toBeNull();
     expect(languages.word(w)!.is_father).toBe(0);
+  });
+
+  test('a new sub-card: its own page with the way back to its word; saving makes it, then it is its editor', async () => {
+    const { languages, w } = word();
+    mockParams = { parent: w };
+    await render(wrap(<LangWordScreen />));
+    expect(screen.getByTestId('lw-savebar')).toHaveTextContent(/New sub-card/);
+    expect(screen.getByTestId('lw-father')).toHaveTextContent(/Parent card/);
+    expect(screen.getByTestId('lw-father')).toHaveTextContent(/Brot/);
+    // no category, no bulk entry, no forms of its own
+    expect(screen.queryByTestId('lw-category')).toBeNull();
+    expect(screen.queryByTestId('lw-bulk')).toBeNull();
+    await fireEvent.press(screen.getByTestId('lw-autosave'));
+    await fireEvent.changeText(screen.getByTestId('lw-word'), 'Brote');
+    await fireEvent.changeText(screen.getByTestId('lw-translation'), 'pani');
+    await fireEvent.changeText(screen.getByTestId('lw-draft-ex'), 'Zwei Brote.');
+    await fireEvent.press(screen.getByTestId('lw-draft-ex-add'));
+    expect(languages.children(w)).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId('lw-save'));
+    const [k] = languages.children(w);
+    expect(k).toMatchObject({ word: 'Brote', translation: 'pani' });
+    expect(languages.examples(k!.uuid).map((e) => e.example_text)).toEqual(['Zwei Brote.']);
+    expect(screen.getByTestId('lw-savebar')).toHaveTextContent(/Edit word/);
+    expect(screen.queryByTestId('lw-kid-add')).toBeNull();
+    expect(screen.queryByTestId('lw-move')).toBeNull();
+    // edited and marked like a word
+    await fireEvent.changeText(screen.getByTestId('lw-meaning'), 'more than one');
+    await fireEvent.press(screen.getByTestId('lw-save'));
+    expect(languages.child(k!.uuid)!.meaning).toBe('more than one');
+    await fireEvent(screen.getByTestId('lw-learnt'), 'valueChange', true);
+    expect(languages.learnt().has(k!.uuid)).toBe(true);
+    // the way back: the word it came from
+    await fireEvent.press(screen.getByTestId('lw-father'));
+    expect(mockBack).toHaveBeenCalled();
+  });
+
+  test('a sub-card opened by its id (from the game) is edited in the same page; delete removes only it', async () => {
+    const { languages, w } = word();
+    const k = languages.addChild(w, { word: 'Brote', translation: 'pani' })!;
+    mockParams = { id: k };
+    await render(wrap(<LangWordScreen />));
+    expect(screen.getByTestId('lw-word').props.value).toBe('Brote');
+    await fireEvent.press(screen.getByTestId('lw-father'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/lang-word', params: { id: w } });
+    await fireEvent.press(screen.getByTestId('lw-delete'));
+    await fireEvent.press(screen.getByTestId('lw-delete-confirm'));
+    expect(languages.child(k)).toBeNull();
+    expect(languages.word(w)).not.toBeNull();
   });
 
   test('move to another deck, then delete', async () => {
