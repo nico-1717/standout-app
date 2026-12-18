@@ -29,12 +29,13 @@ let mockVersion = 0;
 let mockParams: Record<string, string> = {};
 const mockPush = jest.fn();
 const mockBack = jest.fn();
+const mockReplace = jest.fn();
 const mockChanged = jest.fn(() => {
   mockVersion += 1;
 });
 
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: mockPush, back: mockBack, dismissTo: jest.fn() }),
+  useRouter: () => ({ push: mockPush, back: mockBack, replace: mockReplace, dismissTo: jest.fn() }),
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock('react-native-safe-area-context', () => ({
@@ -492,16 +493,11 @@ describe('New word page (insert mode, as the website)', () => {
     expect(mockBack).toHaveBeenCalled();
   });
 
-  test('«Add many cards at once» goes back and asks the deck for its import', async () => {
+  test('«Add many cards at once» opens the Bulk entry page of the deck', async () => {
     const { deck } = newWord();
-    const asked: string[] = [];
-    const { onAskPaste } = jest.requireActual('@/features/flashcards/deckEvents');
-    const stop = onAskPaste((d: string) => asked.push(d));
     await render(wrap(<LangWordScreen />));
     await fireEvent.press(screen.getByTestId('lw-bulk'));
-    expect(mockBack).toHaveBeenCalled();
-    expect(asked).toEqual([deck]);
-    stop();
+    expect(mockReplace).toHaveBeenCalledWith({ pathname: '/fc-insert', params: { deck } });
   });
 });
 

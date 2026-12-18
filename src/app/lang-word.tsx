@@ -22,7 +22,6 @@ import { ExamplesBlock } from '@/features/languages/ExamplesBlock';
 import { WordAiBox, type WordAiFill } from '@/features/languages/WordAiBox';
 import { langName, langVoice } from '@/features/languages/langs';
 import type { WordText } from '@/features/languages/repo';
-import { askPaste } from '@/features/flashcards/deckEvents';
 import type { PickedFile } from '@/core/media/pickImage';
 import { RoundFlag } from '@/features/languages/VocabCardBody';
 import { Card, TextButton } from '@/ui/kit';
@@ -524,8 +523,8 @@ export default function LangWordScreen() {
                 tone={tone}
                 glyph="plus"
                 onPress={() => {
-                  router.back();
-                  if (newDeck) askPaste(newDeck);
+                  // the website's Bulk entry page (fc_insert.php), in this deck
+                  if (newDeck) router.replace({ pathname: '/fc-insert', params: { deck: newDeck } });
                 }}
               />
               <Card

@@ -368,3 +368,71 @@ describe('insert many cards', () => {
     });
   });
 });
+
+describe('Bulk entry in a language deck (as the website)', () => {
+  function words() {
+    const s = setup();
+    const { LanguagesRepo } = jest.requireActual('@/features/languages/repo');
+    const { ProjectsRepo } = jest.requireActual('@/features/projects/repo');
+    const languages = new LanguagesRepo(s.db, 7, new ProjectsRepo(s.db));
+    const course = languages.addCourse('it', 'en-GB', 'en') as string;
+    const deck = languages.createDeck(course, { name: 'Verbs' })!;
+    (mockServices as Record<string, unknown>).languages = languages;
+    mockParams = { deck };
+    return { languages, deck };
+  }
+
+  test('word rows: word, picture, translation, meaning, notes, examples and a sub-word', async () => {
+    const { languages, deck } = words();
+    (pickImage as jest.Mock).mockResolvedValueOnce({ uri: 'file:///pic.jpg', mime: 'image/jpeg' });
+    await render(wrap(<InsertScreen />));
+    expect(screen.getByText('Bulk entry')).toBeTruthy();
+    // words: no «from images» tab
+    expect(screen.queryByTestId('fci-mode-images')).toBeNull();
+    await fireEvent.press(screen.getByTestId('fci-mode-rows'));
+    await fireEvent.changeText(screen.getByTestId('fci-word-0'), 'give');
+    await fireEvent.press(screen.getByTestId('fci-qimg-0-library'));
+    await waitFor(() => expect(screen.getByTestId('fci-qimg-0')).toBeTruthy());
+    await fireEvent.changeText(screen.getByTestId('fci-translation-0'), 'dare');
+    await fireEvent.changeText(screen.getByTestId('fci-meaning-0'), 'to hand over');
+    await fireEvent.changeText(screen.getByTestId('fci-notes-0'), 'irregular');
+    await fireEvent.changeText(screen.getByTestId('fci-example-0-0'), 'Give me the book.');
+    await fireEvent.press(screen.getByTestId('fci-example-add-0'));
+    await fireEvent.changeText(screen.getByTestId('fci-example-0-1'), 'Give it to me.');
+    await fireEvent.press(screen.getByTestId('fci-kid-0'));
+    await fireEvent.changeText(screen.getByTestId('fci-word-1'), 'gave');
+    await fireEvent.changeText(screen.getByTestId('fci-translation-1'), 'diede');
+    await fireEvent.press(screen.getByTestId('fci-save'));
+
+    const [w] = languages.words(deck);
+    expect(w).toMatchObject({
+      word: 'give',
+      translation: 'dare',
+      meaning: 'to hand over',
+      notes: 'irregular',
+    });
+    expect(
+      languages.examples(w!.uuid).map((e: { example_text: string }) => e.example_text),
+    ).toEqual(['Give me the book.', 'Give it to me.']);
+    expect(languages.children(w!.uuid)).toMatchObject([{ word: 'gave', translation: 'diede' }]);
+    const media = (mockServices as { media: MediaQueue }).media;
+    expect(media.pending('fc_vocab_cards', w!.uuid, 'image')).toMatchObject({ op: 'put' });
+    expect(screen.getByTestId('fci-done')).toBeTruthy();
+  });
+
+  test('paste: words with their translation', async () => {
+    const { languages, deck } = words();
+    await render(wrap(<InsertScreen />));
+    await fireEvent.changeText(
+      screen.getByTestId('fci-text'),
+      'Word\tTranslation\ngive\tdare\ntake\tprendere',
+    );
+    await fireEvent.press(screen.getByTestId('fci-create'));
+    expect(
+      languages
+        .words(deck)
+        .map((x: { word: string }) => x.word)
+        .sort(),
+    ).toEqual(['give', 'take']);
+  });
+});

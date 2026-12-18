@@ -20,6 +20,9 @@ import {
   saveInsertDraft,
   type Row,
 } from '@/features/flashcards/insertRows';
+import { langName } from '@/features/languages/langs';
+import { WordInsertRow } from '@/features/languages/WordInsertRow';
+import type { ImportedCard } from '@/features/flashcards/smartImport';
 import { Card, Header, PrimaryButton } from '@/ui/kit';
 
 type Mode = 'paste' | 'rows' | 'images';
@@ -29,7 +32,7 @@ type Mode = 'paste' | 'rows' | 'images';
  */
 export default function InsertScreen() {
   const th = useTheme();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { services, changed } = useApp();
@@ -74,8 +77,58 @@ export default function InsertScreen() {
   );
 
   if (!services) return null;
-  const deck = services.flashcards.deck(deckId);
+  // a study deck, or a language deck (then the rows are words, as the website's vocabGridHTML)
+  const studyDeck = services.flashcards.deck(deckId);
+  const langDeck = studyDeck ? null : services.languages.deck(deckId);
+  const deck = studyDeck ?? langDeck;
   if (!deck) return null;
+  const course = langDeck ? services.languages.course(langDeck.course_uuid) : null;
+  const vocab = !!(langDeck && course);
+  const ui = i18n.language?.startsWith('it') ? 'it' : 'en';
+  const learn = course ? { code: course.learn_lang, name: langName(course.learn_lang, ui) } : null;
+  const known = course ? { code: course.known_lang, name: langName(course.known_lang, ui) } : null;
+
+  /** Words: the main ones in the deck, the sub-words under the word above; examples, picture and links after. */
+  const saveWords = (list: NewCard[]) => {
+    const repo = services.languages;
+    let n = 0;
+    let parent: string | null = null;
+    let photos = 0;
+    const jobs: LinkJob[] = [];
+    for (const c of list) {
+      const text = { word: c.q, translation: c.a, meaning: c.m ?? null, notes: c.n ?? null };
+      const under: string | null = c.kid ? parent : null;
+      const kid = under !== null;
+      const uuid: string | null = under ? repo.addChild(under, text) : repo.addWord(deckId, text);
+      if (!uuid) continue;
+      if (!kid) parent = uuid;
+      n += 1;
+      for (const ex of c.ex ?? []) repo.addExample(uuid, kid, ex);
+      const table = kid ? 'fc_vocab_subcards' : 'fc_vocab_cards';
+      if (c.qi) {
+        services.media.putFile(table, uuid, 'image', c.qi, 'image/jpeg');
+        photos += 1;
+      }
+      if (c.imgLink) jobs.push({ table, uuid, slot: 'image', url: c.imgLink });
+    }
+    if (photos > 0) services.scheduler.trigger(0);
+    if (n > 0) changed();
+    setDone(n);
+    if (jobs.length > 0) void fetchPictures(jobs);
+    return n;
+  };
+  const importWords = (list: ImportedCard[]) =>
+    saveWords(
+      list.map((c) => ({
+        q: c.q,
+        a: c.a,
+        kid: false,
+        ...(c.m ? { m: c.m } : {}),
+        ...(c.n ? { n: c.n } : {}),
+        ...(c.ex ? { ex: [c.ex] } : {}),
+        ...(c.imgLink ? { imgLink: c.imgLink } : {}),
+      })),
+    );
 
   const saveAll = (
     list: NewCard[] | { q: string; a: string; kid?: boolean; imgLink?: string }[],
@@ -183,7 +236,7 @@ export default function InsertScreen() {
     <View style={{ flex: 1, backgroundColor: th.bg }}>
       <Header
         top={insets.top}
-        title={t('fc.ifc_inserisci')}
+        title={vocab ? t('vocab.ins_multiplo') : t('fc.ifc_inserisci')}
         right={
           <Pressable testID="fci-close" accessibilityRole="button" onPress={() => router.back()}>
             <Text style={{ color: th.brand, fontSize: 17 }}>{t('comune.chiudi')}</Text>
@@ -210,29 +263,32 @@ export default function InsertScreen() {
               ['rows', t('fc.app_aggiungi_carta')],
               ['images', t('fc.ibfai_sec_img_titolo')],
             ] as [Mode, string][]
-          ).map(([m, label]) => (
-            <Pressable
-              key={m}
-              testID={`fci-mode-${m}`}
-              accessibilityRole="button"
-              accessibilityState={{ selected: mode === m }}
-              onPress={() => {
-                setMode(m);
-                setDone(null);
-              }}
-              style={{
-                flex: 1,
-                paddingVertical: 8,
-                borderRadius: 8,
-                alignItems: 'center',
-                backgroundColor: mode === m ? th.surface : 'transparent',
-              }}
-            >
-              <Text style={{ color: mode === m ? th.text : th.text2, fontWeight: '600' }}>
-                {label}
-              </Text>
-            </Pressable>
-          ))}
+          )
+            // words come from a paste or from rows (the pictures go on each row)
+            .filter(([m]) => !(vocab && m === 'images'))
+            .map(([m, label]) => (
+              <Pressable
+                key={m}
+                testID={`fci-mode-${m}`}
+                accessibilityRole="button"
+                accessibilityState={{ selected: mode === m }}
+                onPress={() => {
+                  setMode(m);
+                  setDone(null);
+                }}
+                style={{
+                  flex: 1,
+                  paddingVertical: 8,
+                  borderRadius: 8,
+                  alignItems: 'center',
+                  backgroundColor: mode === m ? th.surface : 'transparent',
+                }}
+              >
+                <Text style={{ color: mode === m ? th.text : th.text2, fontWeight: '600' }}>
+                  {label}
+                </Text>
+              </Pressable>
+            ))}
         </View>
 
         {done !== null ? (
@@ -320,7 +376,8 @@ export default function InsertScreen() {
           </View>
         ) : mode === 'paste' ? (
           <PasteImport
-            onCreate={saveAll}
+            vocab={vocab && learn && known ? { learn, known } : undefined}
+            onCreate={vocab ? importWords : saveAll}
             onEdit={() => {
               setDone(null);
               setPictures(null);
@@ -328,131 +385,161 @@ export default function InsertScreen() {
           />
         ) : (
           <View style={{ gap: 12 }}>
-            {rows.map((r, i) => (
-              <Card key={i} style={{ padding: 12, gap: 8, marginLeft: r.kid ? 24 : 0 }}>
-                <TextInput
-                  testID={`fci-q-${i}`}
-                  value={r.q}
-                  onChangeText={(v) => setRows(rows.map((x, k) => (k === i ? { ...x, q: v } : x)))}
-                  placeholder={t('fc.ifc_domanda')}
-                  placeholderTextColor={th.text3}
-                  multiline
-                  style={input}
+            {rows.map((r, i) =>
+              vocab && learn && known ? (
+                <WordInsertRow
+                  key={i}
+                  i={i}
+                  row={r}
+                  learn={learn}
+                  known={known}
+                  canDelete={rows.length > 1}
+                  onChange={(nr) => setRows(rows.map((x, k) => (k === i ? nr : x)))}
+                  onPhoto={(source) => void choosePhoto(i, 'qi', source)}
+                  onClearPhoto={() => setPhoto(i, 'qi', null)}
+                  onAddKid={() => {
+                    let at = i + 1;
+                    while (rows[at]?.kid) at += 1;
+                    setRows([...rows.slice(0, at), { q: '', a: '', kid: true }, ...rows.slice(at)]);
+                  }}
+                  onDelete={() => {
+                    let end = i + 1;
+                    if (!r.kid) while (rows[end]?.kid) end += 1;
+                    const rest = [...rows.slice(0, i), ...rows.slice(end)];
+                    setRows(rest.length ? rest : [{ q: '', a: '' }]);
+                  }}
                 />
-                <TextInput
-                  testID={`fci-a-${i}`}
-                  value={r.a}
-                  onChangeText={(v) => setRows(rows.map((x, k) => (k === i ? { ...x, a: v } : x)))}
-                  placeholder={t('fc.ifc_risposta')}
-                  placeholderTextColor={th.text3}
-                  multiline
-                  style={input}
-                />
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 18 }}>
-                  {(['q', 'a'] as const).map((side) => {
-                    const key = side === 'q' ? 'qi' : 'ai';
-                    const uri = r[key];
-                    const label = side === 'q' ? t('fc.ifc_img_domanda') : t('fc.ifc_img_risposta');
-                    return uri ? (
-                      <View
-                        key={side}
-                        style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
-                      >
-                        <Image
-                          testID={`fci-${side}img-${i}`}
-                          source={{ uri }}
-                          contentFit="cover"
-                          accessibilityIgnoresInvertColors
-                          style={{ width: 36, height: 36, borderRadius: 6 }}
+              ) : (
+                <Card key={i} style={{ padding: 12, gap: 8, marginLeft: r.kid ? 24 : 0 }}>
+                  <TextInput
+                    testID={`fci-q-${i}`}
+                    value={r.q}
+                    onChangeText={(v) =>
+                      setRows(rows.map((x, k) => (k === i ? { ...x, q: v } : x)))
+                    }
+                    placeholder={t('fc.ifc_domanda')}
+                    placeholderTextColor={th.text3}
+                    multiline
+                    style={input}
+                  />
+                  <TextInput
+                    testID={`fci-a-${i}`}
+                    value={r.a}
+                    onChangeText={(v) =>
+                      setRows(rows.map((x, k) => (k === i ? { ...x, a: v } : x)))
+                    }
+                    placeholder={t('fc.ifc_risposta')}
+                    placeholderTextColor={th.text3}
+                    multiline
+                    style={input}
+                  />
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 18 }}>
+                    {(['q', 'a'] as const).map((side) => {
+                      const key = side === 'q' ? 'qi' : 'ai';
+                      const uri = r[key];
+                      const label =
+                        side === 'q' ? t('fc.ifc_img_domanda') : t('fc.ifc_img_risposta');
+                      return uri ? (
+                        <View
+                          key={side}
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+                        >
+                          <Image
+                            testID={`fci-${side}img-${i}`}
+                            source={{ uri }}
+                            contentFit="cover"
+                            accessibilityIgnoresInvertColors
+                            style={{ width: 36, height: 36, borderRadius: 6 }}
+                          />
+                          <Pressable
+                            testID={`fci-${side}img-del-${i}`}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${t('vocab.mi_rimuovi_immagine')}: ${label}`}
+                            onPress={() => setPhoto(i, key, null)}
+                            hitSlop={8}
+                          >
+                            <Text style={{ color: th.red, fontSize: 13 }}>✕</Text>
+                          </Pressable>
+                        </View>
+                      ) : (
+                        <View key={side} style={{ flexDirection: 'row', columnGap: 12 }}>
+                          <Pressable
+                            testID={`fci-${side}img-${i}-library`}
+                            accessibilityRole="button"
+                            onPress={() => void choosePhoto(i, key, 'library')}
+                            hitSlop={6}
+                          >
+                            <Text style={{ color: th.brand, fontSize: 13 }}>🖼 {label}</Text>
+                          </Pressable>
+                          <Pressable
+                            testID={`fci-${side}img-${i}-camera`}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${t('comune.app_foto_scatta')}: ${label}`}
+                            onPress={() => void choosePhoto(i, key, 'camera')}
+                            hitSlop={6}
+                          >
+                            <Text style={{ color: th.brand, fontSize: 13 }}>📷</Text>
+                          </Pressable>
+                        </View>
+                      );
+                    })}
+                  </View>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 18 }}>
+                    {(['q', 'a'] as const).map((side) => {
+                      const key = side === 'q' ? 'qa' : 'aa';
+                      return (
+                        <DraftAudioField
+                          key={side}
+                          testID={`fci-${side}aud-${i}`}
+                          uri={r[key]}
+                          onChange={(u) => setPhoto(i, key, u)}
+                          label={
+                            side === 'q' ? t('fc.app_audio_domanda') : t('fc.app_audio_risposta')
+                          }
                         />
-                        <Pressable
-                          testID={`fci-${side}img-del-${i}`}
-                          accessibilityRole="button"
-                          accessibilityLabel={`${t('vocab.mi_rimuovi_immagine')}: ${label}`}
-                          onPress={() => setPhoto(i, key, null)}
-                          hitSlop={8}
-                        >
-                          <Text style={{ color: th.red, fontSize: 13 }}>✕</Text>
-                        </Pressable>
-                      </View>
-                    ) : (
-                      <View key={side} style={{ flexDirection: 'row', columnGap: 12 }}>
-                        <Pressable
-                          testID={`fci-${side}img-${i}-library`}
-                          accessibilityRole="button"
-                          onPress={() => void choosePhoto(i, key, 'library')}
-                          hitSlop={6}
-                        >
-                          <Text style={{ color: th.brand, fontSize: 13 }}>🖼 {label}</Text>
-                        </Pressable>
-                        <Pressable
-                          testID={`fci-${side}img-${i}-camera`}
-                          accessibilityRole="button"
-                          accessibilityLabel={`${t('comune.app_foto_scatta')}: ${label}`}
-                          onPress={() => void choosePhoto(i, key, 'camera')}
-                          hitSlop={6}
-                        >
-                          <Text style={{ color: th.brand, fontSize: 13 }}>📷</Text>
-                        </Pressable>
-                      </View>
-                    );
-                  })}
-                </View>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 18 }}>
-                  {(['q', 'a'] as const).map((side) => {
-                    const key = side === 'q' ? 'qa' : 'aa';
-                    return (
-                      <DraftAudioField
-                        key={side}
-                        testID={`fci-${side}aud-${i}`}
-                        uri={r[key]}
-                        onChange={(u) => setPhoto(i, key, u)}
-                        label={
-                          side === 'q' ? t('fc.app_audio_domanda') : t('fc.app_audio_risposta')
-                        }
-                      />
-                    );
-                  })}
-                </View>
-                <View style={{ flexDirection: 'row', gap: 18 }}>
-                  {!r.kid ? (
-                    <Pressable
-                      testID={`fci-kid-${i}`}
-                      accessibilityRole="button"
-                      onPress={() => {
-                        // la figlia va dopo le figlie che il padre ha già
-                        let at = i + 1;
-                        while (rows[at]?.kid) at += 1;
-                        setRows([
-                          ...rows.slice(0, at),
-                          { q: '', a: '', kid: true },
-                          ...rows.slice(at),
-                        ]);
-                      }}
-                    >
-                      <Text style={{ color: th.brand, fontSize: 13 }}>
-                        ↳ {t('fc.ifc_aggiungi_figlio')}
-                      </Text>
-                    </Pressable>
-                  ) : null}
-                  {rows.length > 1 ? (
-                    <Pressable
-                      testID={`fci-del-${i}`}
-                      accessibilityRole="button"
-                      onPress={() => {
-                        // togliendo un padre se ne vanno anche le sue figlie
-                        let end = i + 1;
-                        if (!r.kid) while (rows[end]?.kid) end += 1;
-                        const rest = [...rows.slice(0, i), ...rows.slice(end)];
-                        setRows(rest.length ? rest : [{ q: '', a: '' }]);
-                      }}
-                    >
-                      <Text style={{ color: th.red, fontSize: 13 }}>{t('comune.elimina')}</Text>
-                    </Pressable>
-                  ) : null}
-                </View>
-              </Card>
-            ))}
+                      );
+                    })}
+                  </View>
+                  <View style={{ flexDirection: 'row', gap: 18 }}>
+                    {!r.kid ? (
+                      <Pressable
+                        testID={`fci-kid-${i}`}
+                        accessibilityRole="button"
+                        onPress={() => {
+                          // la figlia va dopo le figlie che il padre ha già
+                          let at = i + 1;
+                          while (rows[at]?.kid) at += 1;
+                          setRows([
+                            ...rows.slice(0, at),
+                            { q: '', a: '', kid: true },
+                            ...rows.slice(at),
+                          ]);
+                        }}
+                      >
+                        <Text style={{ color: th.brand, fontSize: 13 }}>
+                          ↳ {t('fc.ifc_aggiungi_figlio')}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                    {rows.length > 1 ? (
+                      <Pressable
+                        testID={`fci-del-${i}`}
+                        accessibilityRole="button"
+                        onPress={() => {
+                          // togliendo un padre se ne vanno anche le sue figlie
+                          let end = i + 1;
+                          if (!r.kid) while (rows[end]?.kid) end += 1;
+                          const rest = [...rows.slice(0, i), ...rows.slice(end)];
+                          setRows(rest.length ? rest : [{ q: '', a: '' }]);
+                        }}
+                      >
+                        <Text style={{ color: th.red, fontSize: 13 }}>{t('comune.elimina')}</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </Card>
+              ),
+            )}
             <Pressable
               testID="fci-add-row"
               accessibilityRole="button"
@@ -473,7 +560,7 @@ export default function InsertScreen() {
               }
               disabled={!rowsToSave.length}
               onPress={() => {
-                if (saveAll(rowsToSave) > 0) {
+                if ((vocab ? saveWords(rowsToSave) : saveAll(rowsToSave)) > 0) {
                   setRows([{ q: '', a: '' }]);
                   saveInsertDraft(services.db, deckId, []);
                 }

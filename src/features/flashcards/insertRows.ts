@@ -14,6 +14,10 @@ export type Row = {
   /** le registrazioni per la domanda e per la risposta (m4a già sul telefono) */
   qa?: string;
   aa?: string;
+  /** a word (language deck): its meaning, notes and examples; `q` is the word, `a` the translation, `qi` its picture */
+  m?: string;
+  n?: string;
+  ex?: string[];
 };
 
 export type NewCard = {
@@ -26,10 +30,24 @@ export type NewCard = {
   aa?: string;
   /** un link a un'immagine (dall'importazione): si scarica dopo e diventa l'immagine della domanda */
   imgLink?: string;
+  m?: string;
+  n?: string;
+  ex?: string[];
 };
 
 /** La riga ha qualcosa: del testo o una foto. */
-const filled = (r: Row): boolean => !!(r.q.trim() || r.a.trim() || r.qi || r.ai || r.qa || r.aa);
+const filled = (r: Row): boolean =>
+  !!(
+    r.q.trim() ||
+    r.a.trim() ||
+    r.qi ||
+    r.ai ||
+    r.qa ||
+    r.aa ||
+    r.m?.trim() ||
+    r.n?.trim() ||
+    r.ex?.some((e) => e.trim())
+  );
 
 /** Le righe da salvare: quelle con del testo o una foto; una figlia solo se il suo padre ha qualcosa. */
 export function rowsToCreate(rows: readonly Row[]): NewCard[] {
@@ -47,6 +65,9 @@ export function rowsToCreate(rows: readonly Row[]): NewCard[] {
         ...(r.ai ? { ai: r.ai } : {}),
         ...(r.qa ? { qa: r.qa } : {}),
         ...(r.aa ? { aa: r.aa } : {}),
+        ...(r.m?.trim() ? { m: r.m } : {}),
+        ...(r.n?.trim() ? { n: r.n } : {}),
+        ...(r.ex?.some((e) => e.trim()) ? { ex: r.ex.filter((e) => e.trim()) } : {}),
       });
   }
   return out;
@@ -74,6 +95,11 @@ export function loadInsertDraft(db: SqlDb, deck: string): Row[] | null {
         ...(typeof r.ai === 'string' && r.ai ? { ai: r.ai } : {}),
         ...(typeof r.qa === 'string' && r.qa ? { qa: r.qa } : {}),
         ...(typeof r.aa === 'string' && r.aa ? { aa: r.aa } : {}),
+        ...(typeof r.m === 'string' && r.m ? { m: r.m } : {}),
+        ...(typeof r.n === 'string' && r.n ? { n: r.n } : {}),
+        ...(Array.isArray(r.ex)
+          ? { ex: r.ex.filter((e): e is string => typeof e === 'string') }
+          : {}),
       }));
     return rows.length ? rows : null;
   } catch {
