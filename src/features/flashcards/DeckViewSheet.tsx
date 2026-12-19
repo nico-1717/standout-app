@@ -8,7 +8,7 @@ import { FC_VIEW_STATUSES, type FcViewStatus } from '@/core/settings/localPrefs'
 
 import { Glyph } from './deckUi';
 
-const STATUS_LABELS: Record<FcViewStatus, string> = {
+export const STATUS_LABELS: Record<FcViewStatus, string> = {
   all: 'fc.vis_tutte_carte',
   '0': 'vocab.vi_da_imparare',
   '1': 'vocab.vi_imparate',

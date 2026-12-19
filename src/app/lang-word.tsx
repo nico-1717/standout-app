@@ -116,6 +116,8 @@ export default function LangWordScreen() {
   // AUTOMATIC SAVING, as on the website: with the switch on, the word is saved 1.8 s after the last change while
   // you write (a new word is created as soon as it has the word). `autoSave` is what to run now, set below.
   const autoSave = useRef<(() => void) | null>(null);
+  // the word this page has already created: never a second one (autosave and the button/close in the same instant)
+  const created = useRef<string | null>(null);
   useEffect(() => {
     if (!autoSave.current) return;
     const h = setTimeout(() => autoSave.current?.(), AUTOSAVE_MS);
@@ -177,6 +179,7 @@ export default function LangWordScreen() {
   };
   /** New word: the first save creates it (with the examples written here and the drawn picture). */
   const createWord = () => {
+    if (created.current) return;
     const patch: Partial<WordText> = {};
     for (const f of mine) {
       const v = edits[key(NEW, f)];
@@ -199,6 +202,7 @@ export default function LangWordScreen() {
       services.media.putFile(table, uuid, 'image', draftPic.uri, draftPic.mime);
       services.scheduler.trigger(0);
     }
+    created.current = uuid;
     setError(null);
     setEdits({});
     setDrafts([]);

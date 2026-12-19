@@ -41,7 +41,7 @@ import { DeckPicker } from '@/features/flashcards/DeckPicker';
 import { DocView } from '@/features/flashcards/DocView';
 import { DeckCardSide } from '@/features/flashcards/DeckCardSide';
 import { DeckExamples } from '@/features/flashcards/DeckExamples';
-import { DeckViewSheet } from '@/features/flashcards/DeckViewSheet';
+import { DeckViewSheet, STATUS_LABELS } from '@/features/flashcards/DeckViewSheet';
 import { DEFAULT_PDF_SHOW, DeckPdfSheet, type PdfChoice } from '@/features/flashcards/DeckPdfSheet';
 import { deckPdfHtml, type PdfCard, type PdfDeck } from '@/features/flashcards/deckPdf';
 import { deckText, type TextWords } from '@/features/flashcards/deckText';
@@ -233,6 +233,11 @@ export default function DeckScreen() {
       : src.games.cardFilter(filter);
   const byStatus = filter === 'all' ? data.cards : data.cards.filter(passes);
   const cards = filterCards(byStatus, levels, { text, level, sort });
+  // the cards the status filter hides from this search (a new card is easy to miss with «Favourites» on)
+  const hidden =
+    filter === 'all'
+      ? 0
+      : filterCards(data.cards, levels, { text, level, sort }).length - cards.length;
   const perLevel = levelCounts(byStatus, levels);
   // il visore, come sul sito: ogni carta (i titoli no) seguita dalle sue sotto-carte
   const viewerDeck = viewing
@@ -1616,7 +1621,49 @@ export default function DeckScreen() {
                 n: cards.length,
               }).replace(/<[^>]+>/g, '')}
             </Text>
+            {filter !== 'all' && !virtual ? (
+              // the filter chosen in the settings, in sight: a tap shows every card again
+              <Pressable
+                testID="fcd-filter-chip"
+                accessibilityRole="button"
+                accessibilityHint={t('fc.vis_tutte_carte')}
+                onPress={() => updateLocalPrefs({ fcViewStatus: 'all' })}
+                hitSlop={6}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                  paddingVertical: 5,
+                  paddingHorizontal: 10,
+                  borderRadius: 999,
+                  backgroundColor: `${tone.color}26`,
+                }}
+              >
+                <Text style={{ color: tone.color, fontSize: 13, fontWeight: '800' }}>
+                  {t(STATUS_LABELS[filter])}
+                </Text>
+                <Text style={{ color: tone.color, fontSize: 13, fontWeight: '800' }}>✕</Text>
+              </Pressable>
+            ) : null}
           </View>
+          {hidden > 0 ? (
+            <Pressable
+              testID="fcd-hidden"
+              accessibilityRole="button"
+              onPress={() => updateLocalPrefs({ fcViewStatus: 'all' })}
+              style={{ paddingHorizontal: 4 }}
+            >
+              <Text style={{ color: th.text2, fontSize: 13 }}>
+                {hidden === 1
+                  ? t('fc.vis_nascosta_filtro')
+                  : t('fc.vis_nascoste_filtro', { n: hidden })}
+                {' · '}
+                <Text style={{ color: tone.color, fontWeight: '800' }}>
+                  {t('fc.vis_tutte_carte')}
+                </Text>
+              </Text>
+            </Pressable>
+          ) : null}
           {selecting && bulk && picked.size ? (
             <Card style={{ padding: 12, gap: 10 }}>
               {bulk === 'move' && picked.size ? (
@@ -1746,9 +1793,11 @@ export default function DeckScreen() {
               <Text style={{ color: th.text, fontSize: 17, fontWeight: '800' }}>
                 {t('fc.vis_nessuna_carta')}
               </Text>
-              <Text style={{ color: th.text2, fontSize: 14, textAlign: 'center' }}>
-                {t('fc.app_nessuna_carta')}
-              </Text>
+              {hidden > 0 || text.trim() ? null : (
+                <Text style={{ color: th.text2, fontSize: 14, textAlign: 'center' }}>
+                  {t('fc.app_nessuna_carta')}
+                </Text>
+              )}
             </View>
           )}
         </View>

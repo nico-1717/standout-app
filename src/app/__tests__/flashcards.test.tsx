@@ -946,6 +946,25 @@ describe('category page', () => {
     expect(mockSharePdf).toHaveBeenCalledWith('file:///cache/Chem.pdf');
   });
 
+  test('a status filter is in sight: its chip, and the cards it hides from the search, with a way back to all', async () => {
+    const { flashcards, study } = setup();
+    const id = flashcards.createDeck({ name: 'Chem' })!;
+    const a = flashcards.addCard(id, 'Acid?', 'pH < 7')!;
+    flashcards.addCard(id, 'Acetone?', 'a solvent');
+    study.setFavorite(a, false, true);
+    mockParams = { id };
+    mockPrefs = { fcViewStatus: 'fav' };
+    await render(wrap(<DeckScreen />));
+    expect(screen.getByTestId('fcd-filter-chip')).toHaveTextContent(/Favorites/);
+    expect(screen.getByTestId('fcd-hidden')).toHaveTextContent(
+      '1 card is hidden by the filter · All cards',
+    );
+    await fireEvent.changeText(screen.getByTestId('fcd-search'), 'Acetone');
+    expect(screen.getByTestId('fcd-empty')).not.toHaveTextContent(/No cards in this category yet/);
+    await fireEvent.press(screen.getByTestId('fcd-hidden'));
+    expect(mockPrefs.fcViewStatus).toBe('all');
+  });
+
   test('Export as text: every card with its answer, as a .txt shared after the sheet closes', async () => {
     const { flashcards, study } = setup();
     const id = flashcards.createDeck({ name: 'Chem' })!;
