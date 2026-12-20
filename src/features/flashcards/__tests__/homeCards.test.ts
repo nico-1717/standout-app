@@ -94,7 +94,7 @@ describe('homeCards', () => {
     expect(h.today).toBe(1);
     expect(h.goal).toBe(20);
     expect(h.study.open).toMatchObject({ position: 2, closed: 1, total: 2, label: 'Maths' });
-    expect(h.vocab).toEqual({ open: null, course: null });
+    expect(h.vocab).toEqual({ open: null, course: null, due: 0 });
   });
 
   test('the language row points at the first course', () => {

@@ -24,8 +24,13 @@ export interface NextDeck {
 export interface HomeCards {
   today: number;
   goal: number;
-  study: { open: OpenGame | null; next: NextDeck | null };
-  vocab: { open: OpenGame | null; course: { uuid: string; name: string; flag: string } | null };
+  /** due = «Due today»: how many cards to review today (study; the picked course) */
+  study: { open: OpenGame | null; next: NextDeck | null; due: number };
+  vocab: {
+    open: OpenGame | null;
+    course: { uuid: string; name: string; flag: string } | null;
+    due: number;
+  };
 }
 
 const dayNo = (iso: string): number =>
@@ -104,9 +109,14 @@ export function homeCards(s: Services, today: string, ui: 'it' | 'en'): HomeCard
   return {
     today: played + Number(vocabToday ?? 0),
     goal: s.study.goal(),
-    study: { open: asOpen(s.games.unfinished()), next: nextDeck(s, today) },
+    study: {
+      open: asOpen(s.games.unfinished()),
+      next: nextDeck(s, today),
+      due: s.games.dueToday().count,
+    },
     vocab: {
       open: vocabOpen,
+      due: picked ? s.languages.games(picked.uuid).dueToday().count : 0,
       course: picked
         ? {
             uuid: picked.uuid,

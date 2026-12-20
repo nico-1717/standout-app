@@ -15,6 +15,8 @@ export interface HubCourse {
   words: number;
   pct: number;
   open: OpenGame | null;
+  /** «Due today»: how many cards of the course to review today */
+  due: number;
 }
 
 /** I numeri della pagina principale delle flashcard (`fc_home.php` del sito): studio, lingue e la giornata. */
@@ -22,7 +24,14 @@ export interface Hub {
   today: number;
   goal: number;
   numbers: HomeNumbers;
-  study: { decks: number; cards: number; known: number; pct: number; open: OpenGame | null };
+  study: {
+    decks: number;
+    cards: number;
+    known: number;
+    pct: number;
+    open: OpenGame | null;
+    due: number;
+  };
   courses: HubCourse[];
   vocab: { words: number; known: number };
   /** la frase sotto il titolo, come la sceglie il sito */
@@ -62,6 +71,7 @@ export function hubSummary(s: Services, today: string, ui: 'it' | 'en'): Hub {
       name: langName(c.learn_lang, ui, false),
       words: w,
       pct: pct(k, w),
+      due: games.dueToday().count,
       open: unfinished
         ? {
             game: unfinished.game.uuid,
@@ -93,6 +103,7 @@ export function hubSummary(s: Services, today: string, ui: 'it' | 'en'): Hub {
       known,
       pct: pct(known, cardsN),
       open: cards.study.open,
+      due: s.games.dueToday().count,
     },
     courses,
     vocab: { words, known: wordsKnown },

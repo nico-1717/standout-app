@@ -287,6 +287,12 @@ export default function HomeScreen() {
             go={(route, params) =>
               router.push(params ? { pathname: route, params } : route) as never
             }
+            onDue={(course) => {
+              const r = (course ? services.languages.games(course) : services.games).startDue();
+              if (r.kind === 'started') {
+                router.push({ pathname: '/fc-game', params: { game: r.game, position: '1' } });
+              }
+            }}
           />
           {inserting && services ? (
             <InsertSheet

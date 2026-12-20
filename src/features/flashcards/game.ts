@@ -19,6 +19,7 @@ import {
   type LevelStep,
   reviewDepthSql,
 } from './levels';
+import { dayOf, isDue } from './due';
 import { stamp } from './study';
 
 /** a che ripasso è la partita di una risposta: le giuste pesano x1, x0.5, x0.25… */
@@ -309,6 +310,115 @@ export class GameRepo {
   }
 
   /* ---------------- lettura ---------------- */
+
+  /**
+   * «Due today» (the website's fc_dovute): the cards of this scope (all the study decks, or the course) to review
+   * today, and the father card of each one's position (a game plays the whole position). Never due: new cards,
+   * cards marked learnt, cards of an archived deck (or of an archived branch) and study titles.
+   */
+  dueToday(today: Date = new Date(this.nowMs())): { count: number; fathers: string[] } {
+    const decks = new Map<string, { p: string | null; a: boolean }>();
+    for (const r of this.db.all<{ uuid: string; parent_uuid: string | null; archived: number }>(
+      `SELECT uuid, parent_uuid, archived FROM ${this.scope.decks}`,
+    )) {
+      decks.set(r.uuid, { p: r.parent_uuid, a: !!r.archived });
+    }
+    const archived = (id: string): boolean => {
+      let x: string | null = id;
+      for (let i = 0; x && i < 50; i++) {
+        const d = decks.get(x);
+        if (!d) return false;
+        if (d.a) return true;
+        x = d.p;
+      }
+      return false;
+    };
+    const units = new Map<string, string>(); // key => father card
+    const kids = this.childrenByParent();
+    for (const c of this.cardsFor([])) {
+      if (archived(c.category_uuid)) continue;
+      const ch = kids.get(c.uuid) ?? [];
+      if (!this.isTitle(c, ch.length)) units.set(`p${c.uuid}`, c.uuid);
+      for (const k of ch) units.set(`c${k}`, c.uuid);
+    }
+    for (const r of this.db.all<{ t: string; child: number }>(
+      `SELECT DISTINCT target_uuid AS t, is_child AS child FROM fc_${this.scope.kind}_learnt`,
+    )) {
+      units.delete(`${r.child ? 'c' : 'p'}${r.t}`);
+    }
+    const state = new Map<string, LevelStep>();
+    const last = new Map<string, string>();
+    for (const r of this.db.all<{
+      card_uuid: string | null;
+      child_uuid: string | null;
+      user_answer: string;
+      d: string;
+      retry: number;
+    }>(
+      `SELECT p.card_uuid, p.child_uuid, p.user_answer, substr(p.play_date, 1, 10) AS d,
+              ${REVIEW_DEPTH.depth} AS retry
+         FROM ${this.scope.plays} p LEFT JOIN fc_games g ON g.uuid = p.game_uuid${REVIEW_DEPTH.join}
+        WHERE p.user_answer IN ('Correct', 'Wrong') AND p.play_date IS NOT NULL
+        ORDER BY p.play_date ASC, p.rowid ASC`,
+    )) {
+      const key = r.child_uuid ? `c${r.child_uuid}` : r.card_uuid ? `p${r.card_uuid}` : null;
+      if (!key || !units.has(key)) continue;
+      state.set(
+        key,
+        advance(state.get(key) ?? START_STEP, answerLetter(r.user_answer === 'Correct', r.retry)),
+      );
+      last.set(key, r.d);
+    }
+    const day = dayOf(today);
+    let count = 0;
+    const fathers = new Set<string>();
+    for (const [key, st] of state) {
+      if (!isDue(st.liv, last.get(key) ?? '', day)) continue;
+      count += 1;
+      fathers.add(units.get(key)!);
+    }
+    return { count, fathers: [...fathers] };
+  }
+
+  /** A game of the cards due today (the website's fc_game_dovute.php), shuffled. */
+  startDue(today: Date = new Date(this.nowMs())): StartOutcome {
+    const { fathers } = this.dueToday(today);
+    if (!fathers.length) return { kind: 'empty' };
+    const kids = this.childrenByParent();
+    const decks = [
+      ...new Set(
+        fathers
+          .map(
+            (f) =>
+              this.db.all<{ d: string }>(
+                `SELECT category_uuid AS d FROM ${this.scope.cards} WHERE uuid = ?`,
+                [f],
+              )[0]?.d,
+          )
+          .filter((d): d is string => !!d),
+      ),
+    ];
+    // languages: the direction of the course's last game (whoever always plays from the translation stays there)
+    const lastType = this.isVocab
+      ? this.db.all<{ type: string }>(
+          `SELECT type FROM fc_games WHERE kind = 'vocab' AND course_uuid = ? ORDER BY game_date DESC, rowid DESC LIMIT 1`,
+          [this.scope.course!],
+        )[0]?.type
+      : undefined;
+    const game = this.createGame(
+      {
+        type: this.isVocab ? (lastType ? directionOfType(lastType) : 't2w') : 'fc',
+        card_status: '0',
+        game_order: 'random',
+        parent_uuid: null,
+        fathers: fathers.length,
+        total: fathers.length + fathers.reduce((n, f) => n + (kids.get(f)?.length ?? 0), 0),
+      },
+      decks,
+      this.shuffle(fathers),
+    );
+    return { kind: 'started', game };
+  }
 
   /**
    * How the levels moved in a game (as `fcv_livelli_partita` on the website): for each card answered in it, its level

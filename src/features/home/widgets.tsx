@@ -747,15 +747,60 @@ function nextSub(t: (k: string, o?: Record<string, unknown>) => string, d: NextD
  * Sopra le bozze del riquadro Flashcard: l'obiettivo di oggi e una riga per lo studio e una per le lingue, con la
  * partita da riprendere (se c'è) e il tasto per giocarne una nuova.
  */
+/** «Due today» (the website's dueRow in home_w_study.js): how many cards to review today, and Play. */
+function DueRow({
+  id,
+  n,
+  color,
+  lang,
+  onPlay,
+}: {
+  id: string;
+  n: number;
+  color: string;
+  lang?: string;
+  onPlay: () => void;
+}) {
+  const { t } = useTranslation();
+  const ho = hoTheme(useTheme());
+  return (
+    <View testID={`home-due-${id}`} style={[styles.trk, { backgroundColor: ho.surface2 }]}>
+      <View style={[styles.trkIco, { backgroundColor: tint(color, ho.surface2, 0.85) }]}>
+        <HoIcon name="calendar" size={20} color={color} sw={2} />
+      </View>
+      <View style={{ flex: 1, minWidth: 120 }}>
+        <Text style={{ color: ho.text, fontWeight: '700' }} numberOfLines={1}>
+          {t('home.dovute_titolo')}
+        </Text>
+        <Text style={{ color: ho.text2, fontSize: 13 }} numberOfLines={1}>
+          {lang ? `${lang} · ` : ''}
+          {n === 1 ? t('home.dovute_1') : t('home.dovute_n', { n })}
+        </Text>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        testID={`home-due-${id}-play`}
+        onPress={onPlay}
+        style={[styles.btnSm, { backgroundColor: ho.blue }]}
+      >
+        <Text style={{ color: '#fff', fontWeight: '700', fontSize: 14 }}>{t('home.gioca')}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 export function CardsTracks({
   data,
   go,
   onInsert,
+  onDue,
 }: {
   td?: TodoTheme;
   data: HomeCards;
   go: (route: string, params?: Record<string, string>) => void;
   onInsert: () => void;
+  /** «Due today»: start the game of the cards to review today (null = study, otherwise the course) */
+  onDue?: (course: string | null) => void;
 }) {
   const { t } = useTranslation();
   const ho = hoTheme(useTheme());
@@ -818,6 +863,18 @@ export function CardsTracks({
           vocab.course ? go('/fc-setup', { course: vocab.course.uuid }) : go('/fc-hub')
         }
       />
+      {study.due > 0 && onDue ? (
+        <DueRow id="study" n={study.due} color="#AF52DE" onPlay={() => onDue(null)} />
+      ) : null}
+      {vocab.due > 0 && vocab.course && onDue ? (
+        <DueRow
+          id="vocab"
+          n={vocab.due}
+          color="#30B0C7"
+          lang={vocab.course.name}
+          onPlay={() => onDue(vocab.course!.uuid)}
+        />
+      ) : null}
       <Pressable
         accessibilityRole="button"
         testID="home-insert"

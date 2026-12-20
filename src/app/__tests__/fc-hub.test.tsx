@@ -154,4 +154,45 @@ describe('cards you know chart', () => {
     expect(screen.queryByTestId('fc-learned-tile-vocab')).toBeNull();
     expect(screen.getByTestId('fc-learned-tile-study')).toBeTruthy();
   });
+
+  test('«Due today»: by level and days since the last answer, never new or learnt cards; Play starts the game', async () => {
+    const { flashcards, study, db } = setup();
+    const games = (mockServices as { games: GameRepo }).games;
+    const deck = flashcards.createDeck({ name: 'Bones' })!;
+    const [a, b, , d] = ['Femur', 'Tibia', 'Ulna', 'Radius'].map((q) =>
+      flashcards.addCard(deck, q, 'x')!,
+    );
+    const r = games.start({ decks: [deck], status: 'all', order: 'in_order' });
+    if (r.kind !== 'started') throw new Error('empty');
+    // Femur wrong (to learn: back after 1 day), Tibia right (seems easy: 3 days), Ulna never played, Radius wrong
+    // but marked learnt
+    const answers: Record<string, 'correct' | 'wrong'> = {
+      [a]: 'wrong',
+      [b]: 'correct',
+      [d]: 'wrong',
+    };
+    for (let pos = 1; pos <= 4; pos++) {
+      const card = games.ensurePosition(r.game, pos)![0]!.card_uuid!;
+      if (answers[card]) games.grade(r.game, pos, card, false, answers[card]);
+    }
+    games.conclude(r.game);
+    study.setLearnt(d, false, true);
+    const now = Date.now();
+    const day = (n: number) => new Date(now + n * 86_400_000);
+    expect(games.dueToday(day(0)).count).toBe(0);
+    expect(games.dueToday(day(1))).toEqual({ count: 1, fathers: [a] });
+    expect(games.dueToday(day(3)).count).toBe(2);
+
+    // two days ago on the phone: Femur is due today
+    db.run(`UPDATE fc_study_plays SET play_date = datetime(play_date, '-2 days')`);
+    await render(wrap(<FlashcardsHub />));
+    expect(screen.getByTestId('hub-study-due')).toHaveTextContent(/Due today.*1 card to review/);
+    await fireEvent.press(screen.getByTestId('hub-study-due'));
+    const due = games.games().find((g) => g.uuid !== r.game)!;
+    expect(games.totalPositions(due.uuid)).toBe(1);
+    expect(mockPush).toHaveBeenLastCalledWith({
+      pathname: '/fc-game',
+      params: { game: due.uuid, position: '1' },
+    });
+  });
 });

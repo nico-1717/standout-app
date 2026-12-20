@@ -156,6 +156,84 @@ function Resume({
   );
 }
 
+/** «Due today» (.go-due on the website): how many cards to review today, and Play (a game of those cards). */
+function DueRow({
+  ho,
+  accent,
+  accentSoft,
+  inner,
+  n,
+  onPress,
+  testID,
+}: {
+  ho: Ho;
+  accent: string;
+  accentSoft: string;
+  inner?: boolean;
+  n: number;
+  onPress: () => void;
+  testID: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        paddingVertical: 10,
+        paddingRight: 10,
+        paddingLeft: 10,
+        borderRadius: 16,
+        backgroundColor: inner ? ho.surface : accentSoft,
+        borderWidth: 0.5,
+        borderColor: hexA(accent, 0.3),
+        marginBottom: inner ? 0 : 12,
+        transform: [{ scale: pressed ? 0.985 : 1 }],
+      })}
+    >
+      <View
+        style={{
+          width: 36,
+          height: 36,
+          borderRadius: 11,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: hexA(accent, 0.16),
+        }}
+      >
+        <HoIcon name="calendar" size={20} color={accent} sw={2.1} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+        <Text style={{ color: ho.text, fontSize: 14.5, fontWeight: '800', letterSpacing: -0.15 }}>
+          {t('fchub.dovute_titolo')}
+        </Text>
+        <Text style={{ color: ho.text2, fontSize: 12.5, fontWeight: '500' }} numberOfLines={1}>
+          {n === 1 ? t('fchub.dovute_1') : t('fchub.dovute_n', { n })}
+        </Text>
+      </View>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          paddingVertical: 8,
+          paddingHorizontal: 13,
+          borderRadius: 999,
+          backgroundColor: accent,
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,.25)',
+        }}
+      >
+        <PlayGlyph color="#fff" />
+        <Text style={{ color: '#fff', fontSize: 13.5, fontWeight: '700' }}>{t('fchub.gioca')}</Text>
+      </View>
+    </Pressable>
+  );
+}
+
 /** #RRGGBB con trasparenza (i color-mix del sito sul trasparente). */
 function hexA(hex: string, a: number): string {
   if (!/^#[0-9a-f]{6}$/i.test(hex)) return hex;
@@ -171,6 +249,7 @@ function CourseRow({
   onPlay,
   onNew,
   onResume,
+  onDue,
 }: {
   ho: Ho;
   c: HubCourse;
@@ -179,6 +258,7 @@ function CourseRow({
   onPlay: () => void;
   onNew: () => void;
   onResume: (g: OpenGame) => void;
+  onDue: (course: string) => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -268,6 +348,19 @@ function CourseRow({
           />
         </View>
       ) : null}
+      {c.due > 0 ? (
+        <View style={{ marginBottom: 12 }}>
+          <DueRow
+            ho={ho}
+            accent={ho.orange}
+            accentSoft={ho.orangeSoft}
+            inner
+            n={c.due}
+            testID={`hub-course-due-${c.uuid}`}
+            onPress={() => onDue(c.uuid)}
+          />
+        </View>
+      ) : null}
       <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
         {c.words > 0 ? (
           <>
@@ -329,6 +422,13 @@ export default function FlashcardsHub() {
 
   const resume = (g: OpenGame) =>
     router.push({ pathname: '/fc-game', params: { game: g.game, position: String(g.position) } });
+  // «Due today»: a game of the cards to review today (study, or the course)
+  const playDue = (course: string | null) => {
+    const games = course ? services.languages.games(course) : services.games;
+    const r = games.startDue();
+    if (r.kind === 'started')
+      router.push({ pathname: '/fc-game', params: { game: r.game, position: '1' } });
+  };
   const pctToday = Math.min(100, Math.round((hub.today / Math.max(1, hub.goal)) * 100));
   const r = 46;
   const circ = 2 * Math.PI * r;
@@ -506,6 +606,16 @@ export default function FlashcardsHub() {
               onPress={() => resume(hub.study.open!)}
             />
           ) : null}
+          {hub.study.due > 0 ? (
+            <DueRow
+              ho={ho}
+              accent={ho.blue}
+              accentSoft={ho.blueSoft}
+              n={hub.study.due}
+              testID="hub-study-due"
+              onPress={() => playDue(null)}
+            />
+          ) : null}
           <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
             <View
               style={{ borderRadius: 999, backgroundColor: hub.study.open ? ho.surface2 : ho.blue }}
@@ -591,6 +701,7 @@ export default function FlashcardsHub() {
                     }
                     onNew={() => router.push({ pathname: '/lang-course', params: { id: c.uuid } })}
                     onResume={resume}
+                    onDue={playDue}
                   />
                 ))}
               </View>
