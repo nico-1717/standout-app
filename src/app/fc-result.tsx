@@ -14,6 +14,7 @@ import { DocView } from '@/features/flashcards/DocView';
 import { formatDuration } from '@/features/flashcards/format';
 import { Icon } from '@/features/flashcards/game/GameUi';
 import { kitForGame } from '@/features/flashcards/gameKit';
+import { plainLine, ResultLevels } from '@/features/flashcards/ResultLevels';
 import { langFlag, langName } from '@/features/languages/langs';
 import { Header, TextButton } from '@/ui/kit';
 import { SpeakButton } from '@/ui/SpeakButton';
@@ -226,6 +227,17 @@ export default function ResultScreen() {
     ? kit.view(game, 1, games.plays(game, 1)[0]?.card_uuid ?? '', false).questionLang
     : null;
 
+  // «Levels in this game»: the cards that moved up and down, with their text
+  const levelRows = games.levelChanges(game).map((c) => {
+    const v = kit.view(game, c.position, c.target, c.isChild);
+    return { ...c, text: plainLine(kit.vocab ? v.word : v.question) };
+  });
+  const playDown = () => {
+    const r = games.retryDown(game);
+    if (r.kind === 'started') {
+      router.replace({ pathname: '/fc-game', params: { game: r.game, position: '1' } });
+    }
+  };
   const retry = () => {
     const r = games.retry(game);
     if (r.kind === 'started') {
@@ -842,6 +854,9 @@ export default function ResultScreen() {
             </View>
           </View>
         ) : null}
+
+        {/* the levels that moved in this game (.lv-card), and «Play the N that went down» */}
+        <ResultLevels rows={levelRows} onPlayDown={playDown} />
 
         {/* la revisione (.sec-title) */}
         <View

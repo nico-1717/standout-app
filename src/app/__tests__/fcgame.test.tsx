@@ -755,6 +755,43 @@ describe('result and history', () => {
     await fireEvent.press(screen.getByTestId('fcr-viewer-close'));
     expect(screen.queryByTestId('fcr-viewer')).toBeNull();
   });
+  test('levels in this game: moved up / down, before → after, and «play the ones that went down»', async () => {
+    const { flashcards, games } = setup();
+    const deck = flashcards.createDeck({ name: 'Levels' })!;
+    const cards = ['Alpha', 'Beta', 'Gamma'].map((q) => flashcards.addCard(deck, q, 'x')!);
+    const play = (answers: ('correct' | 'wrong')[]) => {
+      const r = games.start({ decks: [deck], status: 'all', order: 'in_order' });
+      if (r.kind !== 'started') throw new Error('empty');
+      answers.forEach((a, i) => {
+        const p = games.ensurePosition(r.game, i + 1)!;
+        games.grade(r.game, i + 1, p[0]!.card_uuid!, false, a);
+      });
+      games.conclude(r.game);
+      return r.game;
+    };
+    // Alpha always right, Beta and Gamma always wrong: three games
+    for (let k = 0; k < 3; k++) play(['correct', 'wrong', 'wrong']);
+    // now Alpha is missed (down) and Gamma is right (up: it was hard)
+    const game = play(['wrong', 'wrong', 'correct']);
+    const changes = games.levelChanges(game);
+    expect(changes.map((c) => [c.target, c.up])).toEqual([
+      [cards[0], false],
+      [cards[2], true],
+    ]);
+    mockParams = { game };
+    await render(wrap(<ResultScreen />));
+    expect(screen.getByTestId('fcr-levels-up')).toHaveTextContent(/Moved up\s*1/);
+    expect(screen.getByTestId('fcr-levels-down')).toHaveTextContent(/Moved down\s*1/);
+    expect(screen.getByTestId(`fcr-level-${cards[0]}`)).toHaveTextContent(/Alpha.*Easy.*→.*Tricky/);
+    await fireEvent.press(screen.getByTestId('fcr-levels-play'));
+    const review = games.games().find((g) => g.parent_uuid === game)!;
+    expect(games.totalPositions(review.uuid)).toBe(1);
+    expect(mockReplace).toHaveBeenLastCalledWith({
+      pathname: '/fc-game',
+      params: { game: review.uuid, position: '1' },
+    });
+  });
+
   test('a long review shows 20 cards and loads more on request', async () => {
     const { flashcards, games } = setup();
     const deck = flashcards.createDeck({ name: 'Big' })!;

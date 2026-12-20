@@ -12,6 +12,7 @@ import {
   isKnown,
   LEVELS,
   levelOf,
+  levelRank,
   needsReview,
   START_STEP,
   type Level,
@@ -24,6 +25,18 @@ import { stamp } from './study';
 const REVIEW_DEPTH = reviewDepthSql('g');
 
 /** Una materia (un mazzo) nello storico: i suoi numeri soltanto, senza il ramo. */
+/** A card whose level changed in a game (the result page's «Levels in this game»). */
+export interface LevelChange {
+  target: string;
+  isChild: boolean;
+  /** the card of its position: «play the ones that went down» replays the whole position */
+  father: string;
+  position: number;
+  before: Level;
+  after: Level;
+  up: boolean;
+}
+
 export interface SubjectRow {
   uuid: string;
   name: string;
@@ -296,6 +309,90 @@ export class GameRepo {
   }
 
   /* ---------------- lettura ---------------- */
+
+  /**
+   * How the levels moved in a game (as `fcv_livelli_partita` on the website): for each card answered in it, its level
+   * before the game and after it (later games, reviews included, don't count). New cards stay out (a first answer is
+   * neither up nor down), and so do the titles. Only the cards whose level changed.
+   */
+  levelChanges(gameUuid: string): LevelChange[] {
+    const here = new Map<
+      string,
+      { target: string; isChild: boolean; father: string; position: number }
+    >();
+    for (const p of this.allPlays(gameUuid)) {
+      if (p.user_answer !== 'Correct' && p.user_answer !== 'Wrong') continue;
+      if (p.child_uuid) {
+        const father =
+          p.card_uuid ??
+          this.db.all<{ parent_uuid: string }>(
+            `SELECT parent_uuid FROM ${this.scope.subcards} WHERE uuid = ?`,
+            [p.child_uuid],
+          )[0]?.parent_uuid ??
+          '';
+        here.set(`c${p.child_uuid}`, {
+          target: p.child_uuid,
+          isChild: true,
+          father,
+          position: p.position,
+        });
+      } else if (p.card_uuid) {
+        here.set(`p${p.card_uuid}`, {
+          target: p.card_uuid,
+          isChild: false,
+          father: p.card_uuid,
+          position: p.position,
+        });
+      }
+    }
+    if (!here.size) return [];
+    const kids = this.childrenByParent();
+    const state = new Map<string, LevelStep>();
+    const before = new Map<string, Level>();
+    const after = new Map<string, Level>();
+    const closed = new Set<string>();
+    for (const r of this.db.all<{
+      game_uuid: string;
+      card_uuid: string | null;
+      child_uuid: string | null;
+      user_answer: string;
+      retry: number;
+    }>(
+      `SELECT p.game_uuid, p.card_uuid, p.child_uuid, p.user_answer, ${REVIEW_DEPTH.depth} AS retry
+         FROM ${this.scope.plays} p LEFT JOIN fc_games g ON g.uuid = p.game_uuid${REVIEW_DEPTH.join}
+        WHERE p.user_answer IN ('Correct', 'Wrong')
+        ORDER BY p.play_date ASC, p.rowid ASC`,
+    )) {
+      const key = r.child_uuid ? `c${r.child_uuid}` : r.card_uuid ? `p${r.card_uuid}` : null;
+      if (!key || !here.has(key) || closed.has(key)) continue;
+      const st = state.get(key) ?? START_STEP;
+      const thisGame = r.game_uuid === gameUuid;
+      if (thisGame && !before.has(key)) before.set(key, st.liv);
+      // an answer of another game AFTER this one: the story of this game is over
+      if (!thisGame && before.has(key)) {
+        closed.add(key);
+        continue;
+      }
+      const next = advance(st, answerLetter(r.user_answer === 'Correct', r.retry));
+      state.set(key, next);
+      if (thisGame) after.set(key, next.liv);
+    }
+    const out: LevelChange[] = [];
+    for (const [key, h] of here) {
+      const a = before.get(key);
+      const b = after.get(key);
+      if (!a || !b || a === 'nuova' || a === b) continue;
+      if (!h.isChild && !this.isVocab) {
+        const card = this.db.all<CardLite>(`SELECT * FROM ${this.scope.cards} WHERE uuid = ?`, [
+          h.target,
+        ])[0];
+        if (card && this.isTitle(card, kids.get(h.target)?.length ?? 0)) continue;
+      }
+      out.push({ ...h, before: a, after: b, up: levelRank(b) > levelRank(a) });
+    }
+    // the ones that went down first (they are the ones to fix), then the game's order
+    return out.sort((x, y) => Number(x.up) - Number(y.up) || x.position - y.position);
+  }
 
   game(uuid: string): GameRow | null {
     const c = this.gameCond();
@@ -1324,6 +1421,28 @@ export class GameRepo {
           .map((p) => p.card_uuid!),
       ),
     ];
+    return this.reviewOf(parent, fathers);
+  }
+
+  /**
+   * «Play the N that went down» (the website's fc_game_retry.php?scese=1): a review of the game with the positions of
+   * the cards whose level went down in it, even if the last answer was right.
+   */
+  retryDown(parentUuid: string): StartOutcome {
+    const parent = this.game(parentUuid);
+    if (!parent) return { kind: 'empty' };
+    const fathers = [
+      ...new Set(
+        this.levelChanges(parentUuid)
+          .filter((c) => !c.up && c.father)
+          .map((c) => c.father),
+      ),
+    ];
+    return this.reviewOf(parent, fathers);
+  }
+
+  private reviewOf(parent: GameRow, fathers: string[]): StartOutcome {
+    const parentUuid = parent.uuid;
     if (!fathers.length) return { kind: 'empty' };
     const kids = this.childrenByParent();
     const children = fathers.reduce((n, f) => {
