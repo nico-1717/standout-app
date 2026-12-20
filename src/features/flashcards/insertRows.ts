@@ -2,8 +2,13 @@ import type { SqlDb } from '@/core/db/sqldb';
 import { getState, setState } from '@/core/sync/engine';
 
 /**
- * Una riga scritta a mano: `kid` = è una carta figlia della riga sopra (o delle sue sorelle) che non è figlia.
- * `qi` e `ai` sono le foto scelte per la domanda e la risposta (file già sul telefono, JPEG): partono dopo che la carta c'è.
+ * One row of «Big Insert» (fc_insert.php): `kid` = a sub-card of the row above that is not a kid (or of its
+ * siblings). `qi`/`ai` are the photos chosen for the question and the answer, `qa`/`aa` the recordings (files already
+ * on the phone): they go up once the card exists.
+ *
+ * As on the website the rows stay on the page after saving: a saved row has the `id` of its card and `snap`, what was
+ * saved (rowSnap); when they differ the row is «Edited» and the next save updates the card. A deleted saved row
+ * (`del`) stays as a stub with «Restore» until the next save removes the card.
  */
 export type Row = {
   q: string;
@@ -18,6 +23,16 @@ export type Row = {
   m?: string;
   n?: string;
   ex?: string[];
+  /** a picture link from the import: downloaded once the card exists */
+  imgLink?: string;
+  /** the card (or sub-card, or word) this row became when it was saved */
+  id?: string;
+  /** what was saved (rowSnap): when the row differs it is «Edited» */
+  snap?: string;
+  /** deleted: a stub until the next save removes the card */
+  del?: boolean;
+  /** deleted together with its father (and restored with it) */
+  cascade?: boolean;
 };
 
 export type NewCard = {
@@ -35,8 +50,11 @@ export type NewCard = {
   ex?: string[];
 };
 
+export type MediaKey = 'qi' | 'ai' | 'qa' | 'aa';
+const MEDIA: readonly MediaKey[] = ['qi', 'ai', 'qa', 'aa'];
+
 /** La riga ha qualcosa: del testo o una foto. */
-const filled = (r: Row): boolean =>
+export const filled = (r: Row): boolean =>
   !!(
     r.q.trim() ||
     r.a.trim() ||
@@ -44,6 +62,7 @@ const filled = (r: Row): boolean =>
     r.ai ||
     r.qa ||
     r.aa ||
+    r.imgLink ||
     r.m?.trim() ||
     r.n?.trim() ||
     r.ex?.some((e) => e.trim())
@@ -73,13 +92,285 @@ export function rowsToCreate(rows: readonly Row[]): NewCard[] {
   return out;
 }
 
+/* ------------------------------------------------------------------ state of a row */
+
+const examplesOf = (r: Row): string[] => (r.ex ?? []).filter((e) => e.trim());
+
+/** What a saved row holds (text, examples not yet sent, files): the row is «Edited» when this changes. */
+export function rowSnap(r: Row): string {
+  return JSON.stringify([
+    r.q,
+    r.a,
+    r.m ?? '',
+    r.n ?? '',
+    examplesOf(r),
+    r.qi ?? '',
+    r.ai ?? '',
+    r.qa ?? '',
+    r.aa ?? '',
+  ]);
+}
+
+export type RowStatus = 'empty' | 'new' | 'edited' | 'clean' | 'deleted';
+
+/** new (not saved, something written), edited (saved, changed since), clean, deleted, empty (nothing yet). */
+export function rowStatus(r: Row): RowStatus {
+  if (r.del) return 'deleted';
+  if (!r.id) return filled(r) ? 'new' : 'empty';
+  return r.snap === rowSnap(r) ? 'clean' : 'edited';
+}
+
+/** Something to save: a new or edited row, or a saved one deleted. */
+export const hasPending = (rows: readonly Row[]): boolean =>
+  rows.some((r) => {
+    const s = rowStatus(r);
+    return s === 'new' || s === 'edited' || (s === 'deleted' && !!r.id);
+  });
+
+/** The «N cards» chip: the rows that are (or will be) a card, the deleted ones apart. */
+export const cardCount = (rows: readonly Row[]): number =>
+  rows.filter((r) => !r.del && (!!r.id || filled(r))).length;
+
+/* ------------------------------------------------------------------ the structure */
+
+/** Where the block of the father at `i` ends (the index after its last kid). */
+export function blockEnd(rows: readonly Row[], i: number): number {
+  let e = i + 1;
+  while (e < rows.length && rows[e]?.kid) e += 1;
+  return e;
+}
+
+/** The start of the block before the one starting at `i` (-1: none). */
+function blockBefore(rows: readonly Row[], i: number): number {
+  let s = i - 1;
+  while (s >= 0 && rows[s]?.kid) s -= 1;
+  return s;
+}
+
+const unsaved = (rows: readonly Row[], from: number, to: number): boolean =>
+  rows.slice(from, to).every((r) => !r.id);
+
+/** An empty row at the end (the website's «Add empty row»). */
+export const addEmptyRow = (rows: readonly Row[]): Row[] => [...rows, { q: '', a: '' }];
+
 /**
- * La bozza di «Inserisci» (fc_autosave_bar del sito): le righe scritte e non ancora create restano sul telefono, una per
- * mazzo, così uscire dalla pagina o chiudere l'app non le butta via. Si toglie quando le carte sono create.
+ * «Add child» under a father (after the kids it already has), «Add sibling» right after a kid. Returns the rows and
+ * where the new one is.
+ */
+export function addKid(rows: readonly Row[], i: number): { rows: Row[]; at: number } {
+  const at = rows[i]?.kid ? i + 1 : blockEnd(rows, i);
+  return { rows: [...rows.slice(0, at), { q: '', a: '', kid: true }, ...rows.slice(at)], at };
+}
+
+/**
+ * Delete (website deleteRowSoft): a row never saved goes away at once, a saved one becomes a stub (`del`) that can be
+ * restored until the next save. A father takes its kids with it.
+ */
+export function deleteRow(rows: readonly Row[], i: number): Row[] {
+  const r = rows[i];
+  if (!r) return [...rows];
+  const end = r.kid ? i + 1 : blockEnd(rows, i);
+  const out: Row[] = [...rows.slice(0, i)];
+  rows.slice(i, end).forEach((x, k) => {
+    if (x.del) out.push(x);
+    else if (x.id) out.push({ ...x, del: true, ...(k > 0 ? { cascade: true } : {}) });
+  });
+  return [...out, ...rows.slice(end)];
+}
+
+/** Restore a stub; a father brings back the kids that went with it. */
+export function restoreRow(rows: readonly Row[], i: number): Row[] {
+  const r = rows[i];
+  if (!r) return [...rows];
+  const plain = (x: Row): Row => {
+    const { del: _d, cascade: _c, ...rest } = x;
+    void _d;
+    void _c;
+    return rest;
+  };
+  const end = r.kid ? i + 1 : blockEnd(rows, i);
+  return rows.map((x, k) =>
+    k === i ? plain(x) : k > i && k < end && x.del && x.cascade ? plain(x) : x,
+  );
+}
+
+/** Up/down arrows: a kid swaps with a sibling, a father with its block; only rows not saved yet move. */
+export function canMove(rows: readonly Row[], i: number, dir: -1 | 1): boolean {
+  const r = rows[i];
+  if (!r || r.id || r.del) return false;
+  if (r.kid) {
+    const j = i + dir;
+    const o = rows[j];
+    return !!o && !!o.kid && !o.id && !o.del;
+  }
+  const end = blockEnd(rows, i);
+  if (!unsaved(rows, i, end)) return false;
+  if (dir < 0) {
+    const s = blockBefore(rows, i);
+    return s >= 0 && unsaved(rows, s, i);
+  }
+  return end < rows.length && unsaved(rows, end, blockEnd(rows, end));
+}
+
+export function moveRow(rows: readonly Row[], i: number, dir: -1 | 1): { rows: Row[]; at: number } {
+  if (!canMove(rows, i, dir)) return { rows: [...rows], at: i };
+  const out = [...rows];
+  const r = rows[i]!;
+  if (r.kid) {
+    out[i] = rows[i + dir]!;
+    out[i + dir] = r;
+    return { rows: out, at: i + dir };
+  }
+  const end = blockEnd(rows, i);
+  const me = rows.slice(i, end);
+  if (dir < 0) {
+    const s = blockBefore(rows, i);
+    return { rows: [...rows.slice(0, s), ...me, ...rows.slice(s, i), ...rows.slice(end)], at: s };
+  }
+  const next = rows.slice(end, blockEnd(rows, end));
+  return {
+    rows: [...rows.slice(0, i), ...next, ...me, ...rows.slice(end + next.length)],
+    at: i + next.length,
+  };
+}
+
+/** «Child» (swipe): a father not saved yet, with its kids, can go under another father. */
+export function canJoin(rows: readonly Row[], i: number): boolean {
+  const r = rows[i];
+  if (!r || r.kid || r.del || !unsaved(rows, i, blockEnd(rows, i))) return false;
+  return rows.some((x, k) => k !== i && !x.kid && !x.del);
+}
+
+/** The father at `i` (with its kids) goes under the father at `p`, after the kids `p` already has. */
+export function joinRow(rows: readonly Row[], i: number, p: number): Row[] {
+  const target = rows[p];
+  if (!canJoin(rows, i) || !target || target.kid || target.del || p === i) return [...rows];
+  const end = blockEnd(rows, i);
+  const moving = rows.slice(i, end).map((x) => ({ ...x, kid: true }));
+  const rest = [...rows.slice(0, i), ...rows.slice(end)];
+  const np = p > i ? p - (end - i) : p;
+  const at = blockEnd(rest, np);
+  return [...rest.slice(0, at), ...moving, ...rest.slice(at)];
+}
+
+/** «Detach» (swipe): a kid not saved yet becomes a card of its own, where it is. */
+export const canUnjoin = (rows: readonly Row[], i: number): boolean => {
+  const r = rows[i];
+  return !!r && !!r.kid && !r.id && !r.del;
+};
+
+export const unjoinRow = (rows: readonly Row[], i: number): Row[] =>
+  canUnjoin(rows, i) ? rows.map((x, k) => (k === i ? { ...x, kid: false } : x)) : [...rows];
+
+/* ------------------------------------------------------------------ saving */
+
+/** Where the rows are written: a study deck or a language deck. */
+export interface RowStore {
+  /** creates the card (a sub-card under `parent` when it is given): its id, or null when it cannot be */
+  create(r: Row, parent: string | null): string | null;
+  update(id: string, r: Row, kid: boolean): void;
+  remove(id: string, kid: boolean): void;
+  addExample(id: string, kid: boolean, text: string): void;
+  /** a file of the row: put (uri) or take away (null) */
+  media(id: string, kid: boolean, key: MediaKey, uri: string | null): void;
+  /** a picture link from the import, downloaded after */
+  link(id: string, kid: boolean, url: string): void;
+}
+
+export type SaveResult = { rows: Row[]; created: number; updated: number; removed: number };
+
+/**
+ * Saves the rows (website salvaTutto): the new ones are created (a kid under its father; a kid of a father that has
+ * nothing is not), the edited ones updated (examples written in the row are added, files changed put or taken away),
+ * the deleted saved ones removed. The rows come back with their ids and nothing pending.
+ */
+export function saveRows(rows: readonly Row[], store: RowStore): SaveResult {
+  const out: Row[] = [];
+  let created = 0;
+  let updated = 0;
+  let removed = 0;
+  let father: string | null = null;
+  const done = (r: Row, id: string): Row => {
+    const { imgLink: _l, ex: _e, ...rest } = r;
+    void _l;
+    void _e;
+    const next: Row = { ...rest, id };
+    return { ...next, snap: rowSnap(next) };
+  };
+  const sendExamples = (id: string, r: Row) => {
+    for (const e of examplesOf(r)) store.addExample(id, !!r.kid, e);
+  };
+  for (const r of rows) {
+    if (r.del) {
+      if (r.id) {
+        store.remove(r.id, !!r.kid);
+        removed += 1;
+      }
+      if (!r.kid) father = null;
+      continue;
+    }
+    const kid = !!r.kid;
+    if (r.id) {
+      if (!kid) father = r.id;
+      if (rowStatus(r) === 'edited') {
+        const before = (() => {
+          try {
+            return JSON.parse(r.snap ?? '[]') as unknown[];
+          } catch {
+            return [];
+          }
+        })();
+        store.update(r.id, r, kid);
+        sendExamples(r.id, r);
+        MEDIA.forEach((key, k) => {
+          const now = r[key] ?? '';
+          if (now !== (before[5 + k] ?? '')) store.media(r.id!, kid, key, now || null);
+        });
+        updated += 1;
+        out.push(done(r, r.id));
+      } else out.push(r);
+      continue;
+    }
+    if (!filled(r) || (kid && !father)) {
+      if (!kid) father = null;
+      out.push(r);
+      continue;
+    }
+    const id = store.create(r, kid ? father : null);
+    if (!id) {
+      if (!kid) father = null;
+      out.push(r);
+      continue;
+    }
+    if (!kid) father = id;
+    created += 1;
+    sendExamples(id, r);
+    for (const key of MEDIA) {
+      const uri = r[key];
+      if (uri) store.media(id, kid, key, uri);
+    }
+    if (r.imgLink) store.link(id, kid, r.imgLink);
+    out.push(done(r, id));
+  }
+  return { rows: out, created, updated, removed };
+}
+
+/* ------------------------------------------------------------------ the draft */
+
+/**
+ * La bozza di «Inserisci» (fc_autosave_bar del sito): le righe scritte e non ancora salvate restano sul telefono, una
+ * per mazzo, così uscire dalla pagina o chiudere l'app non le butta via. Si toglie quando non c'è più niente da salvare.
+ * `exists` says whether the card of a saved row is still there (a row whose card is gone is dropped).
  */
 const draftKey = (deck: string): string => `insert_draft:${deck}`;
 
-export function loadInsertDraft(db: SqlDb, deck: string): Row[] | null {
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+
+export function loadInsertDraft(
+  db: SqlDb,
+  deck: string,
+  exists: (id: string, kid: boolean) => boolean = () => true,
+): Row[] | null {
   const raw = getState(db, draftKey(deck));
   if (!raw) return null;
   try {
@@ -87,29 +378,31 @@ export function loadInsertDraft(db: SqlDb, deck: string): Row[] | null {
     if (!Array.isArray(j)) return null;
     const rows = j
       .filter((r): r is Record<string, unknown> => !!r && typeof r === 'object')
-      .map((r) => ({
-        q: typeof r.q === 'string' ? r.q : '',
-        a: typeof r.a === 'string' ? r.a : '',
-        ...(r.kid === true ? { kid: true } : {}),
-        ...(typeof r.qi === 'string' && r.qi ? { qi: r.qi } : {}),
-        ...(typeof r.ai === 'string' && r.ai ? { ai: r.ai } : {}),
-        ...(typeof r.qa === 'string' && r.qa ? { qa: r.qa } : {}),
-        ...(typeof r.aa === 'string' && r.aa ? { aa: r.aa } : {}),
-        ...(typeof r.m === 'string' && r.m ? { m: r.m } : {}),
-        ...(typeof r.n === 'string' && r.n ? { n: r.n } : {}),
-        ...(Array.isArray(r.ex)
-          ? { ex: r.ex.filter((e): e is string => typeof e === 'string') }
-          : {}),
-      }));
+      .map((r): Row => {
+        const out: Row = {
+          q: typeof r.q === 'string' ? r.q : '',
+          a: typeof r.a === 'string' ? r.a : '',
+        };
+        if (r.kid === true) out.kid = true;
+        for (const k of ['qi', 'ai', 'qa', 'aa', 'm', 'n', 'imgLink', 'id', 'snap'] as const) {
+          const v = str(r[k]);
+          if (v) out[k] = v;
+        }
+        if (Array.isArray(r.ex)) out.ex = r.ex.filter((e): e is string => typeof e === 'string');
+        if (r.del === true) out.del = true;
+        if (r.cascade === true) out.cascade = true;
+        return out;
+      })
+      .filter((r) => !r.id || exists(r.id, !!r.kid));
     return rows.length ? rows : null;
   } catch {
     return null;
   }
 }
 
-/** Salva le righe; se non c'è niente di scritto la bozza si toglie. */
+/** Salva le righe; se non c'è niente da salvare la bozza si toglie. */
 export function saveInsertDraft(db: SqlDb, deck: string, rows: readonly Row[]): void {
-  if (!rows.some(filled)) {
+  if (!hasPending(rows)) {
     db.run('DELETE FROM sync_state WHERE k = ?', [draftKey(deck)]);
     return;
   }

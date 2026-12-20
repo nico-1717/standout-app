@@ -15,6 +15,11 @@ const usePreventRemove: typeof ExpoRouter.usePreventRemove =
 export interface LeaveAct {
   autosave: boolean;
   save: () => void;
+  /**
+   * Big Insert's question (the website's uscitaModale): «Save before leaving?» with Cancel / Exit anyway / Save and
+   * exit; «Exit anyway» calls this (what was written is thrown away).
+   */
+  discard?: () => void;
 }
 
 /**
@@ -48,6 +53,28 @@ export function useLeaveGuard(
     if (!a || a.autosave) {
       a?.save();
       go();
+      return;
+    }
+    if (a.discard) {
+      const drop = a.discard;
+      Alert.alert(t('fc.ibf_uscire_titolo'), t('fc.ibf_uscire_testo'), [
+        { text: t('comune.annulla'), style: 'cancel' },
+        {
+          text: t('fc.ibf_esci_lo_stesso'),
+          style: 'destructive',
+          onPress: () => {
+            drop();
+            go();
+          },
+        },
+        {
+          text: t('fc.ibf_salva_ed_esci'),
+          onPress: () => {
+            a.save();
+            go();
+          },
+        },
+      ]);
       return;
     }
     Alert.alert(t('fc.ifc_modifiche_titolo'), t('fc.ifc_modifiche_testo'), [

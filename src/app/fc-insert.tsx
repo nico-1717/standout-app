@@ -1,53 +1,102 @@
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
+import type { MediaTable } from '@/core/media/mediaQueue';
 import { pickImage, pickImages } from '@/core/media/pickImage';
 import { useTheme } from '@/core/theme/ThemeProvider';
-import { DraftAudioField } from '@/features/media/DraftAudioField';
-import { MAX_LINK_JOBS, attachLinkImages, type LinkJob } from '@/features/flashcards/linkImages';
+import { DeckPicker } from '@/features/flashcards/DeckPicker';
+import { Icon } from '@/features/flashcards/game/GameUi';
 import { ImageMatchSheet } from '@/features/flashcards/ImageMatchSheet';
 import { needsMatching, singleCards, type ImageCard } from '@/features/flashcards/imageMatch';
-import { PasteImport } from '@/features/flashcards/PasteImport';
+import { InsertRowCard, ROW_ICONS } from '@/features/flashcards/InsertRowCard';
+import { InsertSection, PanelNote, SECTION_ICONS } from '@/features/flashcards/InsertSection';
 import {
+  addEmptyRow,
+  addKid,
+  canJoin,
+  canMove,
+  canUnjoin,
+  cardCount,
+  deleteRow,
+  hasPending,
+  joinRow,
   loadInsertDraft,
-  rowsToCreate,
-  type NewCard,
-  saveInsertDraft,
+  type MediaKey,
+  moveRow,
+  restoreRow,
   type Row,
+  type RowStore,
+  rowStatus,
+  saveInsertDraft,
+  saveRows,
+  unjoinRow,
 } from '@/features/flashcards/insertRows';
-import { langName } from '@/features/languages/langs';
-import { WordInsertRow } from '@/features/languages/WordInsertRow';
+import { MAX_LINK_JOBS, attachLinkImages, type LinkJob } from '@/features/flashcards/linkImages';
+import { PasteImport } from '@/features/flashcards/PasteImport';
+import { SaveBox, type LeaveAct, useLeaveGuard } from '@/features/flashcards/SaveBar';
 import type { ImportedCard } from '@/features/flashcards/smartImport';
-import { Card, Header, PrimaryButton } from '@/ui/kit';
+import { StudyInsertFields } from '@/features/flashcards/StudyInsertFields';
+import { Sheet } from '@/features/habits/Sheet';
+import { habitsTheme } from '@/features/habits/habitsTheme';
+import { AiWordsPanel, type AiWord } from '@/features/languages/AiWordsPanel';
+import { langName } from '@/features/languages/langs';
+import { RoundFlag } from '@/features/languages/VocabCardBody';
+import { WordInsertRow } from '@/features/languages/WordInsertRow';
+import { PrimaryButton } from '@/ui/kit';
 
-type Mode = 'paste' | 'rows' | 'images';
+/** The website's autosave waits this long after the last change (fc_autosave_bar.js, attesa). */
+const AUTOSAVE_WAIT = 1800;
+const STUDY_SLOT: Record<MediaKey, string> = {
+  qi: 'question_image',
+  ai: 'answer_image',
+  qa: 'question_audio',
+  aa: 'answer_audio',
+};
+
 /**
- * Inserisci molte carte in un mazzo (fc_insert.php, fc_smart_import.js): o si incolla un testo e si capisce da solo il formato
- * (Excel, CSV, JSON, «domanda - risposta»), oppure si scrivono le righe una sotto l'altra. Parametro `deck`.
+ * «Big Insert» (fc_insert.php with fc_ai_panel.php): many cards into a deck at once, as on the website. At the top the
+ * destination category; then the sections that fill the rows (Generate with AI for the words of a language, Generate
+ * from images, Import from Excel or text); then the rows themselves, which stay on the page once saved (and are
+ * updated by the next save). The green button saves, the switch saves by itself; leaving with something not saved
+ * asks first. Parameter `deck`.
  */
 export default function InsertScreen() {
   const th = useTheme();
   const { t, i18n } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { services, changed } = useApp();
+  const { services, changed, localPrefs, updateLocalPrefs } = useApp();
   const params = useLocalSearchParams<{ deck?: string }>();
-  const deckId = params.deck ?? '';
+  const pageDeck = params.deck ?? '';
+  const ht = useMemo(() => habitsTheme(th.scheme, undefined, th.style), [th.scheme, th.style]);
 
-  const latest = useRef<Row[] | null>(null);
-  const [mode, setMode] = useState<Mode>(() =>
-    services && loadInsertDraft(services.db, deckId) ? 'rows' : 'paste',
-  );
+  // a study deck, or a language deck (then the rows are words, as the website's vocabGridHTML)
+  const vocabPage =
+    !!services && !services.flashcards.deck(pageDeck) && !!services.languages.deck(pageDeck);
+  const exists = (id: string, kid: boolean): boolean => {
+    if (!services) return false;
+    if (vocabPage) return kid ? !!services.languages.child(id) : !!services.languages.word(id);
+    return kid ? !!services.flashcards.subcard(id) : !!services.flashcards.card(id);
+  };
+
+  const [deckId, setDeckId] = useState(pageDeck);
   const [rows, setRows] = useState<Row[]>(
-    () => (services ? loadInsertDraft(services.db, deckId) : null) ?? [{ q: '', a: '' }],
+    () => (services ? loadInsertDraft(services.db, pageDeck, exists) : null) ?? [],
   );
-  const [done, setDone] = useState<number | null>(null);
-  // «dalle immagini»: le foto scelte per le domande e per le risposte, e l'abbinamento aperto
+  const rowsRef = useRef(rows);
+  const latest = useRef<Row[] | null>(null);
+  const discarded = useRef(false);
+  const [compact, setCompact] = useState(false);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [message, setMessage] = useState<{ text: string; err?: boolean } | null>(null);
+  const [picking, setPicking] = useState<number | null>(null);
+  const [choosingDeck, setChoosingDeck] = useState(false);
+  // «Generate from images»: the photos chosen for the questions and the answers, and the pairing sheet
   const [qPics, setQPics] = useState<string[]>([]);
   const [aPics, setAPics] = useState<string[]>([]);
   const [matching, setMatching] = useState(false);
@@ -56,30 +105,45 @@ export default function InsertScreen() {
     total: number;
     added: number | null;
   } | null>(null);
+  const autosave = localPrefs.fcAutosave;
+  const pending = hasPending(rows);
 
-  // le righe scritte restano sul telefono mentre si scrive (salvataggio automatico)
   useEffect(() => {
-    if (!services || !deckId) return;
+    rowsRef.current = rows;
+  }, [rows]);
+  // le righe scritte restano sul telefono mentre si scrive (fino al salvataggio)
+  useEffect(() => {
+    if (!services || !pageDeck) return;
     latest.current = rows;
     const id = setTimeout(() => {
-      saveInsertDraft(services.db, deckId, rows);
+      if (!discarded.current) saveInsertDraft(services.db, pageDeck, rows);
       latest.current = null;
     }, 400);
     return () => clearTimeout(id);
-  }, [services, deckId, rows]);
+  }, [services, pageDeck, rows]);
   // uscendo dalla pagina si salva subito quello che il timer non ha ancora scritto
   useEffect(
     () => () => {
-      if (services && deckId && latest.current)
-        saveInsertDraft(services.db, deckId, latest.current);
+      if (services && pageDeck && latest.current && !discarded.current)
+        saveInsertDraft(services.db, pageDeck, latest.current);
     },
-    [services, deckId],
+    [services, pageDeck],
   );
 
+  const saveRef = useRef<(manual: boolean) => void>(() => undefined);
+  // the switch on: saved by itself after a pause (not while a father is being chosen)
+  useEffect(() => {
+    if (!autosave || !pending || picking !== null) return;
+    const id = setTimeout(() => saveRef.current(false), AUTOSAVE_WAIT);
+    return () => clearTimeout(id);
+  }, [rows, autosave, pending, picking]);
+
+  const leaveAct = useRef<LeaveAct | null>(null);
+  const { leave } = useLeaveGuard(pending, leaveAct);
+
   if (!services) return null;
-  // a study deck, or a language deck (then the rows are words, as the website's vocabGridHTML)
-  const studyDeck = services.flashcards.deck(deckId);
-  const langDeck = studyDeck ? null : services.languages.deck(deckId);
+  const studyDeck = vocabPage ? null : services.flashcards.deck(deckId);
+  const langDeck = vocabPage ? services.languages.deck(deckId) : null;
   const deck = studyDeck ?? langDeck;
   if (!deck) return null;
   const course = langDeck ? services.languages.course(langDeck.course_uuid) : null;
@@ -87,102 +151,101 @@ export default function InsertScreen() {
   const ui = i18n.language?.startsWith('it') ? 'it' : 'en';
   const learn = course ? { code: course.learn_lang, name: langName(course.learn_lang, ui) } : null;
   const known = course ? { code: course.known_lang, name: langName(course.known_lang, ui) } : null;
+  const decks = langDeck
+    ? services.languages.decks(langDeck.course_uuid)
+    : services.flashcards.decks();
 
-  /** Words: the main ones in the deck, the sub-words under the word above; examples, picture and links after. */
-  const saveWords = (list: NewCard[]) => {
-    const repo = services.languages;
-    let n = 0;
-    let parent: string | null = null;
-    let photos = 0;
-    const jobs: LinkJob[] = [];
-    for (const c of list) {
-      const text = { word: c.q, translation: c.a, meaning: c.m ?? null, notes: c.n ?? null };
-      const under: string | null = c.kid ? parent : null;
-      const kid = under !== null;
-      const uuid: string | null = under ? repo.addChild(under, text) : repo.addWord(deckId, text);
-      if (!uuid) continue;
-      if (!kid) parent = uuid;
-      n += 1;
-      for (const ex of c.ex ?? []) repo.addExample(uuid, kid, ex);
-      const table = kid ? 'fc_vocab_subcards' : 'fc_vocab_cards';
-      if (c.qi) {
-        services.media.putFile(table, uuid, 'image', c.qi, 'image/jpeg');
-        photos += 1;
-      }
-      if (c.imgLink) jobs.push({ table, uuid, slot: 'image', url: c.imgLink });
-    }
-    if (photos > 0) services.scheduler.trigger(0);
-    if (n > 0) changed();
-    setDone(n);
-    if (jobs.length > 0) void fetchPictures(jobs);
-    return n;
-  };
-  const importWords = (list: ImportedCard[]) =>
-    saveWords(
-      list.map((c) => ({
-        q: c.q,
-        a: c.a,
-        kid: false,
-        ...(c.m ? { m: c.m } : {}),
-        ...(c.n ? { n: c.n } : {}),
-        ...(c.ex ? { ex: [c.ex] } : {}),
-        ...(c.imgLink ? { imgLink: c.imgLink } : {}),
-      })),
-    );
+  /* ---------------- saving ---------------- */
 
-  const saveAll = (
-    list: NewCard[] | { q: string; a: string; kid?: boolean; imgLink?: string }[],
-  ) => {
-    let n = 0;
+  const save = (manual: boolean) => {
     const jobs: LinkJob[] = [];
-    let parent: string | null = null;
-    let photos = 0;
-    // le foto scelte per le righe: partono verso il sito dopo che la carta c'è (il sito vuole la riga prima del file)
-    const attach = (
-      table: 'fc_study_cards' | 'fc_study_subcards',
-      uuid: string,
-      c: { qi?: string; ai?: string; qa?: string; aa?: string },
-    ) => {
-      if (c.qi) services.media.putFile(table, uuid, 'question_image', c.qi, 'image/jpeg');
-      if (c.ai) services.media.putFile(table, uuid, 'answer_image', c.ai, 'image/jpeg');
-      if (c.qa) services.media.putFile(table, uuid, 'question_audio', c.qa, 'audio/mp4');
-      if (c.aa) services.media.putFile(table, uuid, 'answer_audio', c.aa, 'audio/mp4');
-      if (c.qi || c.ai || c.qa || c.aa) photos += 1;
-    };
-    for (const c of list as NewCard[]) {
-      if (c.kid && parent) {
-        const kid = services.flashcards.addSubcard(parent, c.q || null, c.a || null);
-        if (kid) {
-          n += 1;
-          attach('fc_study_subcards', kid, c);
-          if (c.imgLink)
-            jobs.push({
-              table: 'fc_study_subcards',
-              uuid: kid,
-              slot: 'question_image',
-              url: c.imgLink,
-            });
+    let files = 0;
+    const fc = services.flashcards;
+    const lang = services.languages;
+    const table = (kid: boolean): MediaTable =>
+      vocab
+        ? kid
+          ? 'fc_vocab_subcards'
+          : 'fc_vocab_cards'
+        : kid
+          ? 'fc_study_subcards'
+          : 'fc_study_cards';
+    const slot = (key: MediaKey) => (vocab ? 'image' : STUDY_SLOT[key]);
+    const text = (r: Row) => ({
+      word: r.q,
+      translation: r.a,
+      meaning: r.m ?? null,
+      notes: r.n ?? null,
+    });
+    const store: RowStore = vocab
+      ? {
+          create: (r, parent) =>
+            parent ? lang.addChild(parent, text(r)) : lang.addWord(deckId, text(r)),
+          update: (id, r, kid) =>
+            void (kid ? lang.updateChild(id, text(r)) : lang.updateWord(id, text(r))),
+          remove: (id, kid) => (kid ? lang.removeChild(id) : lang.removeWord(id)),
+          addExample: (id, kid, ex) => void lang.addExample(id, kid, ex),
+          media: () => undefined,
+          link: () => undefined,
         }
-        continue;
-      }
-      parent = services.flashcards.addCard(deckId, c.q || null, c.a || null);
-      if (parent) {
-        n += 1;
-        attach('fc_study_cards', parent, c);
-        if (c.imgLink)
-          jobs.push({
-            table: 'fc_study_cards',
-            uuid: parent,
-            slot: 'question_image',
-            url: c.imgLink,
-          });
-      }
+      : {
+          create: (r, parent) =>
+            parent
+              ? fc.addSubcard(parent, r.q || null, r.a || null)
+              : fc.addCard(deckId, r.q || null, r.a || null),
+          update: (id, r, kid) =>
+            void (kid
+              ? fc.updateSubcard(id, { question: r.q || null, answer: r.a || null })
+              : fc.updateCard(id, { question: r.q || null, answer: r.a || null })),
+          remove: (id, kid) => (kid ? fc.removeSubcard(id) : fc.removeCard(id)),
+          addExample: (id, kid, ex) => void services.study.addExample(id, kid, ex),
+          media: () => undefined,
+          link: () => undefined,
+        };
+    // the files of the row (a word has only its picture) go up once the card is there
+    store.media = (id, kid, key, uri) => {
+      if (vocab && key !== 'qi') return;
+      if (uri)
+        services.media.putFile(
+          table(kid),
+          id,
+          slot(key),
+          uri,
+          key === 'qa' || key === 'aa' ? 'audio/mp4' : 'image/jpeg',
+        );
+      else services.media.removeFile(table(kid), id, slot(key));
+      files += 1;
+    };
+    store.link = (id, kid, url) =>
+      jobs.push({ table: table(kid), uuid: id, slot: slot('qi'), url });
+    const r = saveRows(rowsRef.current, store);
+    rowsRef.current = r.rows;
+    setRows(r.rows);
+    const any = r.created + r.updated + r.removed > 0;
+    if (files > 0) services.scheduler.trigger(0);
+    if (any) {
+      changed();
+      setSavedAt(Date.now());
     }
-    if (photos > 0) services.scheduler.trigger(0);
-    if (n > 0) changed();
-    setDone(n);
+    if (manual)
+      setMessage(
+        r.created > 0
+          ? { text: t('fc.smi_create', { n: r.created }) }
+          : any
+            ? { text: t('fc.ifc_salvataggio_completato') }
+            : { text: t('fc.ibf_serve_riga'), err: true },
+      );
     if (jobs.length > 0) void fetchPictures(jobs);
-    return n;
+  };
+  saveRef.current = save;
+  leaveAct.current = {
+    autosave,
+    save: () => save(false),
+    discard: () => {
+      discarded.current = true;
+      latest.current = null;
+      saveInsertDraft(services.db, pageDeck, []);
+    },
   };
   // le immagini dei link (come sul sito: l'immagine della domanda) si scaricano dopo, una alla volta
   const fetchPictures = async (jobs: LinkJob[]) => {
@@ -195,7 +258,17 @@ export default function InsertScreen() {
     changed();
   };
 
-  const setPhoto = (i: number, key: 'qi' | 'ai' | 'qa' | 'aa', uri: string | null) =>
+  /* ---------------- the rows ---------------- */
+
+  const edit = (next: Row[]) => {
+    setMessage(null);
+    setRows(next);
+  };
+  const append = (more: Row[]) => {
+    if (more.length) edit([...rowsRef.current, ...more]);
+    return more.length;
+  };
+  const setMedia = (i: number, key: MediaKey, uri: string | null) =>
     setRows((cur) =>
       cur.map((x, k) => {
         if (k !== i) return x;
@@ -206,15 +279,56 @@ export default function InsertScreen() {
     );
   const choosePhoto = async (i: number, key: 'qi' | 'ai', source: 'library' | 'camera') => {
     const file = await pickImage(source);
-    if (file) setPhoto(i, key, file.uri);
+    if (file) setMedia(i, key, file.uri);
   };
-  const createFromImages = (cards: ImageCard[]) => {
+  const exampleCount = (r: Row): number =>
+    r.id
+      ? vocab
+        ? services.languages.examples(r.id).length
+        : services.study.examples(r.id).length
+      : 0;
+  const openExamples = (r: Row) => {
+    if (!r.id) {
+      Alert.alert(t('fc.befc_esempi'), t('fc.ifc_salva_prima'));
+      return;
+    }
+    if (rowStatus(r) === 'edited') save(false);
+    if (vocab) router.push({ pathname: '/lang-word', params: { id: r.id } });
+    else
+      router.push({
+        pathname: '/fc-example',
+        params: { card: r.id, ...(r.kid ? { sub: '1' } : {}) },
+      });
+  };
+
+  /* ---------------- what the sections add ---------------- */
+
+  const fromImport = (list: ImportedCard[]) =>
+    append(
+      list.map((c): Row => ({
+        q: c.q,
+        a: c.a,
+        ...(vocab && c.m ? { m: c.m } : {}),
+        ...(vocab && c.n ? { n: c.n } : {}),
+        ...(vocab && c.ex ? { ex: [c.ex] } : {}),
+        ...(c.imgLink ? { imgLink: c.imgLink } : {}),
+      })),
+    );
+  const fromAi = (words: AiWord[]) =>
+    append(
+      words.map((w): Row => ({
+        q: w.word,
+        a: w.translation,
+        ...(w.meaning ? { m: w.meaning } : {}),
+        ...(w.example ? { ex: [w.example] } : {}),
+      })),
+    );
+  const fromImages = (cards: ImageCard[]) => {
     setMatching(false);
-    saveAll(
-      cards.map((c): NewCard => ({
+    append(
+      cards.map((c): Row => ({
         q: '',
         a: '',
-        kid: false,
         ...(c.q ? { qi: c.q } : {}),
         ...(c.a ? { ai: c.a } : {}),
       })),
@@ -222,360 +336,474 @@ export default function InsertScreen() {
     setQPics([]);
     setAPics([]);
   };
-  const rowsToSave = rowsToCreate(rows);
-  const input = {
-    backgroundColor: th.surface2,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: th.text,
-    fontSize: 15,
-  } as const;
+
+  const count = cardCount(rows);
+  const visible = rows.filter((r) => !r.del).length;
+
+  /* ---------------- drawing ---------------- */
+
+  const header = (
+    <View
+      style={{
+        paddingTop: insets.top + 6,
+        paddingBottom: 8,
+        paddingLeft: 6,
+        paddingRight: 12,
+        backgroundColor: th.headerGlass,
+        borderBottomWidth: 0.5,
+        borderBottomColor: th.hairline,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+      }}
+    >
+      <Pressable
+        testID="fci-close"
+        accessibilityRole="button"
+        accessibilityLabel={t('fc.ibf_torna_categoria')}
+        onPress={leave}
+        style={({ pressed }) => ({
+          width: 44,
+          height: 44,
+          borderRadius: 22,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: pressed ? th.surface2 : 'transparent',
+        })}
+      >
+        <Icon d={ROW_ICONS.back} size={22} color={th.text2} width={2.2} />
+      </Pressable>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text
+          numberOfLines={1}
+          style={{ color: th.text, fontSize: 17, fontWeight: '700', letterSpacing: -0.2 }}
+        >
+          {t('fc.ibfc_big_insert')}
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 }}>
+          {learn ? <RoundFlag code={learn.code} size={13} /> : null}
+          <Text
+            numberOfLines={1}
+            style={{ color: th.text2, fontSize: 12, fontWeight: '600', flexShrink: 1 }}
+          >
+            {learn ? learn.name : t('fc.ibfc_flashcards_uni')}
+          </Text>
+        </View>
+      </View>
+      <Pressable
+        testID="fci-compact"
+        accessibilityRole="switch"
+        accessibilityLabel={t('fc.ibf_modalita_compatta')}
+        accessibilityState={{ checked: compact }}
+        onPress={() => setCompact(!compact)}
+        style={({ pressed }) => ({
+          width: 34,
+          height: 34,
+          borderRadius: 17,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: compact ? th.blue : pressed ? th.hairline : th.surface2,
+        })}
+      >
+        <Icon d={ROW_ICONS.compact} size={18} color={compact ? '#fff' : th.text2} width={2.2} />
+      </Pressable>
+      <SaveBox
+        prefix="fci"
+        autosave={autosave}
+        onToggleAuto={() => updateLocalPrefs({ fcAutosave: !autosave })}
+        savedAt={savedAt}
+        dirty={pending}
+        canSave
+        onSave={() => save(true)}
+      />
+      <View
+        testID="fci-count"
+        style={{
+          paddingVertical: 7,
+          paddingHorizontal: 11,
+          borderRadius: 99,
+          backgroundColor: th.blueSoft,
+        }}
+      >
+        <Text
+          style={{
+            color: th.blue,
+            fontSize: 12.5,
+            fontWeight: '800',
+            fontVariant: ['tabular-nums'],
+          }}
+        >
+          {count === 1
+            ? t('fc.ibf_una_carta', { n: count })
+            : count
+              ? t('fc.ibf_n_carte_plur', { n: count })
+              : t('fc.ibf_n_carte', { n: count })}
+        </Text>
+      </View>
+    </View>
+  );
+
+  const destination = (
+    <View
+      style={{
+        backgroundColor: th.surface,
+        borderRadius: th.radiusCard,
+        borderWidth: 0.5,
+        borderColor: th.hairline,
+        padding: 16,
+        gap: 12,
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View
+          style={{
+            width: 24,
+            height: 24,
+            borderRadius: 7,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: th.blueSoft,
+          }}
+        >
+          <Icon d={ROW_ICONS.folder} size={14} color={th.blue} width={2.2} />
+        </View>
+        <Text
+          style={{
+            color: th.text2,
+            fontSize: 11,
+            fontWeight: '800',
+            letterSpacing: 0.9,
+            textTransform: 'uppercase',
+          }}
+        >
+          {t('vocab.ib_categoria_dest')}
+        </Text>
+      </View>
+      <Pressable
+        testID="fci-deck"
+        accessibilityRole="button"
+        onPress={() => setChoosingDeck(true)}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 8,
+          alignSelf: 'flex-start',
+          maxWidth: '100%',
+          paddingVertical: 10,
+          paddingHorizontal: 14,
+          borderRadius: 99,
+          backgroundColor: th.orangeSoft,
+          transform: [{ scale: pressed ? 0.97 : 1 }],
+        })}
+      >
+        <Icon d={ROW_ICONS.folder} size={16} color={th.orange} width={2.2} />
+        <Text
+          numberOfLines={1}
+          style={{ color: th.orange, fontSize: 15, fontWeight: '700', flexShrink: 1 }}
+        >
+          {deck.name}
+        </Text>
+        <Icon d="m6 9 6 6 6-6" size={14} color={th.orange} width={2.4} />
+      </Pressable>
+    </View>
+  );
+
+  const picsGroup = (
+    side: 'q' | 'a',
+    label: string,
+    pics: string[],
+    setPics: (v: string[]) => void,
+  ) => (
+    <View key={side} style={{ gap: 6 }}>
+      <Text style={{ color: th.text2, fontSize: 13, fontWeight: '600', marginTop: 8 }}>
+        {label}
+      </Text>
+      {pics.length ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {pics.map((u, i) => (
+            <Image
+              key={u + i}
+              source={{ uri: u }}
+              contentFit="cover"
+              accessibilityIgnoresInvertColors
+              style={{ width: 44, height: 44, borderRadius: 8 }}
+            />
+          ))}
+        </View>
+      ) : null}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+        <Pressable
+          testID={`fci-pics-${side}`}
+          accessibilityRole="button"
+          onPress={() => {
+            void pickImages().then((got) => {
+              if (got.length) setPics(got.map((g) => g.uri));
+            });
+          }}
+          style={({ pressed }) => ({
+            flex: 1,
+            alignItems: 'center',
+            gap: 6,
+            paddingVertical: 18,
+            borderRadius: 12,
+            borderWidth: 1.5,
+            borderStyle: 'dashed',
+            borderColor: pressed ? th.blue : th.hairline2,
+          })}
+        >
+          <Icon d={[...SECTION_ICONS.images]} size={24} color={th.text2} />
+          <Text style={{ color: th.text2, fontSize: 14 }}>
+            {pics.length ? `${pics.length} ✓` : label}
+          </Text>
+        </Pressable>
+        {pics.length ? (
+          <Pressable
+            testID={`fci-pics-${side}-clear`}
+            accessibilityRole="button"
+            accessibilityLabel={t('vocab.mi_rimuovi_immagine')}
+            onPress={() => setPics([])}
+            hitSlop={8}
+          >
+            <Icon d="M18 6L6 18M6 6l12 12" size={18} color={th.red} width={2.4} />
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
 
   return (
     <View style={{ flex: 1, backgroundColor: th.bg }}>
-      <Header
-        top={insets.top}
-        title={vocab ? t('vocab.ins_multiplo') : t('fc.ifc_inserisci')}
-        right={
-          <Pressable testID="fci-close" accessibilityRole="button" onPress={() => router.back()}>
-            <Text style={{ color: th.brand, fontSize: 17 }}>{t('comune.chiudi')}</Text>
-          </Pressable>
-        }
-      />
-      <ScrollView
-        contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: insets.bottom + 40 }}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-      >
-        <Text style={{ color: th.text2 }}>{deck.name}</Text>
-        <View
+      {header}
+      {picking !== null ? (
+        <Pressable
+          testID="fci-picking"
+          accessibilityRole="button"
+          accessibilityLabel={t('comune.annulla')}
+          onPress={() => setPicking(null)}
           style={{
             flexDirection: 'row',
-            backgroundColor: th.surface2,
-            borderRadius: 10,
-            padding: 3,
+            alignItems: 'center',
+            gap: 10,
+            paddingVertical: 12,
+            paddingHorizontal: 16,
+            backgroundColor: th.orange,
           }}
         >
-          {(
-            [
-              ['paste', t('fc.ibfai_sec_importa_titolo')],
-              ['rows', t('fc.app_aggiungi_carta')],
-              ['images', t('fc.ibfai_sec_img_titolo')],
-            ] as [Mode, string][]
-          )
-            // words come from a paste or from rows (the pictures go on each row)
-            .filter(([m]) => !(vocab && m === 'images'))
-            .map(([m, label]) => (
-              <Pressable
-                key={m}
-                testID={`fci-mode-${m}`}
-                accessibilityRole="button"
-                accessibilityState={{ selected: mode === m }}
-                onPress={() => {
-                  setMode(m);
-                  setDone(null);
-                }}
-                style={{
-                  flex: 1,
-                  paddingVertical: 8,
-                  borderRadius: 8,
-                  alignItems: 'center',
-                  backgroundColor: mode === m ? th.surface : 'transparent',
-                }}
-              >
-                <Text style={{ color: mode === m ? th.text : th.text2, fontWeight: '600' }}>
-                  {label}
-                </Text>
-              </Pressable>
-            ))}
-        </View>
-
-        {done !== null ? (
-          <Text testID="fci-done" style={{ color: th.green, fontWeight: '700' }}>
-            {t('fc.smi_create', { n: done })}
+          <Text style={{ flex: 1, color: '#fff', fontSize: 14, fontWeight: '700' }}>
+            {t('fc.ibfc_tocca_padre')}
           </Text>
+          <Icon d="M18 6L6 18M6 6l12 12" size={18} color="#fff" width={2.4} />
+        </Pressable>
+      ) : null}
+      <ScrollView
+        contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: insets.bottom + 40 }}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        automaticallyAdjustKeyboardInsets
+      >
+        {destination}
+
+        {vocab && course ? (
+          <InsertSection
+            testID="fci-sec-ai"
+            icon={SECTION_ICONS.ai}
+            tone="purple"
+            title={t('fc.vai_titolo')}
+            sub={t('fc.vai_sub')}
+          >
+            <AiWordsPanel
+              course={course.uuid}
+              exclude={() =>
+                rowsRef.current.filter((r) => !r.del && r.q.trim()).map((r) => r.q.trim())
+              }
+              onWords={fromAi}
+            />
+          </InsertSection>
         ) : null}
 
+        <InsertSection
+          testID="fci-sec-images"
+          icon={SECTION_ICONS.images}
+          tone="blue"
+          title={t('fc.ibfai_sec_img_titolo')}
+          sub={vocab ? t('fcv.imm_parole_sub') : t('fc.ibfai_sec_img_sub')}
+        >
+          {vocab
+            ? picsGroup('q', t('fcv.imm_parole'), qPics, setQPics)
+            : [
+                picsGroup('q', t('fc.ibfai_immagini_domande'), qPics, setQPics),
+                picsGroup('a', t('fc.ibfai_immagini_risposte'), aPics, setAPics),
+              ]}
+          {!vocab && (qPics.length || aPics.length) ? (
+            <PanelNote
+              testID="fci-pics-note"
+              text={
+                needsMatching(qPics.length, aPics.length)
+                  ? t('fc.ibfai_nota_abbinamento', { n: Math.max(qPics.length, aPics.length) })
+                  : t('fc.ibfai_nota_una_immagine', { n: qPics.length || aPics.length })
+              }
+            />
+          ) : null}
+          <View style={{ marginTop: 16 }}>
+            <PrimaryButton
+              testID="fci-pics-create"
+              label={t('fc.ibfai_crea_carte')}
+              onPress={() => {
+                if (!qPics.length && !aPics.length) return;
+                if (vocab) fromImages(qPics.map((q) => ({ q, a: null })));
+                else if (needsMatching(qPics.length, aPics.length)) setMatching(true);
+                else fromImages(singleCards(qPics, aPics));
+              }}
+            />
+          </View>
+        </InsertSection>
+
+        <InsertSection
+          testID="fci-sec-import"
+          icon={SECTION_ICONS.import}
+          tone="green"
+          title={t('fc.ibfai_sec_importa_titolo')}
+          sub={t('fc.ibfai_sec_importa_sub')}
+        >
+          <PasteImport
+            vocab={vocab && learn && known ? { learn, known } : undefined}
+            onCreate={fromImport}
+            onEdit={() => setMessage(null)}
+          />
+        </InsertSection>
+
+        {message ? (
+          <Text
+            testID="fci-done"
+            style={{
+              color: message.err ? th.red : th.green,
+              fontWeight: '700',
+              paddingHorizontal: 4,
+            }}
+          >
+            {message.text}
+          </Text>
+        ) : null}
         {pictures ? (
-          <Text testID="fci-pictures" style={{ color: th.text2 }}>
+          <Text testID="fci-pictures" style={{ color: th.text2, paddingHorizontal: 4 }}>
             {pictures.added === null
               ? t('fc.smi_img_scarico', { done: pictures.done, total: pictures.total })
               : t('fc.smi_img_fatte', { n: pictures.added, total: pictures.total })}
           </Text>
         ) : null}
 
-        {mode === 'images' ? (
-          <View style={{ gap: 12 }}>
-            <Text style={{ color: th.text2 }}>{t('fc.ibfai_sec_img_sub')}</Text>
-            {(
-              [
-                ['q', 'fc.ibfai_immagini_domande', qPics, setQPics],
-                ['a', 'fc.ibfai_immagini_risposte', aPics, setAPics],
-              ] as const
-            ).map(([side, label, pics, setPics]) => (
-              <Card key={side} style={{ padding: 12, gap: 8 }}>
-                <Text style={{ color: th.text, fontWeight: '700' }}>{t(label)}</Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                  {pics.map((u, i) => (
-                    <Image
-                      key={u + i}
-                      source={{ uri: u }}
-                      contentFit="cover"
-                      accessibilityIgnoresInvertColors
-                      style={{ width: 44, height: 44, borderRadius: 8 }}
-                    />
-                  ))}
-                </View>
-                <View style={{ flexDirection: 'row', gap: 18 }}>
-                  <Pressable
-                    testID={`fci-pics-${side}`}
-                    accessibilityRole="button"
-                    onPress={() => {
-                      setDone(null);
-                      void pickImages().then((got) => {
-                        if (got.length) setPics(got.map((g) => g.uri));
-                      });
-                    }}
-                    hitSlop={6}
-                  >
-                    <Text style={{ color: th.brand, fontWeight: '600' }}>
-                      🖼 {pics.length ? `${pics.length} ✓` : t(label)}
-                    </Text>
-                  </Pressable>
-                  {pics.length ? (
-                    <Pressable
-                      testID={`fci-pics-${side}-clear`}
-                      accessibilityRole="button"
-                      accessibilityLabel={t('vocab.mi_rimuovi_immagine')}
-                      onPress={() => setPics([])}
-                      hitSlop={8}
-                    >
-                      <Text style={{ color: th.red }}>✕</Text>
-                    </Pressable>
-                  ) : null}
-                </View>
-              </Card>
-            ))}
-            {qPics.length || aPics.length ? (
-              <Text testID="fci-pics-note" style={{ color: th.text2, fontSize: 13 }}>
-                {needsMatching(qPics.length, aPics.length)
-                  ? t('fc.ibfai_nota_abbinamento', { n: Math.max(qPics.length, aPics.length) })
-                  : t('fc.ibfai_nota_una_immagine', { n: qPics.length || aPics.length })}
-              </Text>
-            ) : null}
-            <PrimaryButton
-              testID="fci-pics-create"
-              label={t('fc.ibfai_crea_carte')}
-              onPress={() => {
-                if (!qPics.length && !aPics.length) return;
-                if (needsMatching(qPics.length, aPics.length)) setMatching(true);
-                else createFromImages(singleCards(qPics, aPics));
+        <View style={{ gap: 10 }}>
+          {rows.map((r, i) => {
+            const status = rowStatus(r);
+            const exN = exampleCount(r);
+            const target =
+              picking !== null && i !== picking && !r.kid && !r.del && rows[picking] !== undefined;
+            return (
+              <InsertRowCard
+                key={i}
+                i={i}
+                kid={!!r.kid}
+                status={status}
+                compact={compact}
+                preview={{ q: r.q, a: r.a }}
+                canUp={canMove(rows, i, -1)}
+                canDown={canMove(rows, i, 1)}
+                onMove={(dir) => edit(moveRow(rows, i, dir).rows)}
+                canJoin={canJoin(rows, i)}
+                canUnjoin={canUnjoin(rows, i)}
+                onDelete={() => edit(deleteRow(rows, i))}
+                onJoin={() => setPicking(i)}
+                onUnjoin={() => edit(unjoinRow(rows, i))}
+                onRestore={() => edit(restoreRow(rows, i))}
+                exChip={r.id ? { kind: 'count', n: exN } : { kind: 'locked' }}
+                onExamples={() => openExamples(r)}
+                onAddKid={() => edit(addKid(rows, i).rows)}
+                picking={picking === i ? 'moving' : target ? 'target' : 'none'}
+                onPick={() => {
+                  if (picking === null) return;
+                  edit(joinRow(rows, picking, i));
+                  setPicking(null);
+                }}
+              >
+                {vocab && learn && known ? (
+                  <WordInsertRow
+                    i={i}
+                    row={r}
+                    learn={learn}
+                    known={known}
+                    hasExamples={exN > 0}
+                    onChange={(nr) => edit(rows.map((x, k) => (k === i ? nr : x)))}
+                    onPhoto={(source) => void choosePhoto(i, 'qi', source)}
+                    onClearPhoto={() => setMedia(i, 'qi', null)}
+                  />
+                ) : (
+                  <StudyInsertFields
+                    i={i}
+                    row={r}
+                    onChange={(nr) => edit(rows.map((x, k) => (k === i ? nr : x)))}
+                    onPhoto={(key, source) => void choosePhoto(i, key, source)}
+                    onMedia={(key, uri) => setMedia(i, key, uri)}
+                  />
+                )}
+              </InsertRowCard>
+            );
+          })}
+        </View>
+
+        <View style={{ gap: 10, marginTop: 6 }}>
+          {visible === 0 ? (
+            <View
+              testID="fci-empty"
+              style={{
+                paddingVertical: 26,
+                paddingHorizontal: 18,
+                borderRadius: th.radiusCard,
+                borderWidth: 1.5,
+                borderStyle: 'dashed',
+                borderColor: th.hairline2,
               }}
-            />
-          </View>
-        ) : mode === 'paste' ? (
-          <PasteImport
-            vocab={vocab && learn && known ? { learn, known } : undefined}
-            onCreate={vocab ? importWords : saveAll}
-            onEdit={() => {
-              setDone(null);
-              setPictures(null);
-            }}
-          />
-        ) : (
-          <View style={{ gap: 12 }}>
-            {rows.map((r, i) =>
-              vocab && learn && known ? (
-                <WordInsertRow
-                  key={i}
-                  i={i}
-                  row={r}
-                  learn={learn}
-                  known={known}
-                  canDelete={rows.length > 1}
-                  onChange={(nr) => setRows(rows.map((x, k) => (k === i ? nr : x)))}
-                  onPhoto={(source) => void choosePhoto(i, 'qi', source)}
-                  onClearPhoto={() => setPhoto(i, 'qi', null)}
-                  onAddKid={() => {
-                    let at = i + 1;
-                    while (rows[at]?.kid) at += 1;
-                    setRows([...rows.slice(0, at), { q: '', a: '', kid: true }, ...rows.slice(at)]);
-                  }}
-                  onDelete={() => {
-                    let end = i + 1;
-                    if (!r.kid) while (rows[end]?.kid) end += 1;
-                    const rest = [...rows.slice(0, i), ...rows.slice(end)];
-                    setRows(rest.length ? rest : [{ q: '', a: '' }]);
-                  }}
-                />
-              ) : (
-                <Card key={i} style={{ padding: 12, gap: 8, marginLeft: r.kid ? 24 : 0 }}>
-                  <TextInput
-                    testID={`fci-q-${i}`}
-                    value={r.q}
-                    onChangeText={(v) =>
-                      setRows(rows.map((x, k) => (k === i ? { ...x, q: v } : x)))
-                    }
-                    placeholder={t('fc.ifc_domanda')}
-                    placeholderTextColor={th.text3}
-                    multiline
-                    style={input}
-                  />
-                  <TextInput
-                    testID={`fci-a-${i}`}
-                    value={r.a}
-                    onChangeText={(v) =>
-                      setRows(rows.map((x, k) => (k === i ? { ...x, a: v } : x)))
-                    }
-                    placeholder={t('fc.ifc_risposta')}
-                    placeholderTextColor={th.text3}
-                    multiline
-                    style={input}
-                  />
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 18 }}>
-                    {(['q', 'a'] as const).map((side) => {
-                      const key = side === 'q' ? 'qi' : 'ai';
-                      const uri = r[key];
-                      const label =
-                        side === 'q' ? t('fc.ifc_img_domanda') : t('fc.ifc_img_risposta');
-                      return uri ? (
-                        <View
-                          key={side}
-                          style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
-                        >
-                          <Image
-                            testID={`fci-${side}img-${i}`}
-                            source={{ uri }}
-                            contentFit="cover"
-                            accessibilityIgnoresInvertColors
-                            style={{ width: 36, height: 36, borderRadius: 6 }}
-                          />
-                          <Pressable
-                            testID={`fci-${side}img-del-${i}`}
-                            accessibilityRole="button"
-                            accessibilityLabel={`${t('vocab.mi_rimuovi_immagine')}: ${label}`}
-                            onPress={() => setPhoto(i, key, null)}
-                            hitSlop={8}
-                          >
-                            <Text style={{ color: th.red, fontSize: 13 }}>✕</Text>
-                          </Pressable>
-                        </View>
-                      ) : (
-                        <View key={side} style={{ flexDirection: 'row', columnGap: 12 }}>
-                          <Pressable
-                            testID={`fci-${side}img-${i}-library`}
-                            accessibilityRole="button"
-                            onPress={() => void choosePhoto(i, key, 'library')}
-                            hitSlop={6}
-                          >
-                            <Text style={{ color: th.brand, fontSize: 13 }}>🖼 {label}</Text>
-                          </Pressable>
-                          <Pressable
-                            testID={`fci-${side}img-${i}-camera`}
-                            accessibilityRole="button"
-                            accessibilityLabel={`${t('comune.app_foto_scatta')}: ${label}`}
-                            onPress={() => void choosePhoto(i, key, 'camera')}
-                            hitSlop={6}
-                          >
-                            <Text style={{ color: th.brand, fontSize: 13 }}>📷</Text>
-                          </Pressable>
-                        </View>
-                      );
-                    })}
-                  </View>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 18 }}>
-                    {(['q', 'a'] as const).map((side) => {
-                      const key = side === 'q' ? 'qa' : 'aa';
-                      return (
-                        <DraftAudioField
-                          key={side}
-                          testID={`fci-${side}aud-${i}`}
-                          uri={r[key]}
-                          onChange={(u) => setPhoto(i, key, u)}
-                          label={
-                            side === 'q' ? t('fc.app_audio_domanda') : t('fc.app_audio_risposta')
-                          }
-                        />
-                      );
-                    })}
-                  </View>
-                  <View style={{ flexDirection: 'row', gap: 18 }}>
-                    {!r.kid ? (
-                      <Pressable
-                        testID={`fci-kid-${i}`}
-                        accessibilityRole="button"
-                        onPress={() => {
-                          // la figlia va dopo le figlie che il padre ha già
-                          let at = i + 1;
-                          while (rows[at]?.kid) at += 1;
-                          setRows([
-                            ...rows.slice(0, at),
-                            { q: '', a: '', kid: true },
-                            ...rows.slice(at),
-                          ]);
-                        }}
-                      >
-                        <Text style={{ color: th.brand, fontSize: 13 }}>
-                          ↳ {t('fc.ifc_aggiungi_figlio')}
-                        </Text>
-                      </Pressable>
-                    ) : null}
-                    {rows.length > 1 ? (
-                      <Pressable
-                        testID={`fci-del-${i}`}
-                        accessibilityRole="button"
-                        onPress={() => {
-                          // togliendo un padre se ne vanno anche le sue figlie
-                          let end = i + 1;
-                          if (!r.kid) while (rows[end]?.kid) end += 1;
-                          const rest = [...rows.slice(0, i), ...rows.slice(end)];
-                          setRows(rest.length ? rest : [{ q: '', a: '' }]);
-                        }}
-                      >
-                        <Text style={{ color: th.red, fontSize: 13 }}>{t('comune.elimina')}</Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
-                </Card>
-              ),
-            )}
-            <Pressable
-              testID="fci-add-row"
-              accessibilityRole="button"
-              onPress={() => setRows([...rows, { q: '', a: '' }])}
             >
-              <Text style={{ color: th.brand, fontWeight: '600' }}>
-                + {t('fc.ifc_inserisci_altra')}
+              <Text
+                style={{ color: th.text3, fontSize: 13.5, fontWeight: '600', textAlign: 'center' }}
+              >
+                {t('fc.ibfc_nessuna_riga')}
               </Text>
-            </Pressable>
-            <PrimaryButton
-              testID="fci-save"
-              label={
-                rowsToSave.length === 1
-                  ? t('fc.smi_crea_1')
-                  : rowsToSave.length
-                    ? t('fc.smi_crea', { n: rowsToSave.length })
-                    : t('fc.ibfai_crea_carte')
-              }
-              disabled={!rowsToSave.length}
-              onPress={() => {
-                if ((vocab ? saveWords(rowsToSave) : saveAll(rowsToSave)) > 0) {
-                  setRows([{ q: '', a: '' }]);
-                  saveInsertDraft(services.db, deckId, []);
-                }
-              }}
-            />
-          </View>
-        )}
+            </View>
+          ) : null}
+          <PrimaryButton
+            testID="fci-add-row"
+            label={`+ ${t('fc.ibfc_aggiungi_riga')}`}
+            onPress={() => edit(addEmptyRow(rows))}
+          />
+        </View>
       </ScrollView>
       <ImageMatchSheet
         visible={matching}
         questions={qPics}
         answers={aPics}
         onCancel={() => setMatching(false)}
-        onCreate={createFromImages}
+        onCreate={fromImages}
       />
+      {choosingDeck ? (
+        <Sheet
+          visible
+          title={t('vocab.ib_categoria_dest')}
+          th={ht}
+          onClose={() => setChoosingDeck(false)}
+          testID="fci-deck-sheet"
+        >
+          <View style={{ padding: 14, paddingBottom: 24 }}>
+            <DeckPicker
+              decks={decks}
+              value={deckId}
+              onPick={(p) => {
+                if (p) setDeckId(p);
+                setChoosingDeck(false);
+              }}
+            />
+          </View>
+        </Sheet>
+      ) : null}
     </View>
   );
 }

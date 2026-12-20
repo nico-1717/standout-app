@@ -1,5 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Alert } from 'react-native';
 
+import { ApiError } from '@/core/api/httpApi';
 import { memoryDb } from '@/core/db/__tests__/testDb';
 import { migrate } from '@/core/db/migrations';
 import '@/core/i18n';
@@ -8,6 +10,8 @@ import { MediaQueue } from '@/core/media/mediaQueue';
 import { imageFromLink } from '@/core/media/fetchImage';
 import { pickImage, pickImages } from '@/core/media/pickImage';
 import { FlashcardsRepo } from '@/features/flashcards/repo';
+import { loadInsertDraft } from '@/features/flashcards/insertRows';
+import { StudyRepo } from '@/features/flashcards/study';
 
 import InsertScreen from '../fc-insert';
 
@@ -20,24 +24,40 @@ const mockTrigger = jest.fn();
 let mockServices: unknown;
 let mockParams: Record<string, string> = {};
 const mockChanged = jest.fn();
+const mockPush = jest.fn();
+const mockBack = jest.fn();
+let mockPrefs = { fcAutosave: false };
+const mockUpdatePrefs = jest.fn((p: Partial<typeof mockPrefs>) => {
+  mockPrefs = { ...mockPrefs, ...p };
+});
+const mockAiWords = jest.fn();
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ push: mockPush, back: mockBack, replace: jest.fn() }),
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('@/core/app/AppProvider', () => ({
-  useApp: () => ({ services: mockServices, version: 0, changed: mockChanged }),
+  useApp: () => ({
+    services: mockServices,
+    version: 0,
+    changed: mockChanged,
+    localPrefs: mockPrefs,
+    updateLocalPrefs: mockUpdatePrefs,
+    account: { vocabAiWords: mockAiWords },
+  }),
 }));
 
 function setup() {
   const db = memoryDb();
   migrate(db);
   const flashcards = new FlashcardsRepo(db);
+  const study = new StudyRepo(db, 7);
   mockServices = {
     db,
     flashcards,
+    study,
     media: new MediaQueue(
       db,
       { put: async () => ({ name: 'x.jpg' }), remove: async () => undefined },
@@ -46,15 +66,78 @@ function setup() {
     scheduler: { trigger: mockTrigger },
   };
   mockTrigger.mockClear();
+  mockPush.mockClear();
+  mockBack.mockClear();
+  mockAiWords.mockReset();
+  mockPrefs = { fcAutosave: false };
   const deck = flashcards.createDeck({ name: 'Maths' })!;
   mockParams = { deck };
   mockChanged.mockClear();
-  return { flashcards, deck, db };
+  return { flashcards, study, deck, db };
 }
 const wrap = (el: React.ReactElement) => <ThemeProvider>{el}</ThemeProvider>;
+const open = async (section: 'ai' | 'images' | 'import') =>
+  fireEvent.press(screen.getByTestId(`fci-sec-${section}-head`));
+const media = () => (mockServices as { media: MediaQueue }).media;
 
-describe('insert many cards', () => {
-  test('a link column: the picture is downloaded after the cards exist and queued as the question image', async () => {
+describe('Big Insert: the page', () => {
+  test('header as the website: back, Big Insert, compact, save, the cards chip; then the destination', async () => {
+    setup();
+    await render(wrap(<InsertScreen />));
+    expect(screen.getByText('Big Insert')).toBeTruthy();
+    expect(screen.getByText('University flashcards')).toBeTruthy();
+    expect(screen.getByTestId('fci-count')).toHaveTextContent('0 cards');
+    expect(screen.getByTestId('fci-deck')).toHaveTextContent('Maths');
+    // no rows yet: the hint, and «Add empty row»
+    expect(screen.getByTestId('fci-empty')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    expect(screen.queryByTestId('fci-empty')).toBeNull();
+    await fireEvent.changeText(screen.getByTestId('fci-q-0'), 'Q');
+    expect(screen.getByTestId('fci-count')).toHaveTextContent('1 card');
+    expect(screen.getByTestId('fci-row-0-new')).toBeTruthy();
+    expect(screen.getByTestId('fci-row-0-badge')).toHaveTextContent('Concept');
+  });
+
+  test('the sections are closed until tapped (study: images and import, no words AI)', async () => {
+    setup();
+    await render(wrap(<InsertScreen />));
+    expect(screen.queryByTestId('fci-sec-ai')).toBeNull();
+    expect(screen.queryByTestId('fci-text')).toBeNull();
+    await open('import');
+    expect(screen.getByTestId('fci-text')).toBeTruthy();
+    await open('import');
+    expect(screen.queryByTestId('fci-text')).toBeNull();
+  });
+
+  test('the destination can be changed: new rows go to the deck chosen', async () => {
+    const { flashcards, deck } = setup();
+    const other = flashcards.createDeck({ name: 'Physics' })!;
+    await render(wrap(<InsertScreen />));
+    await fireEvent.press(screen.getByTestId('fci-deck'));
+    await fireEvent.press(screen.getByTestId(`deck-pick-${other}`));
+    expect(screen.getByTestId('fci-deck')).toHaveTextContent('Physics');
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    await fireEvent.changeText(screen.getByTestId('fci-q-0'), 'Force');
+    await fireEvent.press(screen.getByTestId('fci-save'));
+    expect(flashcards.cards(deck)).toHaveLength(0);
+    expect(flashcards.cards(other).map((c) => c.question_desc)).toEqual(['Force']);
+  });
+
+  test('compact mode: one line per card, the fields hidden', async () => {
+    setup();
+    await render(wrap(<InsertScreen />));
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    await fireEvent.changeText(screen.getByTestId('fci-q-0'), 'What is a limit?');
+    await fireEvent.press(screen.getByTestId('fci-compact'));
+    expect(screen.queryByTestId('fci-q-0')).toBeNull();
+    expect(screen.getByTestId('fci-row-0-cq')).toHaveTextContent('What is a limit?');
+    await fireEvent.press(screen.getByTestId('fci-compact'));
+    expect(screen.getByTestId('fci-q-0')).toBeTruthy();
+  });
+});
+
+describe('Big Insert: import', () => {
+  test('a link column: the rows get the link, the picture is downloaded after saving', async () => {
     const { flashcards, deck } = setup();
     (imageFromLink as jest.Mock).mockImplementation(async (url: string) =>
       url.endsWith('/ok.png')
@@ -62,120 +145,229 @@ describe('insert many cards', () => {
         : null,
     );
     await render(wrap(<InsertScreen />));
+    await open('import');
     await fireEvent.changeText(
       screen.getByTestId('fci-text'),
       'Question\tAnswer\tLink\nCat\tgatto\thttps://a.b/ok.png\nDog\tcane\thttps://a.b/broken.png',
     );
     await fireEvent.press(screen.getByTestId('fci-create'));
+    // as on the website the import fills the rows: nothing is created yet
+    expect(flashcards.cards(deck)).toHaveLength(0);
+    expect(screen.getByTestId('fci-q-0').props.value).toBe('Cat');
+    await fireEvent.press(screen.getByTestId('fci-save'));
     await waitFor(() =>
       expect(screen.getByTestId('fci-pictures')).toHaveTextContent('Pictures added: 1 of 2'),
     );
     const cards = flashcards.cards(deck);
     expect(cards.map((c) => c.question_desc)).toEqual(['Cat', 'Dog']);
-    const media = (mockServices as { media: MediaQueue }).media;
-    expect(media.pending('fc_study_cards', cards[0]!.uuid, 'question_image')).toMatchObject({
+    expect(media().pending('fc_study_cards', cards[0]!.uuid, 'question_image')).toMatchObject({
       op: 'put',
       uri: 'file:///docs/media_queue/ok.jpg',
     });
-    expect(media.pending('fc_study_cards', cards[1]!.uuid, 'question_image')).toBeNull();
+    expect(media().pending('fc_study_cards', cards[1]!.uuid, 'question_image')).toBeNull();
     expect(mockTrigger).toHaveBeenCalled();
   });
 
-  test('paste a table: it understands the format, a column can be changed, then it creates the cards', async () => {
+  test('paste a table: it understands the format, the rows come, the save creates the cards', async () => {
     const { flashcards, deck } = setup();
     await render(wrap(<InsertScreen />));
+    await open('import');
     await fireEvent.changeText(
       screen.getByTestId('fci-text'),
       'Domanda\tRisposta\nCos’è un limite?\tIl valore a cui tende\nDerivata\tTasso di variazione',
     );
     expect(screen.getByTestId('fci-format')).toBeTruthy();
-    expect(screen.getByText('2 cards')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('fci-create'));
+    expect(screen.getByTestId('fci-count')).toHaveTextContent('2 cards');
+    await fireEvent.press(screen.getByTestId('fci-save'));
     const cards = flashcards.cards(deck);
     expect(cards.map((c) => c.question_desc)).toEqual(['Cos’è un limite?', 'Derivata']);
     expect(cards.map((c) => c.answer_desc)).toEqual([
       'Il valore a cui tende',
       'Tasso di variazione',
     ]);
-    expect(screen.getByTestId('fci-done')).toBeTruthy();
+    expect(screen.getByTestId('fci-done')).toHaveTextContent(/Cards created: 2/);
     expect(mockChanged).toHaveBeenCalled();
   });
 
   test('swapping the columns swaps question and answer', async () => {
     const { flashcards, deck } = setup();
     await render(wrap(<InsertScreen />));
+    await open('import');
     await fireEvent.changeText(screen.getByTestId('fci-text'), 'cold - freddo\nhot - caldo');
-    // la colonna 2 diventa «domanda»: la 1 cede il campo
-    await fireEvent.press(screen.getByTestId('fci-col-0')); // q -> a (la colonna 2 perde «risposta»)
-    await fireEvent.press(screen.getByTestId('fci-col-1')); // ignora -> q
+    await fireEvent.press(screen.getByTestId('fci-col-0'));
+    await fireEvent.press(screen.getByTestId('fci-col-1'));
     await fireEvent.press(screen.getByTestId('fci-create'));
+    await fireEvent.press(screen.getByTestId('fci-save'));
     expect(flashcards.cards(deck).map((c) => c.question_desc)).toEqual(['freddo', 'caldo']);
   });
 
-  test('a broken JSON shows an error and creates nothing', async () => {
+  test('a broken JSON shows an error and adds nothing', async () => {
     setup();
     await render(wrap(<InsertScreen />));
+    await open('import');
     await fireEvent.changeText(screen.getByTestId('fci-text'), '[{"q": "rotto"');
     expect(screen.getByTestId('fci-error')).toBeTruthy();
     expect(screen.getByTestId('fci-create').props.accessibilityState?.disabled).toBe(true);
   });
+});
 
-  test('rows mode: write rows, add and remove, save only the filled ones', async () => {
+describe('Big Insert: the rows', () => {
+  test('write rows, delete a new one (it goes at once), save only the filled ones', async () => {
     const { flashcards, deck } = setup();
     await render(wrap(<InsertScreen />));
-    await fireEvent.press(screen.getByTestId('fci-mode-rows'));
+    for (let k = 0; k < 4; k += 1) await fireEvent.press(screen.getByTestId('fci-add-row'));
     await fireEvent.changeText(screen.getByTestId('fci-q-0'), 'Q1');
     await fireEvent.changeText(screen.getByTestId('fci-a-0'), 'A1');
-    await fireEvent.press(screen.getByTestId('fci-add-row'));
-    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    await fireEvent.changeText(screen.getByTestId('fci-q-1'), 'gone');
     await fireEvent.changeText(screen.getByTestId('fci-q-2'), 'Q3');
-    await fireEvent.press(screen.getByTestId('fci-del-1'));
+    await fireEvent.press(screen.getByTestId('fci-row-1-del'));
+    expect(screen.getByTestId('fci-q-1').props.value).toBe('Q3');
     await fireEvent.press(screen.getByTestId('fci-save'));
     expect(flashcards.cards(deck).map((c) => c.question_desc)).toEqual(['Q1', 'Q3']);
+    // the rows stay, saved: no «New» any more
+    expect(screen.getByTestId('fci-q-0').props.value).toBe('Q1');
+    expect(screen.queryByTestId('fci-row-0-new')).toBeNull();
   });
 
-  test('rows mode: a child row becomes a sub-card of the row above, and goes with it when removed', async () => {
+  test('a saved row edited shows «Edited» and the next save updates the same card', async () => {
     const { flashcards, deck } = setup();
     await render(wrap(<InsertScreen />));
-    await fireEvent.press(screen.getByTestId('fci-mode-rows'));
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    await fireEvent.changeText(screen.getByTestId('fci-q-0'), 'Limit');
+    await fireEvent.press(screen.getByTestId('fci-save'));
+    await fireEvent.changeText(screen.getByTestId('fci-a-0'), 'The value it tends to');
+    expect(screen.getByTestId('fci-row-0-edited')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('fci-save'));
+    expect(flashcards.cards(deck).map((c) => [c.question_desc, c.answer_desc])).toEqual([
+      ['Limit', 'The value it tends to'],
+    ]);
+    expect(screen.queryByTestId('fci-row-0-edited')).toBeNull();
+    expect(screen.getByTestId('fci-done')).toHaveTextContent('Saved');
+  });
+
+  test('a saved row deleted becomes a stub that can be restored; deleted for real at the next save', async () => {
+    const { flashcards, deck } = setup();
+    await render(wrap(<InsertScreen />));
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
     await fireEvent.changeText(screen.getByTestId('fci-q-0'), 'Father');
-    await fireEvent.press(screen.getByTestId('fci-kid-0'));
-    await fireEvent.press(screen.getByTestId('fci-kid-0'));
+    await fireEvent.press(screen.getByTestId('fci-row-0-addkid'));
+    await fireEvent.changeText(screen.getByTestId('fci-q-1'), 'Kid');
+    await fireEvent.press(screen.getByTestId('fci-save'));
+    // the father takes its kid with it, and gives it back
+    await fireEvent.press(screen.getByTestId('fci-row-0-del'));
+    expect(screen.getByTestId('fci-row-0-stub')).toBeTruthy();
+    expect(screen.getByTestId('fci-row-1-stub')).toBeTruthy();
+    expect(screen.getByTestId('fci-count')).toHaveTextContent('0 cards');
+    await fireEvent.press(screen.getByTestId('fci-row-0-restore'));
+    expect(screen.getByTestId('fci-q-1').props.value).toBe('Kid');
+    await fireEvent.press(screen.getByTestId('fci-row-0-del'));
+    await fireEvent.press(screen.getByTestId('fci-save'));
+    expect(flashcards.cards(deck)).toHaveLength(0);
+    expect(screen.queryByTestId('fci-row-0-stub')).toBeNull();
+  });
+
+  test('a child row becomes a sub-card of the row above; «Add sibling» on a kid adds the next one', async () => {
+    const { flashcards, deck } = setup();
+    await render(wrap(<InsertScreen />));
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    await fireEvent.changeText(screen.getByTestId('fci-q-0'), 'Father');
+    await fireEvent.press(screen.getByTestId('fci-row-0-addkid'));
+    expect(screen.getByTestId('fci-row-0-addkid')).toHaveTextContent('Add child');
+    expect(screen.getByTestId('fci-row-1-addkid')).toHaveTextContent('Add sibling');
+    expect(screen.getByTestId('fci-row-1-badge')).toHaveTextContent('↳ Child');
+    await fireEvent.press(screen.getByTestId('fci-row-1-addkid'));
     await fireEvent.changeText(screen.getByTestId('fci-q-1'), 'Kid 1');
     await fireEvent.changeText(screen.getByTestId('fci-q-2'), 'Kid 2');
-    // un figlio non ha il tasto «figlio»
-    expect(screen.queryByTestId('fci-kid-1')).toBeNull();
     await fireEvent.press(screen.getByTestId('fci-add-row'));
     await fireEvent.changeText(screen.getByTestId('fci-q-3'), 'Other');
     await fireEvent.press(screen.getByTestId('fci-save'));
     const cards = flashcards.cards(deck);
     expect(cards.map((c) => c.question_desc)).toEqual(['Father', 'Other']);
-    const father = cards.find((c) => c.question_desc === 'Father')!;
-    expect(flashcards.subcards(father.uuid).map((k) => k.question_desc)).toEqual([
+    expect(flashcards.subcards(cards[0]!.uuid).map((k) => k.question_desc)).toEqual([
       'Kid 1',
       'Kid 2',
     ]);
   });
 
-  test('rows mode: a photo for the question or answer goes to the queue once the card exists', async () => {
+  test('a child of an empty father is not saved; deleting a father removes its new kids', async () => {
+    const { flashcards, deck } = setup();
+    await render(wrap(<InsertScreen />));
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    await fireEvent.press(screen.getByTestId('fci-row-0-addkid'));
+    await fireEvent.changeText(screen.getByTestId('fci-q-1'), 'Lonely kid');
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    await fireEvent.changeText(screen.getByTestId('fci-q-2'), 'Real card');
+    await fireEvent.press(screen.getByTestId('fci-save'));
+    expect(flashcards.cards(deck).map((c) => c.question_desc)).toEqual(['Real card']);
+    await fireEvent.press(screen.getByTestId('fci-row-0-del'));
+    expect(screen.getByTestId('fci-q-0').props.value).toBe('Real card');
+    expect(screen.queryByTestId('fci-q-1')).toBeNull();
+  });
+
+  test('the arrows move rows not saved yet (a father with its kids); saved rows do not move', async () => {
+    const { flashcards, deck } = setup();
+    await render(wrap(<InsertScreen />));
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    await fireEvent.changeText(screen.getByTestId('fci-q-0'), 'A');
+    await fireEvent.changeText(screen.getByTestId('fci-q-1'), 'B');
+    await fireEvent.press(screen.getByTestId('fci-row-1-addkid'));
+    await fireEvent.changeText(screen.getByTestId('fci-q-2'), 'B kid');
+    expect(screen.queryByTestId('fci-row-0-up')).toBeNull();
+    await fireEvent.press(screen.getByTestId('fci-row-1-up'));
+    expect(
+      ['fci-q-0', 'fci-q-1', 'fci-q-2'].map((id) => screen.getByTestId(id).props.value),
+    ).toEqual(['B', 'B kid', 'A']);
+    await fireEvent.press(screen.getByTestId('fci-save'));
+    expect(flashcards.cards(deck).map((c) => c.question_desc)).toEqual(['B', 'A']);
+    expect(screen.queryByTestId('fci-row-2-up')).toBeNull();
+    expect(screen.queryByTestId('fci-row-0-down')).toBeNull();
+  });
+
+  test('swipe «Child»: tap the father it goes under; «Detach» makes it a card again', async () => {
+    const { flashcards, deck } = setup();
+    await render(wrap(<InsertScreen />));
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    await fireEvent.changeText(screen.getByTestId('fci-q-0'), 'Animals');
+    await fireEvent.changeText(screen.getByTestId('fci-q-1'), 'Plants');
+    await fireEvent.changeText(screen.getByTestId('fci-q-2'), 'Cat');
+    await fireEvent.press(screen.getByTestId('fci-row-2-join'));
+    expect(screen.getByTestId('fci-picking')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('fci-row-0-pick'));
+    expect(screen.queryByTestId('fci-picking')).toBeNull();
+    expect(screen.getByTestId('fci-q-1').props.value).toBe('Cat');
+    expect(screen.getByTestId('fci-row-1-badge')).toHaveTextContent('↳ Child');
+    // a kid has «Detach», not «Child»
+    expect(screen.queryByTestId('fci-row-1-join')).toBeNull();
+    await fireEvent.press(screen.getByTestId('fci-row-1-unjoin'));
+    expect(screen.getByTestId('fci-row-1-badge')).toHaveTextContent('Concept');
+    await fireEvent.press(screen.getByTestId('fci-row-1-join'));
+    await fireEvent.press(screen.getByTestId('fci-row-0-pick'));
+    await fireEvent.press(screen.getByTestId('fci-save'));
+    const cards = flashcards.cards(deck);
+    expect(cards.map((c) => c.question_desc)).toEqual(['Animals', 'Plants']);
+    expect(flashcards.subcards(cards[0]!.uuid).map((k) => k.question_desc)).toEqual(['Cat']);
+  });
+
+  test('a photo for the question or answer goes to the queue once the card exists; taking it away later removes it', async () => {
     const { flashcards, deck, db } = setup();
     (pickImage as jest.Mock)
       .mockResolvedValueOnce({ uri: 'file:///docs/q.jpg', mime: 'image/jpeg' })
       .mockResolvedValueOnce({ uri: 'file:///docs/kid.jpg', mime: 'image/jpeg' });
     await render(wrap(<InsertScreen />));
-    await fireEvent.press(screen.getByTestId('fci-mode-rows'));
-    // una riga con una sola foto (niente testo) si può salvare
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
     await fireEvent.press(screen.getByTestId('fci-qimg-0-library'));
     expect(pickImage).toHaveBeenCalledWith('library');
-    expect(screen.getByTestId('fci-qimg-0')).toBeTruthy();
-    expect(screen.queryByTestId('fci-qimg-0-library')).toBeNull();
-    // una figlia con la foto della risposta
-    await fireEvent.press(screen.getByTestId('fci-kid-0'));
+    await waitFor(() => expect(screen.getByTestId('fci-qimg-0-library-thumb')).toBeTruthy());
+    expect(screen.queryByTestId('fci-qimg-0-camera')).toBeNull();
+    await fireEvent.press(screen.getByTestId('fci-row-0-addkid'));
     await fireEvent.press(screen.getByTestId('fci-aimg-1-library'));
-    // togliere e rimettere non lascia nulla in giro
+    await waitFor(() => expect(screen.getByTestId('fci-aimg-1-library-thumb')).toBeTruthy());
     await fireEvent.press(screen.getByTestId('fci-save'));
     const [card] = flashcards.cards(deck);
-    expect(card).toBeTruthy();
     const kid = flashcards.subcards(card!.uuid)[0]!;
     expect(
       db.all('SELECT tbl, row_uuid, slot, op, file FROM media_queue ORDER BY tbl DESC'),
@@ -196,17 +388,22 @@ describe('insert many cards', () => {
       },
     ]);
     expect(mockTrigger).toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('fci-qimg-0-library-del'));
+    expect(screen.getByTestId('fci-row-0-edited')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('fci-save'));
+    expect(media().pending('fc_study_cards', card!.uuid, 'question_image')).toMatchObject({
+      op: 'delete',
+    });
   });
 
-  test('rows mode: a recording for the answer is heard, kept in the row, and queued after save', async () => {
+  test('a recording for the answer is kept in the row and queued after save', async () => {
     const { flashcards, deck, db } = setup();
     await render(wrap(<InsertScreen />));
-    await fireEvent.press(screen.getByTestId('fci-mode-rows'));
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
     await fireEvent.press(screen.getByTestId('fci-aaud-0-record'));
     await screen.findByTestId('audio-stop');
     await fireEvent.press(screen.getByTestId('audio-stop'));
     await screen.findByTestId('fci-aaud-0-play');
-    // una riga con solo il suono si può salvare
     await fireEvent.press(screen.getByTestId('fci-save'));
     const [card] = flashcards.cards(deck);
     await waitFor(() => expect(db.all('SELECT * FROM media_queue')).toHaveLength(1));
@@ -222,48 +419,71 @@ describe('insert many cards', () => {
     ]);
   });
 
-  test('rows mode: a chosen photo can be removed again', async () => {
+  test('nothing written: saving says to add a row first', async () => {
     const { flashcards, deck } = setup();
-    (pickImage as jest.Mock).mockResolvedValueOnce({
-      uri: 'file:///docs/z.jpg',
-      mime: 'image/jpeg',
-    });
     await render(wrap(<InsertScreen />));
-    await fireEvent.press(screen.getByTestId('fci-mode-rows'));
-    await fireEvent.press(screen.getByTestId('fci-qimg-0-library'));
-    await fireEvent.press(screen.getByTestId('fci-qimg-del-0'));
-    expect(screen.getByTestId('fci-qimg-0-library')).toBeTruthy();
-    expect(screen.getByTestId('fci-save').props.accessibilityState?.disabled).toBe(true);
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    await fireEvent.press(screen.getByTestId('fci-save'));
+    expect(screen.getByTestId('fci-done')).toHaveTextContent('Add at least one row before saving.');
     expect(flashcards.cards(deck)).toHaveLength(0);
   });
 
-  test('rows mode: removing a father removes its children; a child of an empty father is not saved', async () => {
-    const { flashcards, deck } = setup();
+  test('the examples chip: locked on a new row, then it opens the examples of the card', async () => {
+    const { flashcards, deck, study } = setup();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     await render(wrap(<InsertScreen />));
-    await fireEvent.press(screen.getByTestId('fci-mode-rows'));
-    await fireEvent.press(screen.getByTestId('fci-kid-0'));
-    await fireEvent.changeText(screen.getByTestId('fci-q-1'), 'Lonely kid');
     await fireEvent.press(screen.getByTestId('fci-add-row'));
-    await fireEvent.changeText(screen.getByTestId('fci-q-2'), 'Real card');
+    await fireEvent.changeText(screen.getByTestId('fci-q-0'), 'Limit');
+    expect(screen.getByTestId('fci-row-0-examples')).toHaveTextContent('Examples');
+    await fireEvent.press(screen.getByTestId('fci-row-0-examples'));
+    expect(alert).toHaveBeenCalledWith('Examples', expect.stringMatching(/Save the card first/));
     await fireEvent.press(screen.getByTestId('fci-save'));
-    expect(flashcards.cards(deck).map((c) => c.question_desc)).toEqual(['Real card']);
+    const [card] = flashcards.cards(deck);
+    expect(screen.getByTestId('fci-row-0-examples')).toHaveTextContent('Add example');
+    await fireEvent.press(screen.getByTestId('fci-row-0-examples'));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/fc-example',
+      params: { card: card!.uuid },
+    });
+    study.addExample(card!.uuid, false, 'lim x→0');
+    await fireEvent.changeText(screen.getByTestId('fci-a-0'), 'x');
+    expect(screen.getByTestId('fci-row-0-examples')).toHaveTextContent('Examples (1)');
+    alert.mockRestore();
+  });
+});
 
-    await fireEvent.press(screen.getByTestId('fci-kid-0'));
-    expect(screen.getByTestId('fci-q-1')).toBeTruthy();
+describe('Big Insert: saving by itself, the draft, leaving', () => {
+  afterEach(() => jest.useRealTimers());
+
+  test('with the switch on the rows are saved after a pause, once', async () => {
+    const { flashcards, deck } = setup();
+    mockPrefs = { fcAutosave: true };
+    jest.useFakeTimers();
+    await render(wrap(<InsertScreen />));
     await fireEvent.press(screen.getByTestId('fci-add-row'));
-    await fireEvent.press(screen.getByTestId('fci-del-0'));
-    expect(screen.getByTestId('fci-q-0')).toBeTruthy();
-    expect(screen.queryByTestId('fci-q-1')).toBeNull();
+    await fireEvent.changeText(screen.getByTestId('fci-q-0'), 'Auto');
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(flashcards.cards(deck)).toHaveLength(0);
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(flashcards.cards(deck).map((c) => c.question_desc)).toEqual(['Auto']);
+    await fireEvent.changeText(screen.getByTestId('fci-q-0'), 'Auto 2');
+    await act(async () => {
+      jest.advanceTimersByTime(2000);
+    });
+    expect(flashcards.cards(deck).map((c) => c.question_desc)).toEqual(['Auto 2']);
   });
 
-  test('rows you wrote and did not create are kept for next time, and go away once created', async () => {
+  test('rows not saved are kept for next time, and go away once saved', async () => {
     const { flashcards, deck } = setup();
     const first = await render(wrap(<InsertScreen />));
-    await fireEvent.press(screen.getByTestId('fci-mode-rows'));
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
     await fireEvent.changeText(screen.getByTestId('fci-q-0'), 'Unsaved question');
-    await fireEvent.press(screen.getByTestId('fci-kid-0'));
+    await fireEvent.press(screen.getByTestId('fci-row-0-addkid'));
     await fireEvent.changeText(screen.getByTestId('fci-q-1'), 'Unsaved kid');
-    // si esce subito, prima che passi il timer: le righe si salvano comunque
     await first.unmount();
     const second = await render(wrap(<InsertScreen />));
     expect(screen.getByTestId('fci-q-0').props.value).toBe('Unsaved question');
@@ -272,104 +492,133 @@ describe('insert many cards', () => {
     expect(flashcards.cards(deck)).toHaveLength(1);
     await second.unmount();
     await render(wrap(<InsertScreen />));
-    expect(screen.getByTestId('fci-mode-paste')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('fci-mode-rows'));
-    expect(screen.getByTestId('fci-q-0').props.value).toBe('');
+    expect(screen.getByTestId('fci-empty')).toBeTruthy();
   });
-  describe('from images', () => {
-    const pics = (prefix: string, n: number) =>
-      Array.from({ length: n }, (_, i) => ({
-        uri: `file:///docs/${prefix}${i}.jpg`,
-        mime: 'image/jpeg',
-      }));
 
-    test('questions and answers are paired in order; fixing a pair by tapping changes the cards', async () => {
-      const { flashcards, deck, db } = setup();
-      (pickImages as jest.Mock)
-        .mockResolvedValueOnce(pics('q', 3))
-        .mockResolvedValueOnce(pics('a', 3));
-      await render(wrap(<InsertScreen />));
-      await fireEvent.press(screen.getByTestId('fci-mode-images'));
-      await fireEvent.press(screen.getByTestId('fci-pics-q'));
-      await fireEvent.press(screen.getByTestId('fci-pics-a'));
-      expect(screen.getByTestId('fci-pics-note')).toHaveTextContent(/3 cards at most/);
-      await fireEvent.press(screen.getByTestId('fci-pics-create'));
-      expect(screen.getByTestId('fcm-sheet')).toBeTruthy();
-      expect(screen.getByTestId('fcm-count')).toHaveTextContent('3 pairs · 0 unmatched');
+  test('leaving with nothing to save just goes back', async () => {
+    setup();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await render(wrap(<InsertScreen />));
+    // nothing written: it just goes back
+    await fireEvent.press(screen.getByTestId('fci-close'));
+    expect(alert).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
+    alert.mockRestore();
+  });
 
-      // q0 era con a0: la si libera e la si lega ad a2 (che era di q2)
-      await fireEvent.press(screen.getByTestId('fcm-q-0'));
-      await fireEvent.press(screen.getByTestId('fcm-a-2'));
-      expect(screen.getByTestId('fcm-count')).toHaveTextContent('2 pairs · 2 unmatched');
-      await fireEvent.press(screen.getByTestId('fcm-create'));
+  test('leaving with something not saved asks: Exit anyway throws it away, Save and exit saves', async () => {
+    const { flashcards, deck, db } = setup();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const view = await render(wrap(<InsertScreen />));
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    await fireEvent.changeText(screen.getByTestId('fci-q-0'), 'Keep me?');
+    await fireEvent.press(screen.getByTestId('fci-close'));
+    expect(alert).toHaveBeenCalledTimes(1);
+    const [title, text, buttons] = alert.mock.calls[0]!;
+    expect(title).toBe('Save before leaving?');
+    expect(text).toBe('You have unsaved changes.');
+    expect(buttons!.map((b) => b.text)).toEqual(['Cancel', 'Exit anyway', 'Save and exit']);
+    // Save and exit
+    await act(async () => buttons![2]!.onPress!());
+    expect(flashcards.cards(deck).map((c) => c.question_desc)).toEqual(['Keep me?']);
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    await view.unmount();
 
-      const cards = flashcards.cards(deck);
-      expect(cards).toHaveLength(4);
-      const files = db.all<{ slot: string; file: string }>(
-        'SELECT slot, file FROM media_queue ORDER BY file',
-      );
-      expect(files.map((f) => f.file.split('/').pop())).toEqual([
-        'a0.jpg',
-        'a1.jpg',
-        'a2.jpg',
-        'q0.jpg',
-        'q1.jpg',
-        'q2.jpg',
-      ]);
-      // q0 e a2 sono sulla stessa carta
-      const rows = db.all<{ row_uuid: string; file: string }>(
-        'SELECT row_uuid, file FROM media_queue',
-      );
-      const card = (name: string) => rows.find((r) => r.file.endsWith(name))!.row_uuid;
-      expect(card('q0.jpg')).toBe(card('a2.jpg'));
-      expect(card('q1.jpg')).toBe(card('a1.jpg'));
-      expect(new Set([card('q2.jpg'), card('a0.jpg')]).size).toBe(2);
-      expect(mockTrigger).toHaveBeenCalled();
-      expect(screen.getByTestId('fci-done')).toHaveTextContent(/Cards created: 4/);
-    });
-
-    test('with only one group there is nothing to match: one card per picture, no sheet', async () => {
-      const { flashcards, deck } = setup();
-      (pickImages as jest.Mock).mockResolvedValueOnce(pics('q', 2));
-      await render(wrap(<InsertScreen />));
-      await fireEvent.press(screen.getByTestId('fci-mode-images'));
-      await fireEvent.press(screen.getByTestId('fci-pics-q'));
-      expect(screen.getByTestId('fci-pics-note')).toHaveTextContent('2 cards, one per image.');
-      await fireEvent.press(screen.getByTestId('fci-pics-create'));
-      expect(screen.queryByTestId('fcm-sheet')).toBeNull();
-      expect(flashcards.cards(deck)).toHaveLength(2);
-    });
-
-    test('cancelling the pairing creates nothing; with no pictures chosen nothing happens', async () => {
-      const { flashcards, deck } = setup();
-      (pickImages as jest.Mock)
-        .mockResolvedValueOnce(pics('q', 2))
-        .mockResolvedValueOnce(pics('a', 2));
-      await render(wrap(<InsertScreen />));
-      await fireEvent.press(screen.getByTestId('fci-mode-images'));
-      await fireEvent.press(screen.getByTestId('fci-pics-create'));
-      expect(screen.queryByTestId('fcm-sheet')).toBeNull();
-      await fireEvent.press(screen.getByTestId('fci-pics-q'));
-      await fireEvent.press(screen.getByTestId('fci-pics-a'));
-      await fireEvent.press(screen.getByTestId('fci-pics-create'));
-      await fireEvent.press(screen.getByTestId('fcm-cancel'));
-      expect(screen.queryByTestId('fcm-sheet')).toBeNull();
-      expect(flashcards.cards(deck)).toHaveLength(0);
-    });
-
-    test('a choice that is cancelled in the picker keeps the previous pictures', async () => {
-      setup();
-      (pickImages as jest.Mock).mockResolvedValueOnce(pics('q', 2)).mockResolvedValueOnce([]);
-      await render(wrap(<InsertScreen />));
-      await fireEvent.press(screen.getByTestId('fci-mode-images'));
-      await fireEvent.press(screen.getByTestId('fci-pics-q'));
-      await fireEvent.press(screen.getByTestId('fci-pics-q'));
-      expect(screen.getByTestId('fci-pics-note')).toHaveTextContent('2 cards, one per image.');
-    });
+    // Exit anyway: what was written is gone, also from the draft
+    alert.mockClear();
+    mockBack.mockClear();
+    const again = await render(wrap(<InsertScreen />));
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    await fireEvent.changeText(screen.getByTestId('fci-q-0'), 'Throw me');
+    await fireEvent.press(screen.getByTestId('fci-close'));
+    const exit = alert.mock.calls[0]![2]!;
+    await act(async () => exit[1]!.onPress!());
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    await again.unmount();
+    expect(loadInsertDraft(db, deck)).toBeNull();
+    expect(flashcards.cards(deck)).toHaveLength(1);
+    alert.mockRestore();
   });
 });
 
-describe('Bulk entry in a language deck (as the website)', () => {
+describe('Big Insert: from images', () => {
+  const pics = (prefix: string, n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      uri: `file:///docs/${prefix}${i}.jpg`,
+      mime: 'image/jpeg',
+    }));
+
+  test('questions and answers are paired in order; fixing a pair by tapping changes the rows', async () => {
+    const { flashcards, deck, db } = setup();
+    (pickImages as jest.Mock)
+      .mockResolvedValueOnce(pics('q', 3))
+      .mockResolvedValueOnce(pics('a', 3));
+    await render(wrap(<InsertScreen />));
+    await open('images');
+    await fireEvent.press(screen.getByTestId('fci-pics-q'));
+    await fireEvent.press(screen.getByTestId('fci-pics-a'));
+    expect(screen.getByTestId('fci-pics-note')).toHaveTextContent(/3 cards at most/);
+    await fireEvent.press(screen.getByTestId('fci-pics-create'));
+    expect(screen.getByTestId('fcm-count')).toHaveTextContent('3 pairs · 0 unmatched');
+    await fireEvent.press(screen.getByTestId('fcm-q-0'));
+    await fireEvent.press(screen.getByTestId('fcm-a-2'));
+    expect(screen.getByTestId('fcm-count')).toHaveTextContent('2 pairs · 2 unmatched');
+    await fireEvent.press(screen.getByTestId('fcm-create'));
+    expect(screen.getByTestId('fci-count')).toHaveTextContent('4 cards');
+    await fireEvent.press(screen.getByTestId('fci-save'));
+    expect(flashcards.cards(deck)).toHaveLength(4);
+    const rows = db.all<{ row_uuid: string; file: string }>(
+      'SELECT row_uuid, file FROM media_queue',
+    );
+    expect(rows).toHaveLength(6);
+    const card = (name: string) => rows.find((r) => r.file.endsWith(name))!.row_uuid;
+    expect(card('q0.jpg')).toBe(card('a2.jpg'));
+    expect(card('q1.jpg')).toBe(card('a1.jpg'));
+    expect(new Set([card('q2.jpg'), card('a0.jpg')]).size).toBe(2);
+    expect(screen.getByTestId('fci-done')).toHaveTextContent(/Cards created: 4/);
+  });
+
+  test('with only one group there is nothing to match: one row per picture, no sheet', async () => {
+    setup();
+    (pickImages as jest.Mock).mockResolvedValueOnce(pics('q', 2));
+    await render(wrap(<InsertScreen />));
+    await open('images');
+    await fireEvent.press(screen.getByTestId('fci-pics-q'));
+    expect(screen.getByTestId('fci-pics-note')).toHaveTextContent('2 cards, one per image.');
+    await fireEvent.press(screen.getByTestId('fci-pics-create'));
+    expect(screen.queryByTestId('fcm-sheet')).toBeNull();
+    expect(screen.getByTestId('fci-count')).toHaveTextContent('2 cards');
+  });
+
+  test('cancelling the pairing adds nothing; with no pictures chosen nothing happens', async () => {
+    setup();
+    (pickImages as jest.Mock)
+      .mockResolvedValueOnce(pics('q', 2))
+      .mockResolvedValueOnce(pics('a', 2));
+    await render(wrap(<InsertScreen />));
+    await open('images');
+    await fireEvent.press(screen.getByTestId('fci-pics-create'));
+    expect(screen.queryByTestId('fcm-sheet')).toBeNull();
+    await fireEvent.press(screen.getByTestId('fci-pics-q'));
+    await fireEvent.press(screen.getByTestId('fci-pics-a'));
+    await fireEvent.press(screen.getByTestId('fci-pics-create'));
+    await fireEvent.press(screen.getByTestId('fcm-cancel'));
+    expect(screen.queryByTestId('fcm-sheet')).toBeNull();
+    expect(screen.getByTestId('fci-empty')).toBeTruthy();
+  });
+
+  test('a choice cancelled in the picker keeps the previous pictures', async () => {
+    setup();
+    (pickImages as jest.Mock).mockResolvedValueOnce(pics('q', 2)).mockResolvedValueOnce([]);
+    await render(wrap(<InsertScreen />));
+    await open('images');
+    await fireEvent.press(screen.getByTestId('fci-pics-q'));
+    await fireEvent.press(screen.getByTestId('fci-pics-q'));
+    expect(screen.getByTestId('fci-pics-note')).toHaveTextContent('2 cards, one per image.');
+  });
+});
+
+describe('Big Insert in a language deck (as the website)', () => {
   function words() {
     const s = setup();
     const { LanguagesRepo } = jest.requireActual('@/features/languages/repo');
@@ -379,27 +628,26 @@ describe('Bulk entry in a language deck (as the website)', () => {
     const deck = languages.createDeck(course, { name: 'Verbs' })!;
     (mockServices as Record<string, unknown>).languages = languages;
     mockParams = { deck };
-    return { languages, deck };
+    return { languages, deck, course };
   }
 
   test('word rows: word, picture, translation, meaning, notes, examples and a sub-word', async () => {
     const { languages, deck } = words();
     (pickImage as jest.Mock).mockResolvedValueOnce({ uri: 'file:///pic.jpg', mime: 'image/jpeg' });
     await render(wrap(<InsertScreen />));
-    expect(screen.getByText('Bulk entry')).toBeTruthy();
-    // words: no «from images» tab
-    expect(screen.queryByTestId('fci-mode-images')).toBeNull();
-    await fireEvent.press(screen.getByTestId('fci-mode-rows'));
+    expect(screen.getByText('Big Insert')).toBeTruthy();
+    expect(screen.getByTestId('fci-sec-ai')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
     await fireEvent.changeText(screen.getByTestId('fci-word-0'), 'give');
     await fireEvent.press(screen.getByTestId('fci-qimg-0-library'));
-    await waitFor(() => expect(screen.getByTestId('fci-qimg-0')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('fci-qimg-0-library-thumb')).toBeTruthy());
     await fireEvent.changeText(screen.getByTestId('fci-translation-0'), 'dare');
     await fireEvent.changeText(screen.getByTestId('fci-meaning-0'), 'to hand over');
     await fireEvent.changeText(screen.getByTestId('fci-notes-0'), 'irregular');
     await fireEvent.changeText(screen.getByTestId('fci-example-0-0'), 'Give me the book.');
     await fireEvent.press(screen.getByTestId('fci-example-add-0'));
     await fireEvent.changeText(screen.getByTestId('fci-example-0-1'), 'Give it to me.');
-    await fireEvent.press(screen.getByTestId('fci-kid-0'));
+    await fireEvent.press(screen.getByTestId('fci-row-0-addkid'));
     await fireEvent.changeText(screen.getByTestId('fci-word-1'), 'gave');
     await fireEvent.changeText(screen.getByTestId('fci-translation-1'), 'diede');
     await fireEvent.press(screen.getByTestId('fci-save'));
@@ -415,24 +663,116 @@ describe('Bulk entry in a language deck (as the website)', () => {
       languages.examples(w!.uuid).map((e: { example_text: string }) => e.example_text),
     ).toEqual(['Give me the book.', 'Give it to me.']);
     expect(languages.children(w!.uuid)).toMatchObject([{ word: 'gave', translation: 'diede' }]);
-    const media = (mockServices as { media: MediaQueue }).media;
-    expect(media.pending('fc_vocab_cards', w!.uuid, 'image')).toMatchObject({ op: 'put' });
-    expect(screen.getByTestId('fci-done')).toBeTruthy();
+    expect(media().pending('fc_vocab_cards', w!.uuid, 'image')).toMatchObject({ op: 'put' });
+    // the examples now belong to the word: the chip counts them and the fields go
+    expect(screen.getByTestId('fci-row-0-examples')).toHaveTextContent('Examples (2)');
+    expect(screen.queryByTestId('fci-example-0-0')).toBeNull();
+    await fireEvent.press(screen.getByTestId('fci-row-0-examples'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/lang-word', params: { id: w!.uuid } });
+    // edited again: updated, no new word
+    await fireEvent.changeText(screen.getByTestId('fci-translation-0'), 'consegnare');
+    await fireEvent.press(screen.getByTestId('fci-save'));
+    expect(languages.words(deck).map((x: { translation: string }) => x.translation)).toEqual([
+      'consegnare',
+    ]);
   });
 
-  test('paste: words with their translation', async () => {
+  test('paste: words with their translation become rows', async () => {
     const { languages, deck } = words();
     await render(wrap(<InsertScreen />));
+    await open('import');
     await fireEvent.changeText(
       screen.getByTestId('fci-text'),
       'Word\tTranslation\ngive\tdare\ntake\tprendere',
     );
     await fireEvent.press(screen.getByTestId('fci-create'));
+    expect(screen.getByTestId('fci-word-1').props.value).toBe('take');
+    await fireEvent.press(screen.getByTestId('fci-save'));
     expect(
       languages
         .words(deck)
         .map((x: { word: string }) => x.word)
         .sort(),
     ).toEqual(['give', 'take']);
+  });
+
+  test('Generate with AI: the words come as rows at the end; those already written are left out', async () => {
+    const { course } = words();
+    mockAiWords.mockResolvedValueOnce({
+      words: [
+        {
+          word: 'menu',
+          translation: 'menù',
+          meaning: 'the list of dishes',
+          example: 'Can I see the menu?',
+        },
+        { word: 'bill', translation: 'conto', meaning: '', example: '' },
+      ],
+      credits: 3,
+    });
+    await render(wrap(<InsertScreen />));
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    await fireEvent.changeText(screen.getByTestId('fci-word-0'), 'waiter');
+    await open('ai');
+    // nothing to work from
+    await fireEvent.press(screen.getByTestId('fci-ai-generate'));
+    expect(screen.getByTestId('fci-ai-note')).toHaveTextContent(
+      'Write a topic or paste some words.',
+    );
+    await fireEvent.changeText(screen.getByTestId('fci-ai-topic'), 'at the restaurant');
+    await fireEvent.press(screen.getByTestId('fci-ai-level-b1'));
+    await fireEvent.press(screen.getByTestId('fci-ai-count-10'));
+    await fireEvent.press(screen.getByTestId('fci-ai-example'));
+    await fireEvent.press(screen.getByTestId('fci-ai-generate'));
+    await waitFor(() =>
+      expect(screen.getByTestId('fci-ai-note')).toHaveTextContent(
+        '2 words added at the end · 3 credits',
+      ),
+    );
+    expect(mockAiWords).toHaveBeenCalledWith({
+      course,
+      topic: 'at the restaurant',
+      words: [],
+      level: 'b1',
+      count: 10,
+      meaning: true,
+      example: false,
+      directions: '',
+      exclude: ['waiter'],
+    });
+    expect(screen.getByTestId('fci-word-1').props.value).toBe('menu');
+    expect(screen.getByTestId('fci-meaning-1').props.value).toBe('the list of dishes');
+    expect(screen.getByTestId('fci-example-1-0').props.value).toBe('Can I see the menu?');
+    expect(screen.getByTestId('fci-word-2').props.value).toBe('bill');
+  });
+
+  test('Generate with AI: a list to complete; no credits left says so', async () => {
+    words();
+    mockAiWords.mockRejectedValueOnce(
+      new ApiError(402, 'forbidden', 'no', { reason: 'plan_limit' }),
+    );
+    await render(wrap(<InsertScreen />));
+    await open('ai');
+    await fireEvent.press(screen.getByTestId('fci-ai-mode-list'));
+    await fireEvent.changeText(screen.getByTestId('fci-ai-list'), 'cat\n\ndog');
+    await fireEvent.press(screen.getByTestId('fci-ai-generate'));
+    await waitFor(() => expect(screen.getByTestId('fci-ai-note')).toHaveTextContent(/credits/i));
+    expect(mockAiWords.mock.calls[0]![0]).toMatchObject({ topic: '', words: ['cat', 'dog'] });
+    expect(screen.getByTestId('fci-empty')).toBeTruthy();
+  });
+
+  test('from images: each picture becomes a word row with that picture', async () => {
+    words();
+    (pickImages as jest.Mock).mockResolvedValueOnce([
+      { uri: 'file:///w0.jpg', mime: 'image/jpeg' },
+      { uri: 'file:///w1.jpg', mime: 'image/jpeg' },
+    ]);
+    await render(wrap(<InsertScreen />));
+    await open('images');
+    expect(screen.queryByTestId('fci-pics-a')).toBeNull();
+    await fireEvent.press(screen.getByTestId('fci-pics-q'));
+    await fireEvent.press(screen.getByTestId('fci-pics-create'));
+    expect(screen.getByTestId('fci-qimg-1-library-thumb')).toBeTruthy();
+    expect(screen.getByTestId('fci-word-1').props.value).toBe('');
   });
 });

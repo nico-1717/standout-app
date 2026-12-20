@@ -371,6 +371,43 @@ export class AccountApi {
    * translation) the translation, a short meaning and one example. Nothing is saved: the editor puts them in its
    * fields. Costs AI credits like on the website; an error carries the server's code (402 = no credits left).
    */
+  /**
+   * «Generate with AI» of a language's bulk entry (the website's fc_ai.php?azione=parole): words on a topic (level,
+   * how many) or a list completed, with meaning and example if asked, skipping `exclude`. Costs AI credits.
+   */
+  async vocabAiWords(p: {
+    course: string;
+    topic: string;
+    words: string[];
+    level: string;
+    count: number;
+    meaning: boolean;
+    example: boolean;
+    directions: string;
+    exclude: string[];
+  }): Promise<{
+    words: { word: string; translation: string; meaning: string; example: string }[];
+    credits: number;
+  }> {
+    const r = await this.json<Record<string, unknown>>(
+      await this.send('POST', '/api/v1/vocab/ai-words', p),
+    );
+    const s = (v: unknown) => (typeof v === 'string' ? v : '');
+    const list = Array.isArray(r.words) ? r.words : [];
+    return {
+      words: list
+        .filter((w): w is Record<string, unknown> => !!w && typeof w === 'object')
+        .map((w) => ({
+          word: s(w.word),
+          translation: s(w.translation),
+          meaning: s(w.meaning),
+          example: s(w.example),
+        }))
+        .filter((w) => w.word),
+      credits: typeof r.credits === 'number' ? r.credits : 0,
+    };
+  }
+
   async vocabAiFill(p: {
     course: string;
     word: string;
