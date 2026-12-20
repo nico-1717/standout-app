@@ -244,7 +244,10 @@ export class VoiceBrain {
     }
     // the reading being read now: only the words the voice has reached; an earlier one: all of it was said
     const spoken = this.echo.reading() === this.taint ? this.echo.spokenWords() : Infinity;
-    const strip = stripReading(r.alternatives[0] ?? '', this.taint, before, spoken);
+    // at a checkpoint the reading says «boss» and «continue» too: alone, those are the person's (Nico, 20/12/2026)
+    const guarded =
+      view.phase === 'ck' ? (w: string) => this.commands.exact(w, view.phase) !== null : undefined;
+    const strip = stripReading(r.alternatives[0] ?? '', this.taint, before, spoken, guarded);
     // a sentence that ended keeps the reading's words it took: the next sentence cannot take them again
     if (r.isFinal) this.echoUsed = { reading: this.taint, used: strip.used };
     const mine = strip.text;

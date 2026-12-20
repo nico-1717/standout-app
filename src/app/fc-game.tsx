@@ -637,6 +637,8 @@ export default function GameScreen() {
   // where the microphone listens: on a word card, the language of the answer (as on the website)
   let voiceListen = voiceLang;
   let voiceExpected: string[] = [];
+  // the sentences the answer is said in (the card's examples, the answer in place): told to the microphone too
+  let voiceContext: string[] = [];
   const sayRightWrong = () =>
     t('fc.vg_di_corretta_sbagliata', { corretta: say('corretto'), sbagliata: say('errato') });
   if (ck?.phase === 'sheet') {
@@ -678,6 +680,7 @@ export default function GameScreen() {
       if (kit.vocab && bossCard.revealLang) voiceListen = bossCard.revealLang;
       // as on the website: the right word said in front of the boss shows it and counts it as taken
       if (kit.vocab) voiceExpected = answerVariants(bossCard.reveal);
+      if (kit.vocab && bossCard.example) voiceContext = [plainSpeech(bossCard.example) ?? ''];
     } else {
       voicePhase = 'boss-a';
       voiceKey = `boss:${bossAt.round}:${bossAt.index}:a`;
@@ -703,7 +706,10 @@ export default function GameScreen() {
       // a word card listens in the answer's language from the question to the vote (as on the website): the
       // microphone is not switched while the card is read
       if (current.answerVoice?.lang) voiceListen = current.answerVoice.lang;
-      if (!shown) voiceExpected = answerVariants(current.answer ?? '');
+      if (!shown) {
+        voiceExpected = answerVariants(current.answer ?? '');
+        voiceContext = current.examples.map((e) => plainSpeech(e.text) ?? '');
+      }
     }
     voiceHint = shown ? sayRightWrong() : t('fc.vg_di_risposta', { risposta: say('risposta') });
   }
@@ -1574,6 +1580,7 @@ export default function GameScreen() {
         phase={voicePhase}
         vocab={kit.vocab}
         expected={voiceExpected}
+        context={voiceContext}
         cardKey={
           ck?.phase === 'boss'
             ? `boss:${ck.due.k}:${bossAt.round}:${bossAt.index}`

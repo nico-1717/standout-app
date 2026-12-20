@@ -106,6 +106,20 @@ export function normAnswer(s: string): string {
     .trim();
 }
 
+/** English short forms, written out: the recognizer writes «I would» or «id» as often as «I'd». */
+const CONTRACTIONS: [RegExp, string][] = [
+  [/\bwon't\b/g, 'will not'],
+  [/\bcan't\b/g, 'cannot'],
+  [/\bshan't\b/g, 'shall not'],
+  [/n't\b/g, ' not'],
+  [/'re\b/g, ' are'],
+  [/'ve\b/g, ' have'],
+  [/'ll\b/g, ' will'],
+  [/'d\b/g, ' would'],
+  [/'m\b/g, ' am'],
+  [/'s\b/g, ' is'],
+];
+
 /** Le forme in cui si può dire una risposta: «to give up / give in» → ["to give up", "give up", "give in"]. */
 export function answerVariants(raw: string): string[] {
   const out: string[] = [];
@@ -115,10 +129,22 @@ export function answerVariants(raw: string): string[] {
     .forEach((piece) => {
       const n = normAnswer(piece);
       if (!n) return;
-      out.push(n);
-      // l'articolo o il «to» davanti non lo dice nessuno
-      const senza = n.replace(/^(to|the|a|an|il|lo|la|i|gli|le|un|uno|una)\s+/, '');
-      if (senza && senza !== n) out.push(senza);
+      const forms = [n];
+      // «I'd rather»: also «id rather» and «I would rather» (what the recognizer may write)
+      const low = piece.toLowerCase().replace(/[’‘`]/g, "'");
+      if (low.includes("'")) {
+        forms.push(normAnswer(low.replace(/'/g, '')));
+        let full = low;
+        for (const [re, to] of CONTRACTIONS) full = full.replace(re, to);
+        forms.push(normAnswer(full));
+      }
+      for (const f of forms) {
+        if (!f) continue;
+        out.push(f);
+        // l'articolo o il «to» davanti non lo dice nessuno
+        const senza = f.replace(/^(to|the|a|an|il|lo|la|i|gli|le|un|uno|una)\s+/, '');
+        if (senza && senza !== f) out.push(senza);
+      }
     });
   return out.filter((v, i) => v.length >= 2 && out.indexOf(v) === i);
 }
@@ -374,6 +400,11 @@ export function stripReading(
   used: readonly boolean[] = [],
   /** how many words the voice has said by now (`EchoFilter.spokenWords`); all of them when not given */
   spoken = Number.POSITIVE_INFINITY,
+  /**
+   * Words of the reading that are also a command the person says (at a checkpoint: «boss», «continue»). One of them
+   * is the voice's only when it comes with the reading's word before or after it («say boss»); alone it is the person.
+   */
+  guarded: (word: string) => boolean = () => false,
 ): { text: string; used: boolean[] } {
   const said = normalize(reading).split(' ').filter(Boolean);
   const words = normalize(heard).split(' ').filter(Boolean);
@@ -400,6 +431,17 @@ export function stripReading(
         same(words[i + 1]!, said[k + 1]!)
       )
         j = k;
+    if (j >= 0 && guarded(said[j]!)) {
+      // the word before it in this sentence, or (while the voice is still reading) at the end of the sentence before
+      const withPrev =
+        j > 0 &&
+        (i > 0
+          ? same(words[i - 1]!, said[j - 1]!)
+          : took[j - 1] === true && Number.isFinite(spoken));
+      const withNext =
+        i + 1 < words.length && j + 1 < said.length && same(words[i + 1]!, said[j + 1]!);
+      if (!withPrev && !withNext) j = -1;
+    }
     if (j >= 0) {
       took[j] = true;
       at = j + 1;

@@ -43,6 +43,18 @@ export function useVoiceBar(): VoiceBarState {
   return useSyncExternalStore(subscribe, read, read);
 }
 
+/**
+ * What was heard, ending with the newest words: a long sentence loses its beginning, never its end (Nico wants to
+ * see the word he is saying now). `max` = characters that fit.
+ */
+export function lastWords(text: string, max: number): string {
+  const t = text.trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(t.length - max);
+  const space = cut.indexOf(' ');
+  return `…${space > 0 && space < max - 8 ? cut.slice(space + 1) : cut}`;
+}
+
 /** The small voice bar above a sheet: listening or reading, and the words heard. Nothing when the voice is off. */
 export function VoiceMini({ testID = 'fcg-voice-mini' }: { testID?: string }) {
   const th = useTheme();
@@ -73,9 +85,10 @@ export function VoiceMini({ testID = 'fcg-voice-mini' }: { testID?: string }) {
       <Text
         testID={`${testID}-heard`}
         numberOfLines={1}
+        ellipsizeMode="head"
         style={{ flex: 1, color: bar.heard ? th.text2 : th.text3, fontSize: 14 }}
       >
-        {bar.heard ? `“${bar.heard}”` : '…'}
+        {bar.heard ? `“${lastWords(bar.heard, 60)}”` : '…'}
       </Text>
     </View>
   );

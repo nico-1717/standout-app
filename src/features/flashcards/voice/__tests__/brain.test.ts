@@ -26,6 +26,19 @@ function setup(view: Partial<VoiceView> = {}) {
   };
 }
 
+describe('answer forms', () => {
+  test('short forms are also accepted written out or joined', () => {
+    const v = answerVariants("I'd rather stay");
+    expect(v).toEqual(
+      expect.arrayContaining(['i d rather stay', 'id rather stay', 'i would rather stay']),
+    );
+    expect(answerVariants("don't worry")).toEqual(
+      expect.arrayContaining(['do not worry', 'dont worry']),
+    );
+    expect(answerVariants('give up')).toEqual(['give up']);
+  });
+});
+
 describe('voice game brain', () => {
   test('a card: "answer" reveals, "correct" grades, "wrong" grades the other way', () => {
     const s = setup();
@@ -413,6 +426,35 @@ describe("voice game brain: the phone's voice in the same sentence (one long lis
     expect(s.say('3 out of 5 say')).toBeNull();
     s.wait(1500);
     expect(s.say('boss')).toBeNull();
+  });
+
+  test('the microphone heard the start of the checkpoint reading: «boss» said after the voice ends is the person', () => {
+    const s = setup({ phase: 'ck' });
+    s.echo.start(
+      'Checkpoint 3. 78 percent, 2 to review. Say boss to practise them now, or continue.',
+    );
+    // the recognizer writes the score its own way and stops there (it never hears «say boss…»)
+    expect(s.say('checkpoint 3 78% two to review')).toBeNull();
+    s.wait(4000);
+    s.echo.end();
+    s.wait(300);
+    expect(s.say('boss')).toEqual({ kind: 'boss' });
+  });
+
+  test('«boss» said over the reading, in the same sentence as its echo, is the person too', () => {
+    const s = setup({ phase: 'ck' });
+    s.echo.start(
+      'Checkpoint 3. 78 percent, 2 to review. Say boss to practise them now, or continue.',
+    );
+    s.wait(1200);
+    expect(s.say('checkpoint 3 78 percent boss')).toEqual({ kind: 'boss' });
+    // the voice's own «say boss» is still its echo
+    const e = setup({ phase: 'ck' });
+    e.echo.start(
+      'Checkpoint 3. 78 percent, 2 to review. Say boss to practise them now, or continue.',
+    );
+    e.wait(2500);
+    expect(e.say('checkpoint 3 78 percent 2 to review say boss to')).toBeNull();
   });
 
   test('«continue» while the boss result is read', () => {

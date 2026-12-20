@@ -21,7 +21,7 @@ import { buildCommands, type Phase } from './commands';
 import { voiceDicts } from './dicts';
 import type { Segment } from './reading';
 import { VoiceSession } from './session';
-import { publishVoiceBar } from './VoiceMini';
+import { lastWords, publishVoiceBar } from './VoiceMini';
 
 export interface VoiceLayerProps {
   /** la partita a voce è accesa */
@@ -30,6 +30,8 @@ export interface VoiceLayerProps {
   vocab: boolean;
   /** le forme accettate della risposta (parole) */
   expected: readonly string[];
+  /** sentences the answer is said in (the card's examples): told to the microphone with the answer */
+  context?: readonly string[];
   /** la carta in gioco */
   cardKey: string;
   /** cambia quando c'è qualcosa di nuovo da leggere */
@@ -130,10 +132,10 @@ export function VoiceLayer(props: VoiceLayerProps) {
   // a new card or phase: listen in its language, expecting its answer (after the reading has started, so the
   // microphone is reopened only when the card has been read)
   const listenLang = props.listenLang ?? lang;
-  const expectedKey = props.expected.join('|');
+  const expectedKey = `${props.expected.join('|')}#${(props.context ?? []).join('|')}`;
   useEffect(() => {
     if (!active) return;
-    session.current?.tune(listenLang, latest.current.expected);
+    session.current?.tune(listenLang, latest.current.expected, latest.current.context);
   }, [active, listenLang, expectedKey]);
 
   const still = useReducedMotion();
@@ -261,6 +263,7 @@ export function VoiceLayer(props: VoiceLayerProps) {
           <Text
             testID="fcg-voice-heard"
             numberOfLines={2}
+            ellipsizeMode="head"
             style={{
               color: heard ? th.text : th.text3,
               fontSize: 16,
@@ -268,7 +271,7 @@ export function VoiceLayer(props: VoiceLayerProps) {
               fontStyle: heard ? 'normal' : 'italic',
             }}
           >
-            {heard ? `“${heard}”` : '…'}
+            {heard ? `“${lastWords(heard, 90)}”` : '…'}
           </Text>
           {micStatus ? (
             <Text testID="fcg-voice-status" style={{ color: th.text3, fontSize: 10, marginTop: 3 }}>

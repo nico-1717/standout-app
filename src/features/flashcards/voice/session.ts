@@ -157,11 +157,14 @@ export class VoiceSession {
    * Where to listen now (as on the website): on a word card the microphone listens in the language of the ANSWER, and
    * is told the expected answer first — that is where the transcript must be precise. Otherwise the commands' language.
    */
-  tune(lang: string, expected: readonly string[]): void {
+  tune(lang: string, expected: readonly string[], context: readonly string[] = []): void {
     const answer = expected.filter((v) => v.split(' ').length <= 4).slice(0, 20);
     const commands = this.d.commands.hints(lang);
+    // the card's example sentences: the answer heard inside its own sentence is written right more often
+    const sentences = context.filter((c) => c && c.split(' ').length <= 14).slice(0, 3);
     const hints = [
       ...answer,
+      ...sentences,
       ...commands,
       ...(lang === this.d.lang ? [] : this.d.commands.hints(this.d.lang)),
     ]
