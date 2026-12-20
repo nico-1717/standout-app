@@ -978,7 +978,7 @@ export default function GameScreen() {
     const mid = top + viewportH.current / 2 - stackY.current;
     let best = 0;
     let dist = Infinity;
-    openItems.forEach((it, i) => {
+    shownItems.forEach((it, i) => {
       const b = cardBox.current.get(it.target);
       if (!b) return;
       const d =
@@ -1464,7 +1464,9 @@ export default function GameScreen() {
       </ScrollView>
 
       {/* the bar of the cards still to answer here (.fcg-figli): the long dot is the card in view, a tap goes there */}
-      {!allAnswered && openItems.length >= 2 ? (
+      {/* every card shown on the page (answered ones and those right in the previous game too, dimmed): in a replay
+          with one sub-card left the bar is still there (Nico, 20/12/2026) */}
+      {!allAnswered && shownItems.length >= 2 ? (
         <View
           testID="fcg-figli"
           accessibilityRole="tablist"
@@ -1472,7 +1474,7 @@ export default function GameScreen() {
             position: 'absolute',
             right: 6,
             top: '50%',
-            transform: [{ translateY: -((openItems.length * 20 + 14) / 2) }],
+            transform: [{ translateY: -((shownItems.length * 20 + 14) / 2) }],
             paddingVertical: 7,
             paddingHorizontal: 3,
             borderRadius: 999,
@@ -1481,8 +1483,9 @@ export default function GameScreen() {
             zIndex: 30,
           }}
         >
-          {openItems.map((it, i) => {
-            const on = i === Math.min(inView, openItems.length - 1);
+          {shownItems.map((it, i) => {
+            const on = i === Math.min(inView, shownItems.length - 1);
+            const done = !isOpen(it);
             return (
               <Pressable
                 key={it.play.uuid}
@@ -1502,6 +1505,7 @@ export default function GameScreen() {
                     height: on ? 16 : 7,
                     borderRadius: 99,
                     backgroundColor: on ? '#AF52DE' : th.text3 + 'B3',
+                    opacity: done ? 0.35 : 1,
                   }}
                 />
               </Pressable>

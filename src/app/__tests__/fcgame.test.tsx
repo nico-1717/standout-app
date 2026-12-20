@@ -461,9 +461,10 @@ describe('playing', () => {
     expect(screen.getByTestId('fcg-figli-1')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('fcg-reveal'));
     await fireEvent.press(screen.getByTestId('fcg-wrong'));
-    // one card left: the bar goes away
+    // one card left: the bar stays, with the answered cards dimmed (as asked on 20/12/2026)
     expect(screen.getByTestId('fcg-question')).toHaveTextContent('q21');
-    expect(screen.queryByTestId('fcg-figli')).toBeNull();
+    expect(screen.getByTestId('fcg-figli')).toBeTruthy();
+    expect(screen.getByTestId('fcg-figli-2')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('fcg-reveal'));
     await fireEvent.press(screen.getByTestId('fcg-correct'));
     expect(games.plays(game, 2).every((p) => p.user_answer)).toBe(true);
