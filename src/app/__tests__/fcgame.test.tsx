@@ -367,6 +367,42 @@ describe('playing', () => {
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
+  test('a replay: the cards right in the previous game are locked and dimmed, or hidden from the gear', async () => {
+    const s = setup();
+    const deck = s.flashcards.createDeck({ name: 'Lists' })!;
+    const father = s.flashcards.addCard(deck, 'List in memory', 'a list')!;
+    s.flashcards.addSubcard(father, 'add to the end', 'append');
+    s.flashcards.addSubcard(father, 'remove the last', 'pop');
+    const r = s.games.start({ decks: [deck], status: 'all', order: 'in_order' });
+    if (r.kind !== 'started') throw new Error('empty');
+    for (const p of s.games.ensurePosition(r.game, 1)!) {
+      const kid = !!p.child_uuid;
+      s.games.grade(r.game, 1, (p.child_uuid ?? p.card_uuid)!, kid, kid ? 'wrong' : 'correct');
+    }
+    s.games.conclude(r.game);
+    const rr = s.games.retry(r.game);
+    if (rr.kind !== 'started') throw new Error('no replay');
+    const [carriedPlay] = s.games.ensurePosition(rr.game, 1)!;
+    mockPrefs = { fcCheckpoint: 0, fcSounds: false };
+    mockParams = { game: rr.game, position: '1' };
+    const view = await render(wrap(<GameScreen />));
+    // the father, right last time: shown dimmed, with no verdict to change
+    expect(screen.getByTestId(`fcg-dim-${carriedPlay!.uuid}`)).toBeTruthy();
+    expect(screen.getByTestId(`fcg-carried-${carriedPlay!.uuid}`)).toHaveTextContent(
+      /Right in the previous game/,
+    );
+    expect(screen.queryByTestId(`fcg-verdict-${carriedPlay!.uuid}`)).toBeNull();
+    // the first card to answer is the first sub-card
+    expect(screen.getByTestId('fcg-question')).toHaveTextContent('add to the end');
+    await view.unmount();
+
+    mockPrefs = { fcCheckpoint: 0, fcSounds: false, fcHideCarried: true };
+    await render(wrap(<GameScreen />));
+    expect(screen.queryByTestId(`fcg-dim-${carriedPlay!.uuid}`)).toBeNull();
+    expect(screen.getByTestId('fcg-question')).toHaveTextContent('add to the end');
+    expect(screen.getByTestId('fcg-figli')).toBeTruthy();
+  });
+
   test('«Type the answer»: a field instead of the veil, a lenient check and the suggested verdict', async () => {
     const s = setup();
     const deck = s.flashcards.createDeck({ name: 'Words' })!;

@@ -198,6 +198,9 @@ export default function GameScreen() {
   const scrollRef = useRef<ScrollViewInstance>(null);
   const stackY = useRef(0);
   const cardBox = useRef(new Map<string, { y: number; h: number }>());
+  // the card to bring into view when its place is known, and the position that already had its jump
+  const jumpOnLayout = useRef<string | null>(null);
+  const jumpedPos = useRef('');
   const [inView, setInView] = useState(0);
   const viewportH = useRef(0);
   const [tapped, setTapped] = useState<Set<string>>(new Set());
@@ -337,6 +340,12 @@ export default function GameScreen() {
     return { play: p, target, isChild, ...v };
   });
   const isOpen = (i: Item) => stateOf(i.play.user_answer) === 'open';
+  /* A REPLAY starts with the cards already right in the game it comes from marked right (ensurePosition): they
+     are not answered here, so their verdict can't be changed, they are dimmed, and the gear can hide them.
+     Answered here = with a date; carried = 'Correct' without one. */
+  const isReplay = !!games.game(game)?.parent_uuid;
+  const carried = (i: Item) => isReplay && i.play.user_answer === 'Correct' && !i.play.play_date;
+  const shownItems = localPrefs.fcHideCarried ? items.filter((i) => !carried(i)) : items;
   const openItems = items.filter(isOpen);
   const current = openItems.find((i) => i.target === focus) ?? openItems[0] ?? null;
   const total = games.totalPositions(game);
@@ -941,6 +950,16 @@ export default function GameScreen() {
     );
   };
 
+  /* When a position opens and the first card to answer is not the first one of the page (a replay: the cards right
+     in the previous game come first), the page goes to it by itself, like the website's fc_padre_saltato. */
+  /* eslint-disable react-hooks/refs -- set once per position, read in the cards' onLayout: no render depends on it */
+  if (jumpedPos.current !== `${game}:${pos}` && current) {
+    jumpedPos.current = `${game}:${pos}`;
+    jumpOnLayout.current =
+      shownItems[0] && shownItems[0].target !== current.target ? current.target : null;
+  }
+  /* eslint-enable react-hooks/refs */
+
   /** Brings a card of the stack to the middle of the screen (its top, if it is taller than the screen). */
   const jumpTo = (target: string) => {
     const box = cardBox.current.get(target);
@@ -1053,9 +1072,10 @@ export default function GameScreen() {
   /** A card of an already played position: like the open one, with the answer shown and its verdict on top of the buttons. */
   const answeredCard = (it: Item): ReactNode => {
     const st = stateOf(it.play.user_answer);
-    const voted = st === 'correct' || st === 'wrong';
+    const fromBefore = carried(it);
+    const voted = !fromBefore && (st === 'correct' || st === 'wrong');
     const titleOnly = it.play.user_answer === 'Titolo';
-    return (
+    const card = (
       <GameCard key={it.play.uuid} gold={kit.isFavorite(it.target)}>
         {/* as on the open card (and on the website): the star and the pencil also on a card already answered */}
         <CornerFab
@@ -1178,12 +1198,37 @@ export default function GameScreen() {
               {t(st === 'correct' ? 'fc.lbl_corretto' : 'fc.lbl_errato')}
             </Text>
           </Pressable>
+        ) : fromBefore ? (
+          // right in the previous game: shown, not to change here
+          <View
+            testID={`fcg-carried-${it.play.uuid}`}
+            style={{
+              alignSelf: 'flex-start',
+              marginTop: 14,
+              paddingVertical: 8,
+              paddingHorizontal: 14,
+              borderRadius: 11,
+              backgroundColor: th.greenSoft,
+            }}
+          >
+            <Text style={{ color: th.green, fontSize: 13.5, fontWeight: '800' }}>
+              ✓ {t('fc.gm_giusta_prima')}
+            </Text>
+          </View>
         ) : st === 'seen' ? (
           <Text style={{ color: th.text2, fontSize: 13, marginTop: 14 }}>
             {t('fc.gm_solo_vista')}
           </Text>
         ) : null}
       </GameCard>
+    );
+    // right in the previous game: a little dark, it is not part of this replay
+    return fromBefore ? (
+      <View key={it.play.uuid} testID={`fcg-dim-${it.play.uuid}`} style={{ opacity: 0.5 }}>
+        {card}
+      </View>
+    ) : (
+      card
     );
   };
 
@@ -1299,12 +1344,17 @@ export default function GameScreen() {
               stackY.current = e.nativeEvent.layout.y;
             }}
           >
-            {items.map((it) => (
+            {shownItems.map((it) => (
               <View
                 key={it.play.uuid}
                 onLayout={(e) => {
                   const { y, height } = e.nativeEvent.layout;
                   cardBox.current.set(it.target, { y, h: height });
+                  // a position opening with cards above the first one to answer: it comes into view by itself
+                  if (jumpOnLayout.current === it.target) {
+                    jumpOnLayout.current = null;
+                    setTimeout(() => jumpTo(it.target), 30);
+                  }
                 }}
               >
                 {!isOpen(it) ? (

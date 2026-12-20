@@ -173,6 +173,21 @@ export function GameSettingsSheet({
             accessibilityLabel={t('fcv.scr_titolo')}
           />
         </View>
+        {/* a replay: the cards already right in the previous game can be hidden (otherwise they are dimmed) */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ color: ht.text, fontWeight: '700', fontSize: 16 }}>
+              {t('fcv.gs_nascondi_giuste')}
+            </Text>
+            <Text style={{ color: ht.text2, fontSize: 13 }}>{t('fcv.gs_nascondi_giuste_sub')}</Text>
+          </View>
+          <Switch
+            testID="fcg-hide-carried"
+            value={localPrefs.fcHideCarried}
+            onValueChange={(v) => updateLocalPrefs({ fcHideCarried: v })}
+            accessibilityLabel={t('fcv.gs_nascondi_giuste')}
+          />
+        </View>
         {/* la lettura ad alta voce (le impostazioni di lettura del sito): mai, al tocco o da sola */}
         <View style={{ gap: 10 }}>
           <Text style={{ color: ht.text, fontWeight: '700', fontSize: 16 }}>
