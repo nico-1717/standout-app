@@ -5,6 +5,7 @@ import { useTheme, type Theme } from '@/core/theme/ThemeProvider';
 
 import { codeGroups, codeSegments, type CodeSeg } from './codeBlocks';
 import { CODE_BG, CODE_FG, CODE_HEAD_FG, TOKEN_COLORS } from './highlight';
+import { Marked } from './searchMark';
 import { MathView } from './math/MathView';
 import {
   bulletFor,
@@ -87,7 +88,7 @@ export function Runs({
     const t = r as TextRun;
     return (
       <Text key={i} style={markStyle(th, t.m)}>
-        {t.s}
+        <Marked text={t.s} />
       </Text>
     );
   });

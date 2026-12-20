@@ -10,6 +10,7 @@ import { SpeakButton } from '@/ui/SpeakButton';
 import { FLAG_SVGS } from './flagSvgs';
 import { gapParts } from './gap';
 import { langEntry, langName, langVoice } from './langs';
+import { Marked } from '@/features/flashcards/searchMark';
 
 /** The notes' sheet icon (the website's .qa-nota svg). */
 const NOTE_ICON =
@@ -146,7 +147,7 @@ export function VocabCardBody(p: {
               letterSpacing: -0.3,
             }}
           >
-            {p.word}
+            <Marked text={p.word} />
           </Text>
           {p.image ? (
             <View style={{ width: 76 }}>
@@ -166,7 +167,7 @@ export function VocabCardBody(p: {
       <View style={{ gap: 6 }}>
         {label(p.known, p.translation ?? '', 'a')}
         <Text testID={`${p.testID}-translation`} style={{ color: th.text, fontSize: 17 }}>
-          {p.translation?.trim() ? p.translation : '—'}
+          {p.translation?.trim() ? <Marked text={p.translation} /> : '—'}
         </Text>
         {meaning ? (
           <View

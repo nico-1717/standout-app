@@ -85,6 +85,7 @@ import { HoIcon } from '@/features/home/HomeKit';
 import { localToday } from '@/features/tasks/groups';
 import { Card, PrimaryButton, TextButton } from '@/ui/kit';
 import { haptic } from '@/ui/motion';
+import { Marked, markWords, SearchMarkContext } from '@/features/flashcards/searchMark';
 
 const preview = (raw: string | null): string => {
   const t = plainText(raw);
@@ -823,1428 +824,1439 @@ export default function DeckScreen() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: th.bg }}>
-      <View
-        style={{
-          // la pagina è un foglio: l'area sicura in alto è già in parte coperta, non va contata due volte
-          paddingTop: Math.max(insets.top - 20, 12),
-          paddingBottom: 10,
-          paddingHorizontal: 14,
-          gap: 10,
-          backgroundColor: th.headerGlass,
-          borderBottomWidth: 0.5,
-          borderBottomColor: th.hairline,
-        }}
-      >
-        <Pressable
-          testID="fcd-hero-tap"
-          accessibilityRole={virtual ? undefined : 'button'}
-          accessibilityLabel={virtual ? undefined : t('fc.vis_colore_categoria')}
-          disabled={virtual}
-          onPress={() => setQuick('color')}
+    // the searched words are highlighted in the cards and folder names below (the website's fcEvidenziaIn)
+    <SearchMarkContext.Provider value={markWords(text)}>
+      <View style={{ flex: 1, backgroundColor: th.bg }}>
+        <View
+          style={{
+            // la pagina è un foglio: l'area sicura in alto è già in parte coperta, non va contata due volte
+            paddingTop: Math.max(insets.top - 20, 12),
+            paddingBottom: 10,
+            paddingHorizontal: 14,
+            gap: 10,
+            backgroundColor: th.headerGlass,
+            borderBottomWidth: 0.5,
+            borderBottomColor: th.hairline,
+          }}
         >
-          <LinearGradient
-            testID="fcd-hero"
-            colors={[tone.light, tone.color, tone.dark]}
-            locations={[0, 0.55, 1]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={{
-              alignSelf: 'stretch',
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 10,
-              paddingVertical: 8,
-              paddingHorizontal: 14,
-              borderRadius: 16,
-              boxShadow: `0 8px 20px -8px ${tone.line}, inset 0 1px 0 rgba(255,255,255,.25)`,
-            }}
+          <Pressable
+            testID="fcd-hero-tap"
+            accessibilityRole={virtual ? undefined : 'button'}
+            accessibilityLabel={virtual ? undefined : t('fc.vis_colore_categoria')}
+            disabled={virtual}
+            onPress={() => setQuick('color')}
           >
-            <Pressable
-              testID="fcd-hero-icon"
-              accessibilityRole={virtual ? undefined : 'button'}
-              accessibilityLabel={virtual ? undefined : t('fc.dk_icona')}
-              disabled={virtual}
-              hitSlop={6}
-              onPress={() => setQuick('icon')}
+            <LinearGradient
+              testID="fcd-hero"
+              colors={[tone.light, tone.color, tone.dark]}
+              locations={[0, 0.55, 1]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
               style={{
-                width: 34,
-                height: 34,
-                borderRadius: 10,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: 'rgba(255,255,255,.22)',
-              }}
-            >
-              <DeckIcon name={deckIcon(deck)} color="#fff" size={19} />
-            </Pressable>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text
-                style={{
-                  color: 'rgba(255,255,255,.78)',
-                  fontSize: 10,
-                  fontWeight: '800',
-                  letterSpacing: 1,
-                  textTransform: 'uppercase',
-                }}
-              >
-                {t('vocab.cat_categoria')}
-                {examLine ? `  ·  ${examLine}` : ''}
-              </Text>
-              {renaming !== null ? (
-                <TextInput
-                  testID="fcd-hero-name-input"
-                  value={renaming}
-                  onChangeText={setRenaming}
-                  autoFocus
-                  selectTextOnFocus
-                  maxLength={120}
-                  returnKeyType="done"
-                  onSubmitEditing={saveRename}
-                  onBlur={saveRename}
-                  style={{
-                    color: '#fff',
-                    fontSize: 16,
-                    fontWeight: '800',
-                    letterSpacing: -0.2,
-                    padding: 0,
-                    paddingHorizontal: 4,
-                    marginHorizontal: -4,
-                    borderRadius: 6,
-                    backgroundColor: 'rgba(255,255,255,.18)',
-                  }}
-                />
-              ) : (
-                <Text
-                  testID="fcd-hero-name"
-                  numberOfLines={1}
-                  accessibilityRole={virtual ? undefined : 'button'}
-                  accessibilityHint={virtual ? undefined : t('fc.vis_rinomina')}
-                  onPress={virtual ? undefined : () => setRenaming(deck.name)}
-                  style={{ color: '#fff', fontSize: 16, fontWeight: '800', letterSpacing: -0.2 }}
-                >
-                  {deckName}
-                </Text>
-              )}
-              {virtual ? null : linkedPrj ? (
-                <Pressable
-                  testID="fcd-project"
-                  accessibilityRole="button"
-                  accessibilityLabel={linkedPrj.leaf}
-                  onPress={() =>
-                    router.push({ pathname: '/projects', params: { id: linkedPrj.uuid } })
-                  }
-                  style={{ ...chipStyle, opacity: linkedPrj.via ? 0.85 : 1 }}
-                >
-                  <Glyph name="folder" size={11} color="#fff" stroke={2.6} />
-                  {linkedPrj.anc ? (
-                    <Text numberOfLines={1} style={{ ...chipText, opacity: 0.72, flexShrink: 1 }}>
-                      {linkedPrj.anc}
-                      {'  •'}
-                    </Text>
-                  ) : null}
-                  <Text numberOfLines={1} style={{ ...chipText, flexShrink: 1 }}>
-                    {linkedPrj.leaf}
-                  </Text>
-                </Pressable>
-              ) : vocab ? null : (
-                <Pressable
-                  testID="fcd-project-link"
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setLinkProblem(null);
-                    setLinkOpen(true);
-                  }}
-                  style={{
-                    ...chipStyle,
-                    borderWidth: 1,
-                    borderStyle: 'dashed',
-                    borderColor: 'rgba(255,255,255,.55)',
-                    backgroundColor: 'rgba(255,255,255,.16)',
-                  }}
-                >
-                  <Glyph name="plus" size={11} color="#fff" stroke={2.6} />
-                  <Text style={chipText}>{t('fc.vis_collega_progetto')}</Text>
-                </Pressable>
-              )}
-            </View>
-            <View
-              style={{
-                paddingVertical: 5,
-                paddingHorizontal: 10,
-                borderRadius: 99,
-                backgroundColor: 'rgba(255,255,255,.22)',
-              }}
-            >
-              <Text
-                testID="fcd-count"
-                style={{
-                  color: '#fff',
-                  fontSize: 11.5,
-                  fontWeight: '800',
-                  fontVariant: ['tabular-nums'],
-                }}
-              >
-                {data.branchCards === 1
-                  ? t('fc.vis_una_carta_n')
-                  : t('fc.vis_n_carte', { n: data.branchCards })}
-              </Text>
-            </View>
-            <Pressable
-              testID="fcd-history"
-              accessibilityRole="button"
-              accessibilityLabel={t('fc.vis_partite_mazzo')}
-              hitSlop={6}
-              onPress={() =>
-                router.push(
-                  course ? { pathname: '/fc-history', params: { course } } : '/fc-history',
-                )
-              }
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: 19,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: 'rgba(255,255,255,.22)',
-                borderWidth: 0.5,
-                borderColor: 'rgba(255,255,255,.35)',
-              }}
-            >
-              <Glyph name="clock" size={19} color="#fff" stroke={2.2} />
-              {data.games > 0 ? (
-                <View
-                  style={{
-                    position: 'absolute',
-                    top: -7,
-                    right: -7,
-                    minWidth: 20,
-                    height: 20,
-                    borderRadius: 10,
-                    paddingHorizontal: 5,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: '#FF9F0A',
-                    borderWidth: 1.5,
-                    borderColor: tone.color,
-                  }}
-                >
-                  <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>
-                    {data.games > 99 ? '99+' : data.games}
-                  </Text>
-                </View>
-              ) : null}
-            </Pressable>
-          </LinearGradient>
-        </Pressable>
-
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ alignItems: 'center', gap: 3, paddingRight: 8 }}
-            style={{ flex: 1 }}
-          >
-            <Pressable
-              testID="fcd-crumb-home"
-              accessibilityRole="button"
-              accessibilityLabel={t('fc.cfc_tutte')}
-              hitSlop={6}
-              onPress={() =>
-                course
-                  ? router.dismissTo({ pathname: '/lang-course', params: { id: course } })
-                  : router.dismissTo('/flashcards')
-              }
-              style={{ width: 26, height: 26, alignItems: 'center', justifyContent: 'center' }}
-            >
-              <Glyph name="home" size={15} color={th.text2} />
-            </Pressable>
-            {crumbs.map((c) => (
-              <View key={c.uuid} style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                <Text style={{ color: th.text3, fontSize: 13, fontWeight: '600' }}>›</Text>
-                <Pressable
-                  testID={`fcd-crumb-${c.uuid}`}
-                  accessibilityRole="button"
-                  onPress={() => open(c)}
-                >
-                  <Text
-                    style={{
-                      color: rgba(c.color, 1),
-                      fontSize: 13.5,
-                      fontWeight: '800',
-                      paddingVertical: 5,
-                      paddingHorizontal: 4,
-                    }}
-                  >
-                    {c.name}
-                  </Text>
-                </Pressable>
-              </View>
-            ))}
-            <Text style={{ color: th.text3, fontSize: 13, fontWeight: '600' }}>›</Text>
-            <View
-              style={{
-                paddingVertical: 5,
-                paddingHorizontal: 11,
-                borderRadius: 99,
-                backgroundColor: tone.soft,
-              }}
-            >
-              <Text
-                testID="fcd-crumb-current"
-                style={{ color: tone.color, fontSize: 13.5, fontWeight: '800' }}
-              >
-                {deckName}
-              </Text>
-            </View>
-            {virtual ? null : (
-              <Pressable
-                testID="fcd-crumb-edit"
-                accessibilityRole="button"
-                accessibilityLabel={t('fc.vis_cambia_padre')}
-                hitSlop={6}
-                onPress={() => setQuick('parent')}
-                style={{ width: 30, height: 30, alignItems: 'center', justifyContent: 'center' }}
-              >
-                <Glyph name="pencil" size={16} color={th.text2} stroke={2.2} />
-              </Pressable>
-            )}
-          </ScrollView>
-          <RoundBtn
-            th={th}
-            testID="fcd-settings"
-            label={t('fc.vis_impostazioni')}
-            glyph="gear"
-            active={sheet}
-            dot={
-              localPrefs.fcFullCards || localPrefs.fcFullExamples || filter !== 'all'
-                ? tone.color
-                : undefined
-            }
-            onPress={() => setSheet(true)}
-          />
-          {virtual ? null : (
-            <RoundBtn
-              th={th}
-              testID="fcd-add-card"
-              label={t('fc.app_aggiungi_carta')}
-              glyph="plus"
-              tone={{ from: '#FFAA4D', to: '#FF6B2C', shadow: 'rgba(255,122,26,.6)' }}
-              onPress={() =>
-                // a word is added in the same page as its editing, as on the website
-                vocab
-                  ? router.push({ pathname: '/lang-word', params: { deck: id } })
-                  : router.push({ pathname: '/fc-card', params: { deck: id } })
-              }
-            />
-          )}
-          <RoundBtn
-            th={th}
-            testID="fcd-play"
-            label={t('fc.cg_gioca')}
-            tone={{ from: tone.light, to: tone.dark, shadow: tone.line }}
-            onPress={playHere}
-          >
-            <Glyph name="play" size={16} color="#fff" fill="#fff" stroke={1.5} />
-          </RoundBtn>
-        </View>
-
-        {selecting ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Pressable
-              testID="fcd-select-cancel"
-              accessibilityRole="button"
-              accessibilityLabel={t('fc.vis_annulla_sel')}
-              onPress={stopSelecting}
-              style={{
-                width: 34,
-                height: 34,
-                borderRadius: 17,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: th.surface2,
-              }}
-            >
-              <Glyph name="close" size={15} color={th.text2} stroke={2.6} />
-            </Pressable>
-            <Pressable
-              testID="fcd-select-all"
-              accessibilityRole="button"
-              onPress={() =>
-                setPicked(
-                  picked.size === cards.length ? new Set() : new Set(cards.map((c) => c.uuid)),
-                )
-              }
-              style={{
-                paddingVertical: 8,
-                paddingHorizontal: 13,
-                borderRadius: 99,
-                backgroundColor: th.surface2,
-              }}
-            >
-              <Text style={{ color: th.text, fontSize: 12.5, fontWeight: '800' }}>
-                {t('vocab.vi_tutte')}
-              </Text>
-            </Pressable>
-            <View
-              style={{
-                paddingVertical: 7,
-                paddingHorizontal: 12,
-                borderRadius: 99,
-                backgroundColor: tone.color,
-              }}
-            >
-              <Text
-                testID="fcd-picked"
-                style={{
-                  color: '#fff',
-                  fontSize: 12.5,
-                  fontWeight: '800',
-                  fontVariant: ['tabular-nums'],
-                }}
-              >
-                {picked.size}
-              </Text>
-            </View>
-            {picked.size ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 6, alignItems: 'center' }}
-                style={{ flex: 1 }}
-              >
-                {(
-                  [
-                    ['move', 'fcd-bulk-move', t('vocab.cat_sposta_attr'), false],
-                    ['join', 'fcd-bulk-join', t('vocab.vi_unisci'), false],
-                    ['delete', 'fcd-bulk-delete', t('comune.elimina'), true],
-                  ] as const
-                )
-                  // joining cards under a father exists only in study
-                  .filter(([key]) => !(vocab && key === 'join'))
-                  .map(([key, tid, label, danger]) => (
-                    <Pressable
-                      key={key}
-                      testID={tid}
-                      accessibilityRole="button"
-                      onPress={() => setBulk(bulk === key ? null : key)}
-                      style={{
-                        paddingVertical: 8,
-                        paddingHorizontal: 12,
-                        borderRadius: 99,
-                        backgroundColor:
-                          bulk === key
-                            ? danger
-                              ? th.red
-                              : tone.color
-                            : danger
-                              ? rgba(th.red, 0.14)
-                              : rgba(th.blue, 0.14),
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 12.5,
-                          fontWeight: '800',
-                          color: bulk === key ? '#fff' : danger ? th.red : th.blue,
-                        }}
-                      >
-                        {label}
-                      </Text>
-                    </Pressable>
-                  ))}
-              </ScrollView>
-            ) : null}
-          </View>
-        ) : null}
-
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <View
-            style={{
-              flex: 1,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 8,
-              backgroundColor: th.surface2,
-              borderRadius: 18,
-              height: 36,
-              paddingHorizontal: 12,
-            }}
-          >
-            <Glyph name="search" size={15} color={th.text3} stroke={2.3} />
-            <TextInput
-              testID="fcd-search"
-              value={text}
-              onChangeText={setText}
-              placeholder={t('fc.vis_cerca')}
-              placeholderTextColor={th.text3}
-              autoCorrect={false}
-              clearButtonMode="while-editing"
-              style={{
-                flex: 1,
-                color: th.text,
-                fontSize: 14,
-                fontWeight: '600',
-                paddingVertical: 0,
-              }}
-            />
-          </View>
-          {perLevel.size ? (
-            <Pressable
-              testID="fcd-level"
-              accessibilityRole="button"
-              accessibilityLabel={t('fcv.vis_livello')}
-              onPress={() => setMenu('level')}
-              style={{
-                maxWidth: 140,
+                alignSelf: 'stretch',
                 flexDirection: 'row',
                 alignItems: 'center',
-                gap: 7,
-                height: 36,
-                paddingLeft: 12,
-                paddingRight: 11,
-                borderRadius: 18,
-                backgroundColor: th.surface2,
+                gap: 10,
+                paddingVertical: 8,
+                paddingHorizontal: 14,
+                borderRadius: 16,
+                boxShadow: `0 8px 20px -8px ${tone.line}, inset 0 1px 0 rgba(255,255,255,.25)`,
               }}
             >
-              <View
+              <Pressable
+                testID="fcd-hero-icon"
+                accessibilityRole={virtual ? undefined : 'button'}
+                accessibilityLabel={virtual ? undefined : t('fc.dk_icona')}
+                disabled={virtual}
+                hitSlop={6}
+                onPress={() => setQuick('icon')}
                 style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: 4,
-                  backgroundColor: level.length === 1 ? LEVEL_COLORS[level[0]!] : 'transparent',
-                  marginLeft: -2,
-                  display: level.length === 1 ? 'flex' : 'none',
-                }}
-              />
-              {level.length > 1 ? (
-                <View style={{ flexDirection: 'row', marginLeft: -2 }}>
-                  {level.slice(0, 3).map((l, i) => (
-                    <View
-                      key={l}
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: 4,
-                        marginLeft: i ? -2 : 0,
-                        backgroundColor: LEVEL_COLORS[l],
-                      }}
-                    />
-                  ))}
-                </View>
-              ) : null}
-              <Text
-                testID="fcd-level-label"
-                numberOfLines={1}
-                style={{ flexShrink: 1, color: th.text, fontSize: 13, fontWeight: '700' }}
-              >
-                {level.length === 1
-                  ? t(`fcv.liv_${level[0]}`)
-                  : level.length
-                    ? t('fc.vis_n_livelli', { n: level.length })
-                    : t('fc.vis_tutti_livelli')}
-              </Text>
-              <View style={{ transform: [{ rotate: '90deg' }] }}>
-                <Glyph name="chev" size={12} color={th.text2} stroke={2.6} />
-              </View>
-            </Pressable>
-          ) : null}
-          <ToolBtn
-            th={th}
-            testID="fcd-sort"
-            label={`${t('fc.vis_ordina')}: ${t(SORT_LABELS[sort])}`}
-            glyph="sort"
-            dot={sort !== 'position' ? tone.color : undefined}
-            onPress={() => setMenu('sort')}
-          />
-          <ToolBtn
-            th={th}
-            testID="fcd-select"
-            label={selecting ? t('fc.vis_annulla_sel') : t('vocab.vi_seleziona')}
-            glyph="checkbox"
-            active={selecting}
-            onPress={() => (selecting ? stopSelecting() : setSelecting(true))}
-          />
-        </View>
-      </View>
-
-      <ScrollView
-        contentContainerStyle={{ padding: 14, paddingBottom: insets.bottom + 96, gap: 14 }}
-        keyboardShouldPersistTaps="handled"
-      >
-        {virtual ? null : noteOpen || hasNote ? (
-          <View
-            testID="fcd-note-card"
-            style={{
-              padding: 14,
-              paddingTop: 12,
-              borderRadius: 16,
-              gap: 6,
-              backgroundColor: noteBg,
-              borderWidth: 0.75,
-              borderColor: 'rgba(224,168,0,.32)',
-              boxShadow: '0 6px 18px -12px rgba(0,0,0,.25)',
-            }}
-          >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View
-                style={{
-                  width: 26,
-                  height: 26,
-                  borderRadius: 8,
+                  width: 34,
+                  height: 34,
+                  borderRadius: 10,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  backgroundColor: 'rgba(224,168,0,.2)',
+                  backgroundColor: 'rgba(255,255,255,.22)',
                 }}
               >
-                <Glyph name="note" size={15} color="#B38600" />
-              </View>
-              <Text
-                style={{
-                  flex: 1,
-                  color: '#B38600',
-                  fontSize: 12,
-                  fontWeight: '800',
-                  letterSpacing: 0.5,
-                  textTransform: 'uppercase',
-                }}
-              >
-                {t('fc.dn_titolo')}
-              </Text>
-              {hasNote && !noteOpen && !rich ? (
-                <Pressable
-                  testID="fcd-note-edit"
-                  accessibilityRole="button"
-                  accessibilityLabel={t('comune.modifica')}
-                  hitSlop={8}
-                  onPress={() => setNoteOpen(true)}
+                <DeckIcon name={deckIcon(deck)} color="#fff" size={19} />
+              </Pressable>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
                   style={{
-                    width: 30,
-                    height: 30,
-                    borderRadius: 15,
-                    alignItems: 'center',
-                    justifyContent: 'center',
+                    color: 'rgba(255,255,255,.78)',
+                    fontSize: 10,
+                    fontWeight: '800',
+                    letterSpacing: 1,
+                    textTransform: 'uppercase',
                   }}
                 >
-                  <Glyph name="pencil" size={16} color={th.text2} stroke={2.2} />
-                </Pressable>
-              ) : null}
-            </View>
-            {rich || (hasNote && !noteOpen) ? (
-              <>
-                {rich ? (
-                  <Text testID="fcd-note-rich" style={{ color: th.text2, fontSize: 13 }}>
-                    {t('fc.app_note_ricche')}
+                  {t('vocab.cat_categoria')}
+                  {examLine ? `  ·  ${examLine}` : ''}
+                </Text>
+                {renaming !== null ? (
+                  <TextInput
+                    testID="fcd-hero-name-input"
+                    value={renaming}
+                    onChangeText={setRenaming}
+                    autoFocus
+                    selectTextOnFocus
+                    maxLength={120}
+                    returnKeyType="done"
+                    onSubmitEditing={saveRename}
+                    onBlur={saveRename}
+                    style={{
+                      color: '#fff',
+                      fontSize: 16,
+                      fontWeight: '800',
+                      letterSpacing: -0.2,
+                      padding: 0,
+                      paddingHorizontal: 4,
+                      marginHorizontal: -4,
+                      borderRadius: 6,
+                      backgroundColor: 'rgba(255,255,255,.18)',
+                    }}
+                  />
+                ) : (
+                  <Text
+                    testID="fcd-hero-name"
+                    numberOfLines={1}
+                    accessibilityRole={virtual ? undefined : 'button'}
+                    accessibilityHint={virtual ? undefined : t('fc.vis_rinomina')}
+                    onPress={virtual ? undefined : () => setRenaming(deck.name)}
+                    style={{ color: '#fff', fontSize: 16, fontWeight: '800', letterSpacing: -0.2 }}
+                  >
+                    {deckName}
                   </Text>
-                ) : null}
-                {/* shortened, the note scrolls inside its box (no need to open it all) */}
-                <View>
-                  <ScrollView
-                    testID="fcd-note-scroll"
-                    style={noteLong && !noteAll ? { maxHeight: NOTE_SHORT_H } : null}
-                    scrollEnabled={noteLong && !noteAll}
-                    nestedScrollEnabled
-                    showsVerticalScrollIndicator={noteLong && !noteAll}
-                    scrollEventThrottle={32}
-                    onScroll={(e) => {
-                      const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-                      setNoteAtEnd(
-                        contentOffset.y + layoutMeasurement.height >= contentSize.height - 4,
-                      );
-                    }}
-                  >
-                    <Text
-                      testID="fcd-note-text"
-                      onPress={rich ? undefined : () => setNoteOpen(true)}
-                      onLayout={(e) => {
-                        if (e.nativeEvent.layout.height > NOTE_SHORT_H + 12)
-                          setLongNote(deck.notes ?? '');
-                      }}
-                      style={{ color: th.text, fontSize: 14.5, lineHeight: 21 }}
-                    >
-                      {rich ? noteText(deck.notes ?? '') : (deck.notes ?? '')}
-                    </Text>
-                  </ScrollView>
-                  {noteLong && !noteAll && !noteAtEnd ? (
-                    <LinearGradient
-                      pointerEvents="none"
-                      colors={[rgba(noteBg, 0), noteBg]}
-                      style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 48 }}
-                    />
-                  ) : null}
-                </View>
-                {noteLong ? (
+                )}
+                {virtual ? null : linkedPrj ? (
                   <Pressable
-                    testID={noteAll ? 'fcd-note-less' : 'fcd-note-more'}
+                    testID="fcd-project"
                     accessibilityRole="button"
-                    hitSlop={6}
-                    onPress={() => {
-                      setNoteAll(!noteAll);
-                      setNoteAtEnd(false);
-                    }}
-                    style={{ alignSelf: 'flex-start', paddingVertical: 4 }}
+                    accessibilityLabel={linkedPrj.leaf}
+                    onPress={() =>
+                      router.push({ pathname: '/projects', params: { id: linkedPrj.uuid } })
+                    }
+                    style={{ ...chipStyle, opacity: linkedPrj.via ? 0.85 : 1 }}
                   >
-                    <Text style={{ color: '#B38600', fontSize: 13, fontWeight: '800' }}>
-                      {t(noteAll ? 'fc.dn_mostra_meno' : 'fc.dn_mostra_tutto')}
+                    <Glyph name="folder" size={11} color="#fff" stroke={2.6} />
+                    {linkedPrj.anc ? (
+                      <Text numberOfLines={1} style={{ ...chipText, opacity: 0.72, flexShrink: 1 }}>
+                        {linkedPrj.anc}
+                        {'  •'}
+                      </Text>
+                    ) : null}
+                    <Text numberOfLines={1} style={{ ...chipText, flexShrink: 1 }}>
+                      {linkedPrj.leaf}
                     </Text>
                   </Pressable>
-                ) : null}
-              </>
-            ) : (
-              <TextInput
-                testID="fcd-note"
-                value={note ?? deck.notes ?? ''}
-                onChangeText={setNote}
-                onBlur={() => {
-                  saveNote();
-                  setNoteOpen(false);
-                }}
-                multiline
-                autoFocus={!hasNote}
-                placeholder={t('fc.dn_placeholder')}
-                placeholderTextColor={th.text3}
+                ) : vocab ? null : (
+                  <Pressable
+                    testID="fcd-project-link"
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setLinkProblem(null);
+                      setLinkOpen(true);
+                    }}
+                    style={{
+                      ...chipStyle,
+                      borderWidth: 1,
+                      borderStyle: 'dashed',
+                      borderColor: 'rgba(255,255,255,.55)',
+                      backgroundColor: 'rgba(255,255,255,.16)',
+                    }}
+                  >
+                    <Glyph name="plus" size={11} color="#fff" stroke={2.6} />
+                    <Text style={chipText}>{t('fc.vis_collega_progetto')}</Text>
+                  </Pressable>
+                )}
+              </View>
+              <View
                 style={{
-                  color: th.text,
-                  fontSize: 14.5,
-                  lineHeight: 21,
-                  minHeight: 44,
-                  textAlignVertical: 'top',
+                  paddingVertical: 5,
+                  paddingHorizontal: 10,
+                  borderRadius: 99,
+                  backgroundColor: 'rgba(255,255,255,.22)',
                 }}
-              />
-            )}
-          </View>
-        ) : (
-          <Pressable
-            testID="fcd-note-add"
-            accessibilityRole="button"
-            onPress={() => setNoteOpen(true)}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 8,
-              paddingVertical: 10,
-              paddingHorizontal: 14,
-              borderRadius: 14,
-              borderWidth: 1.5,
-              borderStyle: 'dashed',
-              borderColor: rgba(deck.color, 0.4),
-            }}
-          >
-            <Glyph name="note" size={18} color={deck.color} />
-            <Text style={{ color: th.text2, fontSize: 13.5, fontWeight: '700' }}>
-              {t('fc.dn_aggiungi')}
-            </Text>
-          </Pressable>
-        )}
-
-        {shownKids.length || subOpen ? (
-          <View style={{ gap: 10 }}>
-            <View
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 }}
-            >
-              <Glyph name="folder" size={13} color={th.text3} />
-              {tag(t('fc.cfc_f_sottocategorie'))}
-            </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-              {shownKids.map((k) => (
-                <Pressable
-                  key={k.uuid}
-                  testID={`fcd-kid-${k.uuid}`}
-                  accessibilityRole="button"
-                  onPress={() => open(k)}
-                  style={({ pressed }) => ({
-                    width: '48%',
-                    flexGrow: 1,
-                    borderRadius: 16,
-                    overflow: 'hidden',
-                    backgroundColor: th.surface,
-                    paddingHorizontal: 14,
-                    paddingTop: 18,
-                    paddingBottom: 12,
-                    boxShadow: shadow,
-                    transform: [{ scale: pressed ? 0.96 : 1 }],
-                  })}
+              >
+                <Text
+                  testID="fcd-count"
+                  style={{
+                    color: '#fff',
+                    fontSize: 11.5,
+                    fontWeight: '800',
+                    fontVariant: ['tabular-nums'],
+                  }}
                 >
+                  {data.branchCards === 1
+                    ? t('fc.vis_una_carta_n')
+                    : t('fc.vis_n_carte', { n: data.branchCards })}
+                </Text>
+              </View>
+              <Pressable
+                testID="fcd-history"
+                accessibilityRole="button"
+                accessibilityLabel={t('fc.vis_partite_mazzo')}
+                hitSlop={6}
+                onPress={() =>
+                  router.push(
+                    course ? { pathname: '/fc-history', params: { course } } : '/fc-history',
+                  )
+                }
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 19,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: 'rgba(255,255,255,.22)',
+                  borderWidth: 0.5,
+                  borderColor: 'rgba(255,255,255,.35)',
+                }}
+              >
+                <Glyph name="clock" size={19} color="#fff" stroke={2.2} />
+                {data.games > 0 ? (
                   <View
                     style={{
                       position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      height: 4,
-                      backgroundColor: k.color,
-                    }}
-                  />
-                  <View
-                    style={{
-                      width: 32,
-                      height: 32,
+                      top: -7,
+                      right: -7,
+                      minWidth: 20,
+                      height: 20,
                       borderRadius: 10,
+                      paddingHorizontal: 5,
                       alignItems: 'center',
                       justifyContent: 'center',
-                      backgroundColor: rgba(k.color, 0.16),
-                      marginBottom: 10,
+                      backgroundColor: '#FF9F0A',
+                      borderWidth: 1.5,
+                      borderColor: tone.color,
                     }}
                   >
-                    <DeckIcon name={deckIcon(k)} color={k.color} size={16} />
-                  </View>
-                  <Text
-                    numberOfLines={2}
-                    style={{
-                      color: th.text,
-                      fontSize: 14.5,
-                      fontWeight: '800',
-                      letterSpacing: -0.15,
-                      minHeight: 37,
-                      marginBottom: 9,
-                    }}
-                  >
-                    {k.name}
-                  </Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                    <Glyph name="card" size={12} color={th.text2} />
-                    <Text
-                      style={{
-                        color: th.text2,
-                        fontSize: 11.5,
-                        fontWeight: '700',
-                        fontVariant: ['tabular-nums'],
-                      }}
-                    >
-                      {counts.get(k.uuid) ?? 0}
+                    <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>
+                      {data.games > 99 ? '99+' : data.games}
                     </Text>
                   </View>
-                </Pressable>
-              ))}
-            </View>
-            {subOpen ? (
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TextInput
-                  testID="fcd-sub-input"
-                  autoFocus
-                  value={sub}
-                  onChangeText={setSub}
-                  placeholder={t('fc.cfc_aggiungi_sottocategoria')}
-                  placeholderTextColor={th.text3}
-                  returnKeyType="done"
-                  onSubmitEditing={addSub}
-                  style={{
-                    flex: 1,
-                    backgroundColor: th.surface,
-                    borderRadius: 12,
-                    borderWidth: 1,
-                    borderColor: th.hairline,
-                    paddingHorizontal: 14,
-                    paddingVertical: 11,
-                    color: th.text,
-                    fontSize: 16,
-                  }}
-                />
-                <View style={{ width: 96 }}>
-                  <PrimaryButton
-                    testID="fcd-sub-add"
-                    label={t('vocab.cat_aggiungi')}
-                    disabled={!sub.trim()}
-                    onPress={addSub}
-                  />
-                </View>
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-        {!subOpen && !virtual ? (
-          <Pressable
-            testID="fcd-sub-new"
-            accessibilityRole="button"
-            onPress={() => setSubOpen(true)}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 }}
-          >
-            <Glyph name="plus" size={14} color={tone.color} />
-            <Text style={{ color: tone.color, fontSize: 13, fontWeight: '800' }}>
-              {t('fc.cfc_sotto_categoria')}
-            </Text>
+                ) : null}
+              </Pressable>
+            </LinearGradient>
           </Pressable>
-        ) : null}
 
-        <View style={{ gap: 10 }}>
-          <View
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 }}
-          >
-            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tone.color }} />
-            <Text
-              testID="fcd-shown"
-              style={{ flex: 1, color: th.text2, fontSize: 13, fontWeight: '700' }}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ alignItems: 'center', gap: 3, paddingRight: 8 }}
+              style={{ flex: 1 }}
             >
-              {t(cards.length === 1 ? 'fc.vis_una_carta_mostrata' : 'fc.vis_n_carte_mostrate', {
-                n: cards.length,
-              }).replace(/<[^>]+>/g, '')}
-            </Text>
-            {filter !== 'all' && !virtual ? (
-              // the filter chosen in the settings, in sight: a tap shows every card again
               <Pressable
-                testID="fcd-filter-chip"
+                testID="fcd-crumb-home"
                 accessibilityRole="button"
-                accessibilityHint={t('fc.vis_tutte_carte')}
-                onPress={() => updateLocalPrefs({ fcViewStatus: 'all' })}
+                accessibilityLabel={t('fc.cfc_tutte')}
                 hitSlop={6}
+                onPress={() =>
+                  course
+                    ? router.dismissTo({ pathname: '/lang-course', params: { id: course } })
+                    : router.dismissTo('/flashcards')
+                }
+                style={{ width: 26, height: 26, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <Glyph name="home" size={15} color={th.text2} />
+              </Pressable>
+              {crumbs.map((c) => (
+                <View key={c.uuid} style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                  <Text style={{ color: th.text3, fontSize: 13, fontWeight: '600' }}>›</Text>
+                  <Pressable
+                    testID={`fcd-crumb-${c.uuid}`}
+                    accessibilityRole="button"
+                    onPress={() => open(c)}
+                  >
+                    <Text
+                      style={{
+                        color: rgba(c.color, 1),
+                        fontSize: 13.5,
+                        fontWeight: '800',
+                        paddingVertical: 5,
+                        paddingHorizontal: 4,
+                      }}
+                    >
+                      {c.name}
+                    </Text>
+                  </Pressable>
+                </View>
+              ))}
+              <Text style={{ color: th.text3, fontSize: 13, fontWeight: '600' }}>›</Text>
+              <View
                 style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 6,
                   paddingVertical: 5,
-                  paddingHorizontal: 10,
-                  borderRadius: 999,
-                  backgroundColor: `${tone.color}26`,
+                  paddingHorizontal: 11,
+                  borderRadius: 99,
+                  backgroundColor: tone.soft,
                 }}
               >
-                <Text style={{ color: tone.color, fontSize: 13, fontWeight: '800' }}>
-                  {t(STATUS_LABELS[filter])}
+                <Text
+                  testID="fcd-crumb-current"
+                  style={{ color: tone.color, fontSize: 13.5, fontWeight: '800' }}
+                >
+                  {deckName}
                 </Text>
-                <Text style={{ color: tone.color, fontSize: 13, fontWeight: '800' }}>✕</Text>
-              </Pressable>
-            ) : null}
-          </View>
-          {hidden > 0 ? (
-            <Pressable
-              testID="fcd-hidden"
-              accessibilityRole="button"
-              onPress={() => updateLocalPrefs({ fcViewStatus: 'all' })}
-              style={{ paddingHorizontal: 4 }}
+              </View>
+              {virtual ? null : (
+                <Pressable
+                  testID="fcd-crumb-edit"
+                  accessibilityRole="button"
+                  accessibilityLabel={t('fc.vis_cambia_padre')}
+                  hitSlop={6}
+                  onPress={() => setQuick('parent')}
+                  style={{ width: 30, height: 30, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Glyph name="pencil" size={16} color={th.text2} stroke={2.2} />
+                </Pressable>
+              )}
+            </ScrollView>
+            <RoundBtn
+              th={th}
+              testID="fcd-settings"
+              label={t('fc.vis_impostazioni')}
+              glyph="gear"
+              active={sheet}
+              dot={
+                localPrefs.fcFullCards || localPrefs.fcFullExamples || filter !== 'all'
+                  ? tone.color
+                  : undefined
+              }
+              onPress={() => setSheet(true)}
+            />
+            {virtual ? null : (
+              <RoundBtn
+                th={th}
+                testID="fcd-add-card"
+                label={t('fc.app_aggiungi_carta')}
+                glyph="plus"
+                tone={{ from: '#FFAA4D', to: '#FF6B2C', shadow: 'rgba(255,122,26,.6)' }}
+                onPress={() =>
+                  // a word is added in the same page as its editing, as on the website
+                  vocab
+                    ? router.push({ pathname: '/lang-word', params: { deck: id } })
+                    : router.push({ pathname: '/fc-card', params: { deck: id } })
+                }
+              />
+            )}
+            <RoundBtn
+              th={th}
+              testID="fcd-play"
+              label={t('fc.cg_gioca')}
+              tone={{ from: tone.light, to: tone.dark, shadow: tone.line }}
+              onPress={playHere}
             >
-              <Text style={{ color: th.text2, fontSize: 13 }}>
-                {hidden === 1
-                  ? t('fc.vis_nascosta_filtro')
-                  : t('fc.vis_nascoste_filtro', { n: hidden })}
-                {' · '}
-                <Text style={{ color: tone.color, fontWeight: '800' }}>
-                  {t('fc.vis_tutte_carte')}
+              <Glyph name="play" size={16} color="#fff" fill="#fff" stroke={1.5} />
+            </RoundBtn>
+          </View>
+
+          {selecting ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Pressable
+                testID="fcd-select-cancel"
+                accessibilityRole="button"
+                accessibilityLabel={t('fc.vis_annulla_sel')}
+                onPress={stopSelecting}
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 17,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: th.surface2,
+                }}
+              >
+                <Glyph name="close" size={15} color={th.text2} stroke={2.6} />
+              </Pressable>
+              <Pressable
+                testID="fcd-select-all"
+                accessibilityRole="button"
+                onPress={() =>
+                  setPicked(
+                    picked.size === cards.length ? new Set() : new Set(cards.map((c) => c.uuid)),
+                  )
+                }
+                style={{
+                  paddingVertical: 8,
+                  paddingHorizontal: 13,
+                  borderRadius: 99,
+                  backgroundColor: th.surface2,
+                }}
+              >
+                <Text style={{ color: th.text, fontSize: 12.5, fontWeight: '800' }}>
+                  {t('vocab.vi_tutte')}
                 </Text>
-              </Text>
-            </Pressable>
-          ) : null}
-          {selecting && bulk && picked.size ? (
-            <Card style={{ padding: 12, gap: 10 }}>
-              {bulk === 'move' && picked.size ? (
-                <DeckPicker
-                  decks={decks}
-                  value={id}
-                  exclude={new Set([id])}
-                  onCreate={(name, parent) => repo.createDeck({ name, parent })}
-                  onPick={(d) => {
-                    if (d) for (const c of picked) repo.moveCard(c, d);
-                    stopSelecting();
-                    changed();
+              </Pressable>
+              <View
+                style={{
+                  paddingVertical: 7,
+                  paddingHorizontal: 12,
+                  borderRadius: 99,
+                  backgroundColor: tone.color,
+                }}
+              >
+                <Text
+                  testID="fcd-picked"
+                  style={{
+                    color: '#fff',
+                    fontSize: 12.5,
+                    fontWeight: '800',
+                    fontVariant: ['tabular-nums'],
                   }}
-                />
-              ) : null}
-              {bulk === 'join' && picked.size ? (
-                <View style={{ gap: 6 }}>
-                  <Text style={{ color: th.text2, fontSize: 13 }}>{t('fc.vis_tocca_padre')}</Text>
-                  {cards
-                    .filter((c) => !picked.has(c.uuid))
-                    .map((c) => (
+                >
+                  {picked.size}
+                </Text>
+              </View>
+              {picked.size ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 6, alignItems: 'center' }}
+                  style={{ flex: 1 }}
+                >
+                  {(
+                    [
+                      ['move', 'fcd-bulk-move', t('vocab.cat_sposta_attr'), false],
+                      ['join', 'fcd-bulk-join', t('vocab.vi_unisci'), false],
+                      ['delete', 'fcd-bulk-delete', t('comune.elimina'), true],
+                    ] as const
+                  )
+                    // joining cards under a father exists only in study
+                    .filter(([key]) => !(vocab && key === 'join'))
+                    .map(([key, tid, label, danger]) => (
                       <Pressable
-                        key={c.uuid}
-                        testID={`fcd-join-${c.uuid}`}
+                        key={key}
+                        testID={tid}
                         accessibilityRole="button"
-                        onPress={() => {
-                          const r = services.flashcards.joinCards(c.uuid, [...picked]);
-                          setJoinNote(
-                            [
-                              t('fc.app_unite_n', { n: r.joined }),
-                              r.skipped ? t('fc.app_unite_saltate', { n: r.skipped }) : '',
-                            ]
-                              .filter(Boolean)
-                              .join(' · '),
-                          );
-                          stopSelecting();
-                          changed();
+                        onPress={() => setBulk(bulk === key ? null : key)}
+                        style={{
+                          paddingVertical: 8,
+                          paddingHorizontal: 12,
+                          borderRadius: 99,
+                          backgroundColor:
+                            bulk === key
+                              ? danger
+                                ? th.red
+                                : tone.color
+                              : danger
+                                ? rgba(th.red, 0.14)
+                                : rgba(th.blue, 0.14),
                         }}
-                        style={{ paddingVertical: 8 }}
                       >
-                        <Text style={{ color: th.text }} numberOfLines={1}>
-                          {preview(c.question_desc)}
+                        <Text
+                          style={{
+                            fontSize: 12.5,
+                            fontWeight: '800',
+                            color: bulk === key ? '#fff' : danger ? th.red : th.blue,
+                          }}
+                        >
+                          {label}
                         </Text>
                       </Pressable>
                     ))}
-                </View>
+                </ScrollView>
               ) : null}
-              {bulk === 'delete' && picked.size ? (
-                <View style={{ gap: 8 }}>
-                  <Text style={{ color: th.text, fontWeight: '700' }}>
-                    {t('fc.vis_eliminare_carta')} ({picked.size})
-                  </Text>
-                  <Text style={{ color: th.text2, fontSize: 13 }}>
-                    {t('fc.vis_non_annullabile')}
-                  </Text>
-                  <View style={{ flexDirection: 'row', gap: 12 }}>
-                    <View style={{ flex: 1 }}>
-                      <TextButton
-                        testID="fcd-bulk-delete-cancel"
-                        label={t('comune.annulla')}
-                        onPress={() => setBulk(null)}
-                      />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <PrimaryButton
-                        testID="fcd-bulk-delete-confirm"
-                        danger
-                        label={t('comune.elimina')}
-                        onPress={() => {
-                          for (const c of picked) repo.removeCard(c);
-                          stopSelecting();
-                          changed();
+            </View>
+          ) : null}
+
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View
+              style={{
+                flex: 1,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                backgroundColor: th.surface2,
+                borderRadius: 18,
+                height: 36,
+                paddingHorizontal: 12,
+              }}
+            >
+              <Glyph name="search" size={15} color={th.text3} stroke={2.3} />
+              <TextInput
+                testID="fcd-search"
+                value={text}
+                onChangeText={setText}
+                placeholder={t('fc.vis_cerca')}
+                placeholderTextColor={th.text3}
+                autoCorrect={false}
+                clearButtonMode="while-editing"
+                style={{
+                  flex: 1,
+                  color: th.text,
+                  fontSize: 14,
+                  fontWeight: '600',
+                  paddingVertical: 0,
+                }}
+              />
+            </View>
+            {perLevel.size ? (
+              <Pressable
+                testID="fcd-level"
+                accessibilityRole="button"
+                accessibilityLabel={t('fcv.vis_livello')}
+                onPress={() => setMenu('level')}
+                style={{
+                  maxWidth: 140,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 7,
+                  height: 36,
+                  paddingLeft: 12,
+                  paddingRight: 11,
+                  borderRadius: 18,
+                  backgroundColor: th.surface2,
+                }}
+              >
+                <View
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: 4,
+                    backgroundColor: level.length === 1 ? LEVEL_COLORS[level[0]!] : 'transparent',
+                    marginLeft: -2,
+                    display: level.length === 1 ? 'flex' : 'none',
+                  }}
+                />
+                {level.length > 1 ? (
+                  <View style={{ flexDirection: 'row', marginLeft: -2 }}>
+                    {level.slice(0, 3).map((l, i) => (
+                      <View
+                        key={l}
+                        style={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: 4,
+                          marginLeft: i ? -2 : 0,
+                          backgroundColor: LEVEL_COLORS[l],
                         }}
                       />
-                    </View>
+                    ))}
                   </View>
+                ) : null}
+                <Text
+                  testID="fcd-level-label"
+                  numberOfLines={1}
+                  style={{ flexShrink: 1, color: th.text, fontSize: 13, fontWeight: '700' }}
+                >
+                  {level.length === 1
+                    ? t(`fcv.liv_${level[0]}`)
+                    : level.length
+                      ? t('fc.vis_n_livelli', { n: level.length })
+                      : t('fc.vis_tutti_livelli')}
+                </Text>
+                <View style={{ transform: [{ rotate: '90deg' }] }}>
+                  <Glyph name="chev" size={12} color={th.text2} stroke={2.6} />
                 </View>
-              ) : null}
-            </Card>
-          ) : null}
-          {joinNote ? (
-            <Text testID="fcd-join-note" style={{ color: th.text2, fontSize: 13 }}>
-              {joinNote}
-            </Text>
-          ) : null}
-          {viewing ? (
-            <CardViewer
-              testID="fcd-viewer"
-              tone={tone}
-              imageFolder={vocab ? 'vocab' : 'card'}
-              onClose={() => setViewing(false)}
-              cards={viewerDeck.map((v) => v.view)}
-              onEdit={(i) => {
-                const v = viewerDeck[i];
-                if (!v) return;
-                setViewing(false);
-                openCard(v.uuid, v.sub, v.parent);
-              }}
-              onPlay={() => {
-                setViewing(false);
-                playHere();
-              }}
+              </Pressable>
+            ) : null}
+            <ToolBtn
+              th={th}
+              testID="fcd-sort"
+              label={`${t('fc.vis_ordina')}: ${t(SORT_LABELS[sort])}`}
+              glyph="sort"
+              dot={sort !== 'position' ? tone.color : undefined}
+              onPress={() => setMenu('sort')}
             />
-          ) : null}
-          {cards.length ? (
-            <View style={{ gap: 10 }}>
-              {cards.map((c) => {
-                const kids = subs.get(c.uuid) ?? [];
-                return (
-                  <View key={c.uuid} style={{ gap: 8 }}>
-                    {renderCard(c, false)}
-                    {kids.length ? (
-                      <View
-                        testID={`fcd-children-${c.uuid}`}
-                        style={{ marginLeft: 20, paddingLeft: 14, gap: 8 }}
+            <ToolBtn
+              th={th}
+              testID="fcd-select"
+              label={selecting ? t('fc.vis_annulla_sel') : t('vocab.vi_seleziona')}
+              glyph="checkbox"
+              active={selecting}
+              onPress={() => (selecting ? stopSelecting() : setSelecting(true))}
+            />
+          </View>
+        </View>
+
+        <ScrollView
+          contentContainerStyle={{ padding: 14, paddingBottom: insets.bottom + 96, gap: 14 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          {virtual ? null : noteOpen || hasNote ? (
+            <View
+              testID="fcd-note-card"
+              style={{
+                padding: 14,
+                paddingTop: 12,
+                borderRadius: 16,
+                gap: 6,
+                backgroundColor: noteBg,
+                borderWidth: 0.75,
+                borderColor: 'rgba(224,168,0,.32)',
+                boxShadow: '0 6px 18px -12px rgba(0,0,0,.25)',
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View
+                  style={{
+                    width: 26,
+                    height: 26,
+                    borderRadius: 8,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: 'rgba(224,168,0,.2)',
+                  }}
+                >
+                  <Glyph name="note" size={15} color="#B38600" />
+                </View>
+                <Text
+                  style={{
+                    flex: 1,
+                    color: '#B38600',
+                    fontSize: 12,
+                    fontWeight: '800',
+                    letterSpacing: 0.5,
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  {t('fc.dn_titolo')}
+                </Text>
+                {hasNote && !noteOpen && !rich ? (
+                  <Pressable
+                    testID="fcd-note-edit"
+                    accessibilityRole="button"
+                    accessibilityLabel={t('comune.modifica')}
+                    hitSlop={8}
+                    onPress={() => setNoteOpen(true)}
+                    style={{
+                      width: 30,
+                      height: 30,
+                      borderRadius: 15,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Glyph name="pencil" size={16} color={th.text2} stroke={2.2} />
+                  </Pressable>
+                ) : null}
+              </View>
+              {rich || (hasNote && !noteOpen) ? (
+                <>
+                  {rich ? (
+                    <Text testID="fcd-note-rich" style={{ color: th.text2, fontSize: 13 }}>
+                      {t('fc.app_note_ricche')}
+                    </Text>
+                  ) : null}
+                  {/* shortened, the note scrolls inside its box (no need to open it all) */}
+                  <View>
+                    <ScrollView
+                      testID="fcd-note-scroll"
+                      style={noteLong && !noteAll ? { maxHeight: NOTE_SHORT_H } : null}
+                      scrollEnabled={noteLong && !noteAll}
+                      nestedScrollEnabled
+                      showsVerticalScrollIndicator={noteLong && !noteAll}
+                      scrollEventThrottle={32}
+                      onScroll={(e) => {
+                        const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+                        setNoteAtEnd(
+                          contentOffset.y + layoutMeasurement.height >= contentSize.height - 4,
+                        );
+                      }}
+                    >
+                      <Text
+                        testID="fcd-note-text"
+                        onPress={rich ? undefined : () => setNoteOpen(true)}
+                        onLayout={(e) => {
+                          if (e.nativeEvent.layout.height > NOTE_SHORT_H + 12)
+                            setLongNote(deck.notes ?? '');
+                        }}
+                        style={{ color: th.text, fontSize: 14.5, lineHeight: 21 }}
                       >
-                        <DashedBar color={deck.color} width={2} opacity={0.45} />
-                        {kids.map((k) => renderCard(k, true))}
-                      </View>
+                        {rich ? noteText(deck.notes ?? '') : (deck.notes ?? '')}
+                      </Text>
+                    </ScrollView>
+                    {noteLong && !noteAll && !noteAtEnd ? (
+                      <LinearGradient
+                        pointerEvents="none"
+                        colors={[rgba(noteBg, 0), noteBg]}
+                        style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 48 }}
+                      />
                     ) : null}
                   </View>
-                );
-              })}
-            </View>
-          ) : (
-            <View testID="fcd-empty" style={{ alignItems: 'center', paddingVertical: 48, gap: 6 }}>
-              <Text style={{ fontSize: 44, marginBottom: 6 }}>🗂️</Text>
-              <Text style={{ color: th.text, fontSize: 17, fontWeight: '800' }}>
-                {t('fc.vis_nessuna_carta')}
-              </Text>
-              {hidden > 0 || text.trim() ? null : (
-                <Text style={{ color: th.text2, fontSize: 14, textAlign: 'center' }}>
-                  {t('fc.app_nessuna_carta')}
-                </Text>
+                  {noteLong ? (
+                    <Pressable
+                      testID={noteAll ? 'fcd-note-less' : 'fcd-note-more'}
+                      accessibilityRole="button"
+                      hitSlop={6}
+                      onPress={() => {
+                        setNoteAll(!noteAll);
+                        setNoteAtEnd(false);
+                      }}
+                      style={{ alignSelf: 'flex-start', paddingVertical: 4 }}
+                    >
+                      <Text style={{ color: '#B38600', fontSize: 13, fontWeight: '800' }}>
+                        {t(noteAll ? 'fc.dn_mostra_meno' : 'fc.dn_mostra_tutto')}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </>
+              ) : (
+                <TextInput
+                  testID="fcd-note"
+                  value={note ?? deck.notes ?? ''}
+                  onChangeText={setNote}
+                  onBlur={() => {
+                    saveNote();
+                    setNoteOpen(false);
+                  }}
+                  multiline
+                  autoFocus={!hasNote}
+                  placeholder={t('fc.dn_placeholder')}
+                  placeholderTextColor={th.text3}
+                  style={{
+                    color: th.text,
+                    fontSize: 14.5,
+                    lineHeight: 21,
+                    minHeight: 44,
+                    textAlignVertical: 'top',
+                  }}
+                />
               )}
             </View>
+          ) : (
+            <Pressable
+              testID="fcd-note-add"
+              accessibilityRole="button"
+              onPress={() => setNoteOpen(true)}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                paddingVertical: 10,
+                paddingHorizontal: 14,
+                borderRadius: 14,
+                borderWidth: 1.5,
+                borderStyle: 'dashed',
+                borderColor: rgba(deck.color, 0.4),
+              }}
+            >
+              <Glyph name="note" size={18} color={deck.color} />
+              <Text style={{ color: th.text2, fontSize: 13.5, fontWeight: '700' }}>
+                {t('fc.dn_aggiungi')}
+              </Text>
+            </Pressable>
           )}
 
-          {/* «N also in subfolders» (the website's .fc-deep): the matching cards of the folders under this one,
-              one group per folder with its path (tap: close/open it; ›: open the folder). Not while selecting:
-              the bulk actions don't touch them. */}
-          {deep && !selecting ? (
-            <View testID="fcd-deep" style={{ gap: 10, marginTop: 18 }}>
+          {shownKids.length || subOpen ? (
+            <View style={{ gap: 10 }}>
               <View
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 }}
               >
                 <Glyph name="folder" size={13} color={th.text3} />
-                {tag(t('fc.vis_anche_sottocartelle', { n: deep.total }))}
+                {tag(t('fc.cfc_f_sottocategorie'))}
               </View>
-              {deep.groups.map((g) => {
-                const closed = deepClosed.has(g.deck.uuid);
-                const n = g.cards.length + g.subs.length;
-                const ctx = { ...deep.ctx, color: g.deck.color };
-                return (
-                  <View key={g.deck.uuid} testID={`fcd-deep-${g.deck.uuid}`} style={{ gap: 10 }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                {shownKids.map((k) => (
+                  <Pressable
+                    key={k.uuid}
+                    testID={`fcd-kid-${k.uuid}`}
+                    accessibilityRole="button"
+                    onPress={() => open(k)}
+                    style={({ pressed }) => ({
+                      width: '48%',
+                      flexGrow: 1,
+                      borderRadius: 16,
+                      overflow: 'hidden',
+                      backgroundColor: th.surface,
+                      paddingHorizontal: 14,
+                      paddingTop: 18,
+                      paddingBottom: 12,
+                      boxShadow: shadow,
+                      transform: [{ scale: pressed ? 0.96 : 1 }],
+                    })}
+                  >
                     <View
                       style={{
-                        flexDirection: 'row',
-                        alignItems: 'stretch',
-                        borderRadius: 16,
-                        overflow: 'hidden',
-                        backgroundColor: th.surface,
-                        borderWidth: 0.5,
-                        borderColor: th.hairline,
-                        borderLeftWidth: 4,
-                        borderLeftColor: g.deck.color,
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: 4,
+                        backgroundColor: k.color,
+                      }}
+                    />
+                    <View
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 10,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: rgba(k.color, 0.16),
+                        marginBottom: 10,
                       }}
                     >
-                      <Pressable
-                        testID={`fcd-deep-toggle-${g.deck.uuid}`}
-                        accessibilityRole="button"
-                        accessibilityState={{ expanded: !closed }}
-                        onPress={() => {
-                          haptic.tap();
-                          const next = new Set(deepClosed);
-                          if (closed) next.delete(g.deck.uuid);
-                          else next.add(g.deck.uuid);
-                          setDeepClosed(next);
-                        }}
-                        style={{
-                          flex: 1,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 10,
-                          paddingVertical: 13,
-                          paddingLeft: 14,
-                          paddingRight: 10,
-                        }}
-                      >
-                        <View style={{ transform: [{ rotate: closed ? '0deg' : '90deg' }] }}>
-                          <Glyph name="chev" size={16} color={th.text3} stroke={2.6} />
-                        </View>
-                        <Text
-                          style={{
-                            flex: 1,
-                            minWidth: 0,
-                            color: g.deck.color,
-                            fontSize: 16,
-                            fontWeight: '800',
-                          }}
-                          numberOfLines={1}
-                        >
-                          {g.path.join(' › ')}
-                        </Text>
-                        <View
-                          style={{
-                            minWidth: 26,
-                            paddingHorizontal: 8,
-                            height: 24,
-                            borderRadius: 12,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            backgroundColor: g.deck.color,
-                          }}
-                        >
-                          <Text style={{ color: '#fff', fontSize: 13, fontWeight: '800' }}>
-                            {n}
-                          </Text>
-                        </View>
-                      </Pressable>
-                      <Pressable
-                        testID={`fcd-deep-open-${g.deck.uuid}`}
-                        accessibilityRole="button"
-                        accessibilityLabel={t('fc.vis_apri_cartella')}
-                        onPress={() => open(g.deck)}
-                        style={{
-                          width: 48,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          borderLeftWidth: 0.5,
-                          borderLeftColor: th.hairline,
-                        }}
-                      >
-                        <Glyph name="chev" size={16} color={th.text3} stroke={2.4} />
-                      </Pressable>
+                      <DeckIcon name={deckIcon(k)} color={k.color} size={16} />
                     </View>
-                    {closed ? null : (
-                      <View style={{ gap: 10 }}>
-                        {g.cards.map((c) => (
-                          <Fragment key={c.uuid}>{renderCard(c, false, ctx)}</Fragment>
-                        ))}
-                        {g.subs.map((k) => (
-                          <Fragment key={k.uuid}>{renderCard(k, true, ctx)}</Fragment>
-                        ))}
-                      </View>
-                    )}
+                    <Text
+                      numberOfLines={2}
+                      style={{
+                        color: th.text,
+                        fontSize: 14.5,
+                        fontWeight: '800',
+                        letterSpacing: -0.15,
+                        minHeight: 37,
+                        marginBottom: 9,
+                      }}
+                    >
+                      <Marked text={k.name} />
+                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <Glyph name="card" size={12} color={th.text2} />
+                      <Text
+                        style={{
+                          color: th.text2,
+                          fontSize: 11.5,
+                          fontWeight: '700',
+                          fontVariant: ['tabular-nums'],
+                        }}
+                      >
+                        {counts.get(k.uuid) ?? 0}
+                      </Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+              {subOpen ? (
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    testID="fcd-sub-input"
+                    autoFocus
+                    value={sub}
+                    onChangeText={setSub}
+                    placeholder={t('fc.cfc_aggiungi_sottocategoria')}
+                    placeholderTextColor={th.text3}
+                    returnKeyType="done"
+                    onSubmitEditing={addSub}
+                    style={{
+                      flex: 1,
+                      backgroundColor: th.surface,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      borderColor: th.hairline,
+                      paddingHorizontal: 14,
+                      paddingVertical: 11,
+                      color: th.text,
+                      fontSize: 16,
+                    }}
+                  />
+                  <View style={{ width: 96 }}>
+                    <PrimaryButton
+                      testID="fcd-sub-add"
+                      label={t('vocab.cat_aggiungi')}
+                      disabled={!sub.trim()}
+                      onPress={addSub}
+                    />
                   </View>
-                );
-              })}
+                </View>
+              ) : null}
             </View>
           ) : null}
-        </View>
-      </ScrollView>
+          {!subOpen && !virtual ? (
+            <Pressable
+              testID="fcd-sub-new"
+              accessibilityRole="button"
+              onPress={() => setSubOpen(true)}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 }}
+            >
+              <Glyph name="plus" size={14} color={tone.color} />
+              <Text style={{ color: tone.color, fontSize: 13, fontWeight: '800' }}>
+                {t('fc.cfc_sotto_categoria')}
+              </Text>
+            </Pressable>
+          ) : null}
 
-      {vocab ? (
-        <Sheet
-          visible={pasting}
-          title={t('fc.ibfai_sec_importa_titolo')}
-          th={ht}
-          onClose={() => {
-            setPasting(false);
-            setImported(null);
-            setPictures(null);
-          }}
-          testID="fcd-paste-sheet"
-        >
           <View style={{ gap: 10 }}>
-            {imported !== null ? (
-              <Text testID="fcd-paste-done" style={{ color: th.green, fontWeight: '700' }}>
-                {t('fc.smi_create', { n: imported })}
+            <View
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 }}
+            >
+              <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tone.color }} />
+              <Text
+                testID="fcd-shown"
+                style={{ flex: 1, color: th.text2, fontSize: 13, fontWeight: '700' }}
+              >
+                {t(cards.length === 1 ? 'fc.vis_una_carta_mostrata' : 'fc.vis_n_carte_mostrate', {
+                  n: cards.length,
+                }).replace(/<[^>]+>/g, '')}
+              </Text>
+              {filter !== 'all' && !virtual ? (
+                // the filter chosen in the settings, in sight: a tap shows every card again
+                <Pressable
+                  testID="fcd-filter-chip"
+                  accessibilityRole="button"
+                  accessibilityHint={t('fc.vis_tutte_carte')}
+                  onPress={() => updateLocalPrefs({ fcViewStatus: 'all' })}
+                  hitSlop={6}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    paddingVertical: 5,
+                    paddingHorizontal: 10,
+                    borderRadius: 999,
+                    backgroundColor: `${tone.color}26`,
+                  }}
+                >
+                  <Text style={{ color: tone.color, fontSize: 13, fontWeight: '800' }}>
+                    {t(STATUS_LABELS[filter])}
+                  </Text>
+                  <Text style={{ color: tone.color, fontSize: 13, fontWeight: '800' }}>✕</Text>
+                </Pressable>
+              ) : null}
+            </View>
+            {hidden > 0 ? (
+              <Pressable
+                testID="fcd-hidden"
+                accessibilityRole="button"
+                onPress={() => updateLocalPrefs({ fcViewStatus: 'all' })}
+                style={{ paddingHorizontal: 4 }}
+              >
+                <Text style={{ color: th.text2, fontSize: 13 }}>
+                  {hidden === 1
+                    ? t('fc.vis_nascosta_filtro')
+                    : t('fc.vis_nascoste_filtro', { n: hidden })}
+                  {' · '}
+                  <Text style={{ color: tone.color, fontWeight: '800' }}>
+                    {t('fc.vis_tutte_carte')}
+                  </Text>
+                </Text>
+              </Pressable>
+            ) : null}
+            {selecting && bulk && picked.size ? (
+              <Card style={{ padding: 12, gap: 10 }}>
+                {bulk === 'move' && picked.size ? (
+                  <DeckPicker
+                    decks={decks}
+                    value={id}
+                    exclude={new Set([id])}
+                    onCreate={(name, parent) => repo.createDeck({ name, parent })}
+                    onPick={(d) => {
+                      if (d) for (const c of picked) repo.moveCard(c, d);
+                      stopSelecting();
+                      changed();
+                    }}
+                  />
+                ) : null}
+                {bulk === 'join' && picked.size ? (
+                  <View style={{ gap: 6 }}>
+                    <Text style={{ color: th.text2, fontSize: 13 }}>{t('fc.vis_tocca_padre')}</Text>
+                    {cards
+                      .filter((c) => !picked.has(c.uuid))
+                      .map((c) => (
+                        <Pressable
+                          key={c.uuid}
+                          testID={`fcd-join-${c.uuid}`}
+                          accessibilityRole="button"
+                          onPress={() => {
+                            const r = services.flashcards.joinCards(c.uuid, [...picked]);
+                            setJoinNote(
+                              [
+                                t('fc.app_unite_n', { n: r.joined }),
+                                r.skipped ? t('fc.app_unite_saltate', { n: r.skipped }) : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' · '),
+                            );
+                            stopSelecting();
+                            changed();
+                          }}
+                          style={{ paddingVertical: 8 }}
+                        >
+                          <Text style={{ color: th.text }} numberOfLines={1}>
+                            {preview(c.question_desc)}
+                          </Text>
+                        </Pressable>
+                      ))}
+                  </View>
+                ) : null}
+                {bulk === 'delete' && picked.size ? (
+                  <View style={{ gap: 8 }}>
+                    <Text style={{ color: th.text, fontWeight: '700' }}>
+                      {t('fc.vis_eliminare_carta')} ({picked.size})
+                    </Text>
+                    <Text style={{ color: th.text2, fontSize: 13 }}>
+                      {t('fc.vis_non_annullabile')}
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: 12 }}>
+                      <View style={{ flex: 1 }}>
+                        <TextButton
+                          testID="fcd-bulk-delete-cancel"
+                          label={t('comune.annulla')}
+                          onPress={() => setBulk(null)}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <PrimaryButton
+                          testID="fcd-bulk-delete-confirm"
+                          danger
+                          label={t('comune.elimina')}
+                          onPress={() => {
+                            for (const c of picked) repo.removeCard(c);
+                            stopSelecting();
+                            changed();
+                          }}
+                        />
+                      </View>
+                    </View>
+                  </View>
+                ) : null}
+              </Card>
+            ) : null}
+            {joinNote ? (
+              <Text testID="fcd-join-note" style={{ color: th.text2, fontSize: 13 }}>
+                {joinNote}
               </Text>
             ) : null}
-            {pictures ? (
-              <Text testID="fcd-paste-pictures" style={{ color: th.text2 }}>
-                {pictures.added === null
-                  ? t('fc.smi_img_scarico', { done: pictures.done, total: pictures.total })
-                  : t('fc.smi_img_fatte', { n: pictures.added, total: pictures.total })}
-              </Text>
+            {viewing ? (
+              <CardViewer
+                testID="fcd-viewer"
+                tone={tone}
+                imageFolder={vocab ? 'vocab' : 'card'}
+                onClose={() => setViewing(false)}
+                cards={viewerDeck.map((v) => v.view)}
+                onEdit={(i) => {
+                  const v = viewerDeck[i];
+                  if (!v) return;
+                  setViewing(false);
+                  openCard(v.uuid, v.sub, v.parent);
+                }}
+                onPlay={() => {
+                  setViewing(false);
+                  playHere();
+                }}
+              />
             ) : null}
-            <PasteImport
-              testPrefix="fcdi"
-              vocab={vocabOptions}
-              onCreate={importWords}
-              onEdit={() => setImported(null)}
-            />
+            {cards.length ? (
+              <View style={{ gap: 10 }}>
+                {cards.map((c) => {
+                  const kids = subs.get(c.uuid) ?? [];
+                  return (
+                    <View key={c.uuid} style={{ gap: 8 }}>
+                      {renderCard(c, false)}
+                      {kids.length ? (
+                        <View
+                          testID={`fcd-children-${c.uuid}`}
+                          style={{ marginLeft: 20, paddingLeft: 14, gap: 8 }}
+                        >
+                          <DashedBar color={deck.color} width={2} opacity={0.45} />
+                          {kids.map((k) => renderCard(k, true))}
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </View>
+            ) : (
+              <View
+                testID="fcd-empty"
+                style={{ alignItems: 'center', paddingVertical: 48, gap: 6 }}
+              >
+                <Text style={{ fontSize: 44, marginBottom: 6 }}>🗂️</Text>
+                <Text style={{ color: th.text, fontSize: 17, fontWeight: '800' }}>
+                  {t('fc.vis_nessuna_carta')}
+                </Text>
+                {hidden > 0 || text.trim() ? null : (
+                  <Text style={{ color: th.text2, fontSize: 14, textAlign: 'center' }}>
+                    {t('fc.app_nessuna_carta')}
+                  </Text>
+                )}
+              </View>
+            )}
+
+            {/* «N also in subfolders» (the website's .fc-deep): the matching cards of the folders under this one,
+              one group per folder with its path (tap: close/open it; ›: open the folder). Not while selecting:
+              the bulk actions don't touch them. */}
+            {deep && !selecting ? (
+              <View testID="fcd-deep" style={{ gap: 10, marginTop: 18 }}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    paddingHorizontal: 4,
+                  }}
+                >
+                  <Glyph name="folder" size={13} color={th.text3} />
+                  {tag(t('fc.vis_anche_sottocartelle', { n: deep.total }))}
+                </View>
+                {deep.groups.map((g) => {
+                  const closed = deepClosed.has(g.deck.uuid);
+                  const n = g.cards.length + g.subs.length;
+                  const ctx = { ...deep.ctx, color: g.deck.color };
+                  return (
+                    <View key={g.deck.uuid} testID={`fcd-deep-${g.deck.uuid}`} style={{ gap: 10 }}>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'stretch',
+                          borderRadius: 16,
+                          overflow: 'hidden',
+                          backgroundColor: th.surface,
+                          borderWidth: 0.5,
+                          borderColor: th.hairline,
+                          borderLeftWidth: 4,
+                          borderLeftColor: g.deck.color,
+                        }}
+                      >
+                        <Pressable
+                          testID={`fcd-deep-toggle-${g.deck.uuid}`}
+                          accessibilityRole="button"
+                          accessibilityState={{ expanded: !closed }}
+                          onPress={() => {
+                            haptic.tap();
+                            const next = new Set(deepClosed);
+                            if (closed) next.delete(g.deck.uuid);
+                            else next.add(g.deck.uuid);
+                            setDeepClosed(next);
+                          }}
+                          style={{
+                            flex: 1,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 10,
+                            paddingVertical: 13,
+                            paddingLeft: 14,
+                            paddingRight: 10,
+                          }}
+                        >
+                          <View style={{ transform: [{ rotate: closed ? '0deg' : '90deg' }] }}>
+                            <Glyph name="chev" size={16} color={th.text3} stroke={2.6} />
+                          </View>
+                          <Text
+                            style={{
+                              flex: 1,
+                              minWidth: 0,
+                              color: g.deck.color,
+                              fontSize: 16,
+                              fontWeight: '800',
+                            }}
+                            numberOfLines={1}
+                          >
+                            {g.path.join(' › ')}
+                          </Text>
+                          <View
+                            style={{
+                              minWidth: 26,
+                              paddingHorizontal: 8,
+                              height: 24,
+                              borderRadius: 12,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              backgroundColor: g.deck.color,
+                            }}
+                          >
+                            <Text style={{ color: '#fff', fontSize: 13, fontWeight: '800' }}>
+                              {n}
+                            </Text>
+                          </View>
+                        </Pressable>
+                        <Pressable
+                          testID={`fcd-deep-open-${g.deck.uuid}`}
+                          accessibilityRole="button"
+                          accessibilityLabel={t('fc.vis_apri_cartella')}
+                          onPress={() => open(g.deck)}
+                          style={{
+                            width: 48,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            borderLeftWidth: 0.5,
+                            borderLeftColor: th.hairline,
+                          }}
+                        >
+                          <Glyph name="chev" size={16} color={th.text3} stroke={2.4} />
+                        </Pressable>
+                      </View>
+                      {closed ? null : (
+                        <View style={{ gap: 10 }}>
+                          {g.cards.map((c) => (
+                            <Fragment key={c.uuid}>{renderCard(c, false, ctx)}</Fragment>
+                          ))}
+                          {g.subs.map((k) => (
+                            <Fragment key={k.uuid}>{renderCard(k, true, ctx)}</Fragment>
+                          ))}
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            ) : null}
           </View>
-        </Sheet>
-      ) : null}
+        </ScrollView>
 
-      {virtual || quick !== 'color' ? null : (
-        <DeckColorSheet
-          deck={deck}
-          inherited={inheritedColor}
-          onClose={() => setQuick(null)}
-          onSave={(c) => {
-            repo.updateDeck(id, { color: c });
-            setQuick(null);
-            changed();
-          }}
-        />
-      )}
-      {virtual || quick !== 'icon' ? null : (
-        <DeckIconSheet
-          deck={deck}
-          autoIcon={autoIcon}
-          onClose={() => setQuick(null)}
-          onSave={(k) => {
-            repo.updateDeck(id, { icon: k });
-            setQuick(null);
-            changed();
-          }}
-        />
-      )}
-      {virtual || quick !== 'parent' ? null : (
-        <DeckParentSheet
-          deck={deck}
-          decks={decks}
-          branch={new Set(deckBranch(decks, id))}
-          onClose={() => setQuick(null)}
-          onPick={(p) => {
-            if (p !== deck.parent_uuid) repo.moveDeck(id, p);
-            setQuick(null);
-            changed();
-          }}
-        />
-      )}
-      {virtual || !settings ? null : (
-        <DeckEditSheet
-          visible
-          deck={deck}
-          decks={decks}
-          branch={new Set(deckBranch(decks, id))}
-          autoIcon={autoIcon}
-          canDelete={!!data.canDelete}
-          onClose={() => {
-            setSettings(false);
-          }}
-          onSave={(e) => {
-            repo.updateDeck(id, {
-              name: e.name,
-              color: e.color,
-              icon: e.icon,
-              exam_date: e.exam_date,
-            });
-            if (e.parent !== deck.parent_uuid) repo.moveDeck(id, e.parent);
-            setSettings(false);
-            changed();
-          }}
-          onPin={(v) => {
-            repo.setPinned(id, v);
-            changed();
-          }}
-          onArchive={(v) => {
-            repo.setArchived(id, v);
-            changed();
-          }}
-          onAddSub={() => {
-            setSettings(false);
-            setSubOpen(true);
-          }}
-          onDelete={() => {
-            repo.removeDeck(id);
-            changed();
-            router.back();
-          }}
-        />
-      )}
-      <DeckViewSheet
-        visible={sheet}
-        color={deck.color}
-        status={filter}
-        fullCards={localPrefs.fcFullCards}
-        fullExamples={localPrefs.fcFullExamples}
-        onStatus={(v) => updateLocalPrefs({ fcViewStatus: v })}
-        onFullCards={(v) => updateLocalPrefs({ fcFullCards: v })}
-        onFullExamples={(v) => updateLocalPrefs({ fcFullExamples: v })}
-        onBigEdit={
-          virtual
-            ? undefined
-            : () => {
-                setSheet(false);
-                if (vocab) setPasting(true);
-                else router.push({ pathname: '/fc-insert', params: { deck: id } });
-              }
-        }
-        onEditDeck={
-          virtual
-            ? undefined
-            : () => {
-                setSheet(false);
-                setSettings(true);
-              }
-        }
-        onPdf={() => {
-          setSheet(false);
-          setPdfFrom({
-            status: filter,
-            level,
-            sort,
-            show: DEFAULT_PDF_SHOW,
-            paper: 'screen',
-            format: 'pdf',
-          });
-        }}
-        onText={() => {
-          setSheet(false);
-          setPdfFrom({
-            status: filter,
-            level,
-            sort,
-            show: DEFAULT_PDF_SHOW,
-            paper: 'screen',
-            format: 'txt',
-          });
-        }}
-        onClose={() => setSheet(false)}
-      />
-      {pdfFrom ? (
-        <DeckPdfSheet
-          visible
-          color={deck.color}
-          vocab={!!(vocab && langCourse)}
-          hasNote={!!(deck.notes && deck.notes.trim())}
-          initial={pdfFrom}
-          count={(c) => pdfCards(c).length}
-          available={canMakePdf()}
-          onCreate={makePdf}
-          onClose={() => setPdfFrom(null)}
-        />
-      ) : null}
-
-      {!selecting && !viewing ? (
-        <Pressable
-          testID="fcd-view"
-          accessibilityRole="button"
-          accessibilityLabel={t('fc.vis_fcv_apri')}
-          onPress={() => setViewing(true)}
-          style={({ pressed }) => ({
-            position: 'absolute',
-            right: 16,
-            bottom: insets.bottom + 18,
-            width: 52,
-            height: 52,
-            borderRadius: 26,
-            transform: [{ scale: pressed ? 0.9 : 1 }],
-            boxShadow: `0 10px 26px -8px ${tone.line}, inset 0 1px 0 rgba(255,255,255,.28)`,
-          })}
-        >
-          <LinearGradient
-            colors={[tone.light, tone.color, tone.dark]}
-            locations={[0, 0.55, 1]}
-            style={{ flex: 1, borderRadius: 26, alignItems: 'center', justifyContent: 'center' }}
+        {vocab ? (
+          <Sheet
+            visible={pasting}
+            title={t('fc.ibfai_sec_importa_titolo')}
+            th={ht}
+            onClose={() => {
+              setPasting(false);
+              setImported(null);
+              setPictures(null);
+            }}
+            testID="fcd-paste-sheet"
           >
-            <HoIcon name="cards" color="#FFFFFF" size={25} sw={2.2} />
-          </LinearGradient>
-        </Pressable>
-      ) : null}
-      {menu === 'level' ? (
-        <OptionMenu
-          testID="fcd-level-menu"
-          title={t('fcv.vis_livello')}
-          value=""
-          values={level}
-          doneLabel={t('fc.cg_fatto')}
-          options={[
-            {
-              value: '',
-              label: t('fc.vis_tutti_livelli'),
-              testID: 'fcd-level-filter-all',
-            },
-            ...LEVELS.filter((l) => perLevel.has(l)).map((l) => ({
-              value: l,
-              label: `${t(`fcv.liv_${l}`)} (${perLevel.get(l) ?? 0})`,
-              dot: LEVEL_COLORS[l],
-              testID: `fcd-level-filter-${l}`,
-            })),
-          ]}
-          onPick={(v) => {
-            const l = LEVELS.find((x) => x === v);
-            if (!l) setLevel([]);
-            else setLevel(level.includes(l) ? level.filter((x) => x !== l) : [...level, l]);
+            <View style={{ gap: 10 }}>
+              {imported !== null ? (
+                <Text testID="fcd-paste-done" style={{ color: th.green, fontWeight: '700' }}>
+                  {t('fc.smi_create', { n: imported })}
+                </Text>
+              ) : null}
+              {pictures ? (
+                <Text testID="fcd-paste-pictures" style={{ color: th.text2 }}>
+                  {pictures.added === null
+                    ? t('fc.smi_img_scarico', { done: pictures.done, total: pictures.total })
+                    : t('fc.smi_img_fatte', { n: pictures.added, total: pictures.total })}
+                </Text>
+              ) : null}
+              <PasteImport
+                testPrefix="fcdi"
+                vocab={vocabOptions}
+                onCreate={importWords}
+                onEdit={() => setImported(null)}
+              />
+            </View>
+          </Sheet>
+        ) : null}
+
+        {virtual || quick !== 'color' ? null : (
+          <DeckColorSheet
+            deck={deck}
+            inherited={inheritedColor}
+            onClose={() => setQuick(null)}
+            onSave={(c) => {
+              repo.updateDeck(id, { color: c });
+              setQuick(null);
+              changed();
+            }}
+          />
+        )}
+        {virtual || quick !== 'icon' ? null : (
+          <DeckIconSheet
+            deck={deck}
+            autoIcon={autoIcon}
+            onClose={() => setQuick(null)}
+            onSave={(k) => {
+              repo.updateDeck(id, { icon: k });
+              setQuick(null);
+              changed();
+            }}
+          />
+        )}
+        {virtual || quick !== 'parent' ? null : (
+          <DeckParentSheet
+            deck={deck}
+            decks={decks}
+            branch={new Set(deckBranch(decks, id))}
+            onClose={() => setQuick(null)}
+            onPick={(p) => {
+              if (p !== deck.parent_uuid) repo.moveDeck(id, p);
+              setQuick(null);
+              changed();
+            }}
+          />
+        )}
+        {virtual || !settings ? null : (
+          <DeckEditSheet
+            visible
+            deck={deck}
+            decks={decks}
+            branch={new Set(deckBranch(decks, id))}
+            autoIcon={autoIcon}
+            canDelete={!!data.canDelete}
+            onClose={() => {
+              setSettings(false);
+            }}
+            onSave={(e) => {
+              repo.updateDeck(id, {
+                name: e.name,
+                color: e.color,
+                icon: e.icon,
+                exam_date: e.exam_date,
+              });
+              if (e.parent !== deck.parent_uuid) repo.moveDeck(id, e.parent);
+              setSettings(false);
+              changed();
+            }}
+            onPin={(v) => {
+              repo.setPinned(id, v);
+              changed();
+            }}
+            onArchive={(v) => {
+              repo.setArchived(id, v);
+              changed();
+            }}
+            onAddSub={() => {
+              setSettings(false);
+              setSubOpen(true);
+            }}
+            onDelete={() => {
+              repo.removeDeck(id);
+              changed();
+              router.back();
+            }}
+          />
+        )}
+        <DeckViewSheet
+          visible={sheet}
+          color={deck.color}
+          status={filter}
+          fullCards={localPrefs.fcFullCards}
+          fullExamples={localPrefs.fcFullExamples}
+          onStatus={(v) => updateLocalPrefs({ fcViewStatus: v })}
+          onFullCards={(v) => updateLocalPrefs({ fcFullCards: v })}
+          onFullExamples={(v) => updateLocalPrefs({ fcFullExamples: v })}
+          onBigEdit={
+            virtual
+              ? undefined
+              : () => {
+                  setSheet(false);
+                  if (vocab) setPasting(true);
+                  else router.push({ pathname: '/fc-insert', params: { deck: id } });
+                }
+          }
+          onEditDeck={
+            virtual
+              ? undefined
+              : () => {
+                  setSheet(false);
+                  setSettings(true);
+                }
+          }
+          onPdf={() => {
+            setSheet(false);
+            setPdfFrom({
+              status: filter,
+              level,
+              sort,
+              show: DEFAULT_PDF_SHOW,
+              paper: 'screen',
+              format: 'pdf',
+            });
           }}
-          onClose={() => setMenu(null)}
+          onText={() => {
+            setSheet(false);
+            setPdfFrom({
+              status: filter,
+              level,
+              sort,
+              show: DEFAULT_PDF_SHOW,
+              paper: 'screen',
+              format: 'txt',
+            });
+          }}
+          onClose={() => setSheet(false)}
         />
-      ) : null}
-      {menu === 'sort' ? (
-        <OptionMenu
-          testID="fcd-sort-menu"
-          title={t('fc.vis_ordina')}
-          value={sort}
-          options={CARD_SORTS.map((k) => ({
-            value: k,
-            label: t(SORT_LABELS[k]),
-            testID: `fcd-sort-${k}`,
-          }))}
-          onPick={(v) => setSort(CARD_SORTS.find((k) => k === v) ?? 'position')}
-          onClose={() => setMenu(null)}
-        />
-      ) : null}
-      {linkOpen ? (
-        <Sheet
-          visible
-          title={t('fc.vis_collega_progetto')}
-          th={ht}
-          onClose={() => setLinkOpen(false)}
-          testID="fcd-link-sheet"
-        >
-          <View style={{ padding: 20, gap: 12 }}>
-            {linkProblem ? (
-              <Text testID="fcd-link-problem" style={{ color: '#FF3B30' }}>
-                {linkProblem}
-              </Text>
-            ) : null}
-            <ProjectPicker
-              projects={services.projects.all()}
-              value={null}
-              hideNone
-              onPick={pickProject}
-            />
-          </View>
-        </Sheet>
-      ) : null}
-    </View>
+        {pdfFrom ? (
+          <DeckPdfSheet
+            visible
+            color={deck.color}
+            vocab={!!(vocab && langCourse)}
+            hasNote={!!(deck.notes && deck.notes.trim())}
+            initial={pdfFrom}
+            count={(c) => pdfCards(c).length}
+            available={canMakePdf()}
+            onCreate={makePdf}
+            onClose={() => setPdfFrom(null)}
+          />
+        ) : null}
+
+        {!selecting && !viewing ? (
+          <Pressable
+            testID="fcd-view"
+            accessibilityRole="button"
+            accessibilityLabel={t('fc.vis_fcv_apri')}
+            onPress={() => setViewing(true)}
+            style={({ pressed }) => ({
+              position: 'absolute',
+              right: 16,
+              bottom: insets.bottom + 18,
+              width: 52,
+              height: 52,
+              borderRadius: 26,
+              transform: [{ scale: pressed ? 0.9 : 1 }],
+              boxShadow: `0 10px 26px -8px ${tone.line}, inset 0 1px 0 rgba(255,255,255,.28)`,
+            })}
+          >
+            <LinearGradient
+              colors={[tone.light, tone.color, tone.dark]}
+              locations={[0, 0.55, 1]}
+              style={{ flex: 1, borderRadius: 26, alignItems: 'center', justifyContent: 'center' }}
+            >
+              <HoIcon name="cards" color="#FFFFFF" size={25} sw={2.2} />
+            </LinearGradient>
+          </Pressable>
+        ) : null}
+        {menu === 'level' ? (
+          <OptionMenu
+            testID="fcd-level-menu"
+            title={t('fcv.vis_livello')}
+            value=""
+            values={level}
+            doneLabel={t('fc.cg_fatto')}
+            options={[
+              {
+                value: '',
+                label: t('fc.vis_tutti_livelli'),
+                testID: 'fcd-level-filter-all',
+              },
+              ...LEVELS.filter((l) => perLevel.has(l)).map((l) => ({
+                value: l,
+                label: `${t(`fcv.liv_${l}`)} (${perLevel.get(l) ?? 0})`,
+                dot: LEVEL_COLORS[l],
+                testID: `fcd-level-filter-${l}`,
+              })),
+            ]}
+            onPick={(v) => {
+              const l = LEVELS.find((x) => x === v);
+              if (!l) setLevel([]);
+              else setLevel(level.includes(l) ? level.filter((x) => x !== l) : [...level, l]);
+            }}
+            onClose={() => setMenu(null)}
+          />
+        ) : null}
+        {menu === 'sort' ? (
+          <OptionMenu
+            testID="fcd-sort-menu"
+            title={t('fc.vis_ordina')}
+            value={sort}
+            options={CARD_SORTS.map((k) => ({
+              value: k,
+              label: t(SORT_LABELS[k]),
+              testID: `fcd-sort-${k}`,
+            }))}
+            onPick={(v) => setSort(CARD_SORTS.find((k) => k === v) ?? 'position')}
+            onClose={() => setMenu(null)}
+          />
+        ) : null}
+        {linkOpen ? (
+          <Sheet
+            visible
+            title={t('fc.vis_collega_progetto')}
+            th={ht}
+            onClose={() => setLinkOpen(false)}
+            testID="fcd-link-sheet"
+          >
+            <View style={{ padding: 20, gap: 12 }}>
+              {linkProblem ? (
+                <Text testID="fcd-link-problem" style={{ color: '#FF3B30' }}>
+                  {linkProblem}
+                </Text>
+              ) : null}
+              <ProjectPicker
+                projects={services.projects.all()}
+                value={null}
+                hideNone
+                onPick={pickProject}
+              />
+            </View>
+          </Sheet>
+        ) : null}
+      </View>
+    </SearchMarkContext.Provider>
   );
 }
 

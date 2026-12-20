@@ -1,5 +1,5 @@
 import { StyleSheet } from 'react-native';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 
 import { memoryDb } from '@/core/db/__tests__/testDb';
 import { migrate } from '@/core/db/migrations';
@@ -589,8 +589,14 @@ describe('category page', () => {
     expect(screen.getByTestId(`fcd-kid-${after}`)).toBeTruthy();
     expect(screen.queryByTestId('fcd-deep')).toBeNull();
     await fireEvent.changeText(screen.getByTestId('fcd-search'), 'Use');
-    // only «used to» has «use» in its name
+    // only «used to» has «use» in its name, and there it is highlighted
     expect(screen.getByTestId(`fcd-kid-${usedTo}`)).toBeTruthy();
+    expect(
+      within(screen.getByTestId(`fcd-kid-${usedTo}`)).getByTestId('search-mark'),
+    ).toHaveTextContent('use');
+    expect(
+      within(screen.getByTestId(`fcd-card-${refused}`)).getByTestId('search-mark'),
+    ).toHaveTextContent('use');
     expect(screen.queryByTestId(`fcd-kid-${after}`)).toBeNull();
     // refUSEd and accUSEd, each under its folder with the path from here
     expect(screen.getByTestId('fcd-deep')).toHaveTextContent(/2 also in subfolders/);
