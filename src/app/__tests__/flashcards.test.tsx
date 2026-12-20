@@ -574,6 +574,39 @@ describe('category page', () => {
     expect(screen.getByTestId('fcd-shown')).toHaveTextContent(/1 card shown/);
   });
 
+  test('the search also filters the sub-categories by name and finds the cards in the sub-folders, like the website', async () => {
+    const { flashcards } = setup();
+    const id = flashcards.createDeck({ name: 'Verbs' })!;
+    const usedTo = flashcards.createDeck({ name: 'used to', parent: id })!;
+    const after = flashcards.createDeck({ name: 'After the verb', parent: id })!;
+    const deeper = flashcards.createDeck({ name: 'Patterns', parent: after })!;
+    flashcards.addCard(id, 'go', 'andare');
+    const refused = flashcards.addCard(after, 'refused to pay', 'si è rifiutato di pagare')!;
+    const accused = flashcards.addCard(deeper, 'accused him of lying', 'lo accusarono di mentire')!;
+    flashcards.addCard(after, 'want', 'volere');
+    mockParams = { id };
+    await render(wrap(<DeckScreen />));
+    expect(screen.getByTestId(`fcd-kid-${after}`)).toBeTruthy();
+    expect(screen.queryByTestId('fcd-deep')).toBeNull();
+    await fireEvent.changeText(screen.getByTestId('fcd-search'), 'Use');
+    // only «used to» has «use» in its name
+    expect(screen.getByTestId(`fcd-kid-${usedTo}`)).toBeTruthy();
+    expect(screen.queryByTestId(`fcd-kid-${after}`)).toBeNull();
+    // refUSEd and accUSEd, each under its folder with the path from here
+    expect(screen.getByTestId('fcd-deep')).toHaveTextContent(/2 also in subfolders/);
+    expect(screen.getByTestId(`fcd-deep-${after}`)).toHaveTextContent(/After the verb/);
+    expect(screen.getByTestId(`fcd-deep-${deeper}`)).toHaveTextContent(/After the verb › Patterns/);
+    expect(screen.getByTestId(`fcd-card-${refused}`)).toBeTruthy();
+    expect(screen.getByTestId(`fcd-card-${accused}`)).toBeTruthy();
+    // a tap on the folder's row closes it; › opens the folder
+    await fireEvent.press(screen.getByTestId(`fcd-deep-toggle-${after}`));
+    expect(screen.queryByTestId(`fcd-card-${refused}`)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`fcd-deep-open-${deeper}`));
+    expect(mockPush).toHaveBeenLastCalledWith(
+      expect.objectContaining({ params: expect.objectContaining({ id: deeper }) }),
+    );
+  });
+
   test('the viewer button flips through the shown cards only', async () => {
     const { flashcards } = setup();
     const id = flashcards.createDeck({ name: 'Chem' })!;

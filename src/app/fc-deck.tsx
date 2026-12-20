@@ -36,6 +36,9 @@ import {
   levelCounts,
   plainText,
   type CardSort,
+  deepSearch,
+  deckNameMatches,
+  type DeepGroup,
 } from '@/features/flashcards/cardList';
 import { DeckPicker } from '@/features/flashcards/DeckPicker';
 import { DocView } from '@/features/flashcards/DocView';
@@ -81,6 +84,7 @@ import { isRichNote, noteText } from '@/features/projects/notes';
 import { HoIcon } from '@/features/home/HomeKit';
 import { localToday } from '@/features/tasks/groups';
 import { Card, PrimaryButton, TextButton } from '@/ui/kit';
+import { haptic } from '@/ui/motion';
 
 const preview = (raw: string | null): string => {
   const t = plainText(raw);
@@ -196,6 +200,42 @@ export default function DeckScreen() {
       games: repo.games.deckStats().get(id)?.games ?? 0,
     };
   }, [services, src, version, id]);
+  // «N also in subfolders» (the website's fc_deep_search): the cards of the folders under this one that match the
+  // search, grouped by folder, with what each card needs to be drawn (levels, sub-card counts, examples)
+  const deep = useMemo(() => {
+    void version;
+    if (!src || !data || typeof id !== 'string' || text.trim().length < 2) return null;
+    const repo = src;
+    const withKids = new Set<string>();
+    const childCountsAll = new Map<string, number>();
+    const groups: DeepGroup[] = deepSearch(
+      data.decks,
+      id,
+      text,
+      (deckId) => {
+        for (const [k, n] of repo.childCounts(deckId)) {
+          childCountsAll.set(k, n);
+          if (n > 0) withKids.add(k);
+        }
+        return repo.cards(deckId);
+      },
+      (card) => (withKids.has(card) ? repo.subcards(card) : []),
+    );
+    if (!groups.length) return null;
+    const cards = groups.flatMap((g) => g.cards);
+    const subs = groups.flatMap((g) => g.subs);
+    return {
+      groups,
+      total: cards.length + subs.length,
+      ctx: {
+        levels: repo.games.cardLevels(cards),
+        subLevels: repo.games.childLevels(subs.map((k) => k.uuid)),
+        childCounts: childCountsAll,
+        examples: repo.examplesFor([...cards.map((c) => c.uuid), ...subs.map((k) => k.uuid)]),
+      },
+    };
+  }, [src, data, version, id, text]);
+  const [deepClosed, setDeepClosed] = useState<Set<string>>(new Set());
 
   if (!services || !src || typeof id !== 'string') return null;
   if (!data) {
@@ -239,6 +279,8 @@ export default function DeckScreen() {
       ? 0
       : filterCards(data.cards, levels, { text, level, sort }).length - cards.length;
   const perLevel = levelCounts(byStatus, levels);
+  // the sub-categories follow the search like the cards: only those whose name has the text (the website's filter)
+  const shownKids = kids.filter((k) => deckNameMatches(k.name, text));
   // il visore, come sul sito: ogni carta (i titoli no) seguita dalle sue sotto-carte
   const viewerDeck = viewing
     ? cards.flatMap((c) => [
@@ -540,12 +582,28 @@ export default function DeckScreen() {
     }
   };
 
-  const renderCard = (c: (typeof data.cards)[number] | SubCard, child: boolean) => {
-    const title = !child && 'is_father' in c && isTitleCard(c, childCounts.get(c.uuid) ?? 0);
+  /** A card of the list; `x`: a card of a sub-folder found by the search (its own levels, counts, examples, colour). */
+  const renderCard = (
+    c: (typeof data.cards)[number] | SubCard,
+    child: boolean,
+    x?: {
+      levels: typeof levels;
+      subLevels: typeof subLevels;
+      childCounts: typeof childCounts;
+      examples: typeof examples;
+      color: string;
+    },
+  ) => {
+    const lvMap = x?.levels ?? levels;
+    const subLv = x?.subLevels ?? subLevels;
+    const cc = x?.childCounts ?? childCounts;
+    const ex = x?.examples ?? examples;
+    const color = x?.color ?? deck.color;
+    const title = !child && 'is_father' in c && isTitleCard(c, cc.get(c.uuid) ?? 0);
     const isLearnt = learnt.has(c.uuid);
     const isFav = favorites.has(c.uuid);
     const isPicked = !child && selecting && picked.has(c.uuid);
-    const lvl = child ? subLevels.get(c.uuid) : levels.get(c.uuid);
+    const lvl = child ? subLv.get(c.uuid) : lvMap.get(c.uuid);
     const pressCard = () => {
       if (child) {
         if (!selecting) openCard(c.uuid, true, 'parent_uuid' in c ? c.parent_uuid : undefined);
@@ -572,7 +630,7 @@ export default function DeckScreen() {
           borderWidth: isPicked ? 0 : 0.5,
           borderColor: th.hairline,
           borderLeftWidth: child ? 0 : 4,
-          borderLeftColor: deck.color,
+          borderLeftColor: color,
           paddingTop: 12,
           paddingBottom: 12,
           paddingLeft: child ? 17 : 14,
@@ -583,18 +641,18 @@ export default function DeckScreen() {
             : isLearnt
               ? rgba(th.green, th.scheme === 'dark' ? 0.14 : 0.1)
               : title
-                ? rgba(deck.color, 0.06)
+                ? rgba(color, 0.06)
                 : th.surface,
-          boxShadow: isPicked ? `inset 0 0 0 2px ${deck.color}` : shadow,
+          boxShadow: isPicked ? `inset 0 0 0 2px ${color}` : shadow,
         }}
       >
-        {child ? <DashedBar color={deck.color} width={3} inset={8} opacity={0.75} /> : null}
+        {child ? <DashedBar color={color} width={3} inset={8} opacity={0.75} /> : null}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 28 }}>
           {child ? (
             <Text
               testID={`fcd-child-tag-${c.uuid}`}
               style={{
-                color: rgba(deck.color, 0.9),
+                color: rgba(color, 0.9),
                 fontSize: 11.5,
                 fontWeight: '800',
               }}
@@ -609,8 +667,8 @@ export default function DeckScreen() {
                 height: 24,
                 borderRadius: 12,
                 borderWidth: 2,
-                borderColor: isPicked ? deck.color : th.hairline2,
-                backgroundColor: isPicked ? deck.color : 'transparent',
+                borderColor: isPicked ? color : th.hairline2,
+                backgroundColor: isPicked ? color : 'transparent',
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
@@ -677,7 +735,7 @@ export default function DeckScreen() {
           <View style={{ flex: 1 }} />
           {'is_father' in c && c.is_father && !title ? (
             <Text style={{ color: th.text3, fontSize: 11.5, fontWeight: '700' }}>
-              {t('fc.vis_n_sottocarte', { n: childCounts.get(c.uuid) ?? 0 })}
+              {t('fc.vis_n_sottocarte', { n: cc.get(c.uuid) ?? 0 })}
             </Text>
           ) : null}
           {lvl ? (
@@ -693,12 +751,12 @@ export default function DeckScreen() {
               paddingVertical: 4,
               paddingLeft: 12,
               borderLeftWidth: 3,
-              borderLeftColor: deck.color,
+              borderLeftColor: color,
             }}
           >
             <Text
               style={{
-                color: deck.color,
+                color: color,
                 opacity: 0.75,
                 fontSize: 10,
                 fontWeight: '800',
@@ -710,7 +768,7 @@ export default function DeckScreen() {
             </Text>
             <DocView raw={c.question_desc} size={16.5} weight="800" />
             <Text style={{ color: th.text3, fontSize: 11.5, fontWeight: '700' }}>
-              {t('fc.vis_n_sottocarte', { n: childCounts.get(c.uuid) ?? 0 })}
+              {t('fc.vis_n_sottocarte', { n: cc.get(c.uuid) ?? 0 })}
             </Text>
           </View>
         ) : vocab && langCourse ? (
@@ -721,7 +779,7 @@ export default function DeckScreen() {
             image={c.question_image}
             meaning={repo.extra(c.uuid)?.meaning ?? null}
             notes={repo.extra(c.uuid)?.notes ?? null}
-            examples={(examples.get(c.uuid) ?? []).map((e) => ({
+            examples={(ex.get(c.uuid) ?? []).map((e) => ({
               uuid: e.uuid,
               example_text: e.example_text,
               gap_text: 'gap_text' in e ? (e.gap_text as string | null) : null,
@@ -754,7 +812,7 @@ export default function DeckScreen() {
             />
             <DeckExamples
               testID={`fcd-ex-${c.uuid}`}
-              examples={examples.get(c.uuid) ?? []}
+              examples={ex.get(c.uuid) ?? []}
               full={localPrefs.fcFullExamples}
               onPress={pressCard}
             />
@@ -1479,7 +1537,7 @@ export default function DeckScreen() {
           </Pressable>
         )}
 
-        {kids.length || subOpen ? (
+        {shownKids.length || subOpen ? (
           <View style={{ gap: 10 }}>
             <View
               style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 }}
@@ -1488,7 +1546,7 @@ export default function DeckScreen() {
               {tag(t('fc.cfc_f_sottocategorie'))}
             </View>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-              {kids.map((k) => (
+              {shownKids.map((k) => (
                 <Pressable
                   key={k.uuid}
                   testID={`fcd-kid-${k.uuid}`}
@@ -1801,6 +1859,120 @@ export default function DeckScreen() {
               )}
             </View>
           )}
+
+          {/* «N also in subfolders» (the website's .fc-deep): the matching cards of the folders under this one,
+              one group per folder with its path (tap: close/open it; ›: open the folder). Not while selecting:
+              the bulk actions don't touch them. */}
+          {deep && !selecting ? (
+            <View testID="fcd-deep" style={{ gap: 10, marginTop: 18 }}>
+              <View
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 }}
+              >
+                <Glyph name="folder" size={13} color={th.text3} />
+                {tag(t('fc.vis_anche_sottocartelle', { n: deep.total }))}
+              </View>
+              {deep.groups.map((g) => {
+                const closed = deepClosed.has(g.deck.uuid);
+                const n = g.cards.length + g.subs.length;
+                const ctx = { ...deep.ctx, color: g.deck.color };
+                return (
+                  <View key={g.deck.uuid} testID={`fcd-deep-${g.deck.uuid}`} style={{ gap: 10 }}>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'stretch',
+                        borderRadius: 16,
+                        overflow: 'hidden',
+                        backgroundColor: th.surface,
+                        borderWidth: 0.5,
+                        borderColor: th.hairline,
+                        borderLeftWidth: 4,
+                        borderLeftColor: g.deck.color,
+                      }}
+                    >
+                      <Pressable
+                        testID={`fcd-deep-toggle-${g.deck.uuid}`}
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: !closed }}
+                        onPress={() => {
+                          haptic.tap();
+                          const next = new Set(deepClosed);
+                          if (closed) next.delete(g.deck.uuid);
+                          else next.add(g.deck.uuid);
+                          setDeepClosed(next);
+                        }}
+                        style={{
+                          flex: 1,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 10,
+                          paddingVertical: 13,
+                          paddingLeft: 14,
+                          paddingRight: 10,
+                        }}
+                      >
+                        <View style={{ transform: [{ rotate: closed ? '0deg' : '90deg' }] }}>
+                          <Glyph name="chev" size={16} color={th.text3} stroke={2.6} />
+                        </View>
+                        <Text
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            color: g.deck.color,
+                            fontSize: 16,
+                            fontWeight: '800',
+                          }}
+                          numberOfLines={1}
+                        >
+                          {g.path.join(' › ')}
+                        </Text>
+                        <View
+                          style={{
+                            minWidth: 26,
+                            paddingHorizontal: 8,
+                            height: 24,
+                            borderRadius: 12,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: g.deck.color,
+                          }}
+                        >
+                          <Text style={{ color: '#fff', fontSize: 13, fontWeight: '800' }}>
+                            {n}
+                          </Text>
+                        </View>
+                      </Pressable>
+                      <Pressable
+                        testID={`fcd-deep-open-${g.deck.uuid}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={t('fc.vis_apri_cartella')}
+                        onPress={() => open(g.deck)}
+                        style={{
+                          width: 48,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          borderLeftWidth: 0.5,
+                          borderLeftColor: th.hairline,
+                        }}
+                      >
+                        <Glyph name="chev" size={16} color={th.text3} stroke={2.4} />
+                      </Pressable>
+                    </View>
+                    {closed ? null : (
+                      <View style={{ gap: 10 }}>
+                        {g.cards.map((c) => (
+                          <Fragment key={c.uuid}>{renderCard(c, false, ctx)}</Fragment>
+                        ))}
+                        {g.subs.map((k) => (
+                          <Fragment key={k.uuid}>{renderCard(k, true, ctx)}</Fragment>
+                        ))}
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          ) : null}
         </View>
       </ScrollView>
 
