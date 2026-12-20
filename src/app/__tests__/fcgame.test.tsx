@@ -367,6 +367,30 @@ describe('playing', () => {
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
+  test('a level change shows the word and the level before → after, like the website', async () => {
+    const s = setup();
+    const deck = s.flashcards.createDeck({ name: 'Levels' })!;
+    s.flashcards.addCard(deck, 'Q1', 'A1');
+    // two earlier games, both wrong: «To learn»; a third wrong makes it «Hard»
+    for (let k = 0; k < 2; k++) {
+      const old = s.games.start({ decks: [deck], status: 'all', order: 'in_order' });
+      if (old.kind !== 'started') throw new Error('empty');
+      s.games.ensurePosition(old.game, 1);
+      s.games.grade(old.game, 1, s.games.plays(old.game, 1)[0]!.card_uuid!, false, 'wrong');
+      s.games.conclude(old.game);
+    }
+    const r = s.games.start({ decks: [deck], status: 'all', order: 'in_order' });
+    if (r.kind !== 'started') throw new Error('empty');
+    mockPrefs = { fcCheckpoint: 0, fcSounds: false };
+    mockParams = { game: r.game, position: '1' };
+    await render(wrap(<GameScreen />));
+    await fireEvent.press(screen.getByTestId('fcg-reveal'));
+    await fireEvent.press(screen.getByTestId('fcg-wrong'));
+    const toast = screen.getByTestId('fcg-toast');
+    expect(toast).toHaveTextContent(/Marked as hard · Q1/);
+    expect(within(toast).getByTestId('fcg-toast-extra')).toHaveTextContent(/To learn.*→.*Hard/i);
+  });
+
   test('three right answers in a row celebrate the streak with a toast', async () => {
     const s = setup();
     const deck = s.flashcards.createDeck({ name: 'Streak' })!;

@@ -422,7 +422,24 @@ export default function GameScreen() {
 
     const lt = levelToast(before, after);
     if (lt) {
-      toasts.push({ kind: lt.up ? 'up' : 'down', icon: lt.up ? '⬆️' : '⬇️', title: t(lt.key) });
+      // like the website: «Level up! · word» and the level before → after
+      const plain = String((kit.vocab ? it.word : it.question) ?? '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const word = plain.length > 34 ? `${plain.slice(0, 32).trim()}…` : plain;
+      toasts.push({
+        kind: lt.up ? 'up' : 'down',
+        icon: lt.up ? '⬆️' : '⬇️',
+        title: word ? `${t(lt.key)} · ${word}` : t(lt.key),
+        extra: (
+          <>
+            <LevelBadge level={before} label={t(`fcv.liv_${before}`)} />
+            <Text style={{ color: '#1C1C1E', fontWeight: '800', opacity: 0.7 }}>→</Text>
+            <LevelBadge level={after} label={t(`fcv.liv_${after}`)} />
+          </>
+        ),
+      });
       if (lt.up) sound('level');
       if (lt.up && after === 'la_sai') fx.fire(60);
     }

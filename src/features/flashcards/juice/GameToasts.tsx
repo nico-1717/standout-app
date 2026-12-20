@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated';
 
@@ -11,6 +11,8 @@ export interface Toast {
   sub?: string;
   /** un simbolo davanti al titolo */
   icon?: string;
+  /** a row under the title (the level before → after, like the website's fcg-toast-liv) */
+  extra?: ReactNode;
 }
 
 export const TOAST_MS = 2300;
@@ -85,6 +87,20 @@ export function ToastHost({ toast, top }: { toast: Toast | null; top: number }) 
           <Text style={{ color: c.fg, opacity: 0.8, fontSize: 13, textAlign: 'center' }}>
             {toast.sub}
           </Text>
+        ) : null}
+        {toast.extra ? (
+          <View
+            testID="fcg-toast-extra"
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              marginTop: 5,
+            }}
+          >
+            {toast.extra}
+          </View>
         ) : null}
       </Animated.View>
     </View>

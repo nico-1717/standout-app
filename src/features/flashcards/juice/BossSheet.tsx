@@ -15,6 +15,7 @@ import { CardImage } from '../CardImage';
 import { DocView } from '../DocView';
 import { GapBlank, Icon } from '../game/GameUi';
 import { VoiceMini } from '@/features/flashcards/voice/VoiceMini';
+import { haptic } from '@/ui/motion';
 import type { BossCard } from './bossCards';
 
 /**
@@ -82,7 +83,12 @@ function BossRound({
   const won = over && got === cards.length;
 
   useEffect(() => {
-    if (visible && over && cards.length > 0) onFinish(got, cards.length);
+    if (visible && over && cards.length > 0) {
+      // the boss is beaten: the «success» buzz; a partial win a light tap
+      if (got === cards.length) haptic.success();
+      else haptic.tap();
+      onFinish(got, cards.length);
+    }
     // solo quando si arriva in fondo (di ogni giro)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [over, round]);
@@ -93,6 +99,8 @@ function BossRound({
   }, [phase, i, round, card, onPhase]);
 
   const answer = (ok: boolean) => {
+    if (ok) haptic.tap();
+    else haptic.warning();
     if (ok) {
       setGot(got + 1);
       onRight(got + 1);
