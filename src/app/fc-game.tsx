@@ -1,6 +1,13 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import {
+  Pressable,
+  ScrollView,
+  type ScrollViewInstance,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -180,6 +187,15 @@ export default function GameScreen() {
     kit && game && params.nc !== '1' ? kit.games.newCards(game) : [],
   );
   const [shown, setShown] = useState(false);
+  /* a position with sub-cards shows them all, one under the other (the website's page per position): the card
+     being answered is `focus` (the first open one when null); cards revealed before moving to another stay open */
+  const [focus, setFocus] = useState<string | null>(null);
+  const [alsoShown, setAlsoShown] = useState<Set<string>>(new Set());
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const stackY = useRef(0);
+  const cardBox = useRef(new Map<string, { y: number; h: number }>());
+  const [inView, setInView] = useState(0);
+  const viewportH = useRef(0);
   const [tapped, setTapped] = useState<Set<string>>(new Set());
   const [confirming, setConfirming] = useState(false);
   const [tick, setTick] = useState(0);
@@ -261,6 +277,9 @@ export default function GameScreen() {
     }
     setPos(p);
     setShown(false);
+    setFocus(null);
+    setAlsoShown(new Set());
+    cardBox.current.clear();
   };
 
   if (added.length > 0) {
@@ -313,7 +332,9 @@ export default function GameScreen() {
     const v = kit.view(game, pos, target, isChild);
     return { play: p, target, isChild, ...v };
   });
-  const current = items.find((i) => stateOf(i.play.user_answer) === 'open') ?? null;
+  const isOpen = (i: Item) => stateOf(i.play.user_answer) === 'open';
+  const openItems = items.filter(isOpen);
+  const current = openItems.find((i) => i.target === focus) ?? openItems[0] ?? null;
   const total = games.totalPositions(game);
   const closed = games.closedPositions(game);
 
@@ -451,7 +472,9 @@ export default function GameScreen() {
       toasts.push({ kind: 'final', icon: '🏁', title: t('fcv.gj_finale', { n: fs.left }) });
     }
 
-    setShown(false);
+    // a card of the stack graded while another is being answered: that one keeps its answer open
+    const wasCurrent = !current || it.target === current.target;
+    if (wasCurrent) setShown(false);
     const done = r.ok && r.unanswered === 0;
     const due = done ? checkpointDue(front, total, every, js.ckDone) : null;
     if (due) {
@@ -460,6 +483,27 @@ export default function GameScreen() {
       return;
     }
     writeJuice(services.db, game, js);
+    if (!done && !wasCurrent) {
+      const rest = new Set(alsoShown);
+      rest.delete(it.target);
+      setAlsoShown(rest);
+    } else if (!done) {
+      /* more cards to answer here: like the website, the next one still to answer BELOW comes into view (none
+         below: one skipped higher up, the page stays still and the user finds it) */
+      const at = items.indexOf(it);
+      const below = items.slice(at + 1).find((x) => x !== it && isOpen(x));
+      const next = below ?? items.find((x) => x !== it && isOpen(x)) ?? null;
+      const rest = new Set(alsoShown);
+      rest.delete(it.target);
+      if (next && rest.has(next.target)) {
+        rest.delete(next.target);
+        setShown(true);
+      }
+      setAlsoShown(rest);
+      setFocus(next?.target ?? null);
+      // a jump, not a smooth scroll (as on the website: a tap during a scroll only stops the scroll)
+      if (below) setTimeout(() => jumpTo(below.target), 60);
+    }
     if (done) go(r.next);
     else refresh();
   };
@@ -483,9 +527,11 @@ export default function GameScreen() {
    * The hints (meaning, examples). `next`: the card waiting behind the one being answered, drawn as it will be when
    * it comes (answer still hidden, nothing tapped yet), with its own testIDs.
    */
-  const hintBlock = (it: Item, next = false) => {
-    const open = next ? false : shown;
-    const tid = (x: string) => (next ? x.replace('fcg-', 'fcg-next-') : x);
+  const hintBlock = (it: Item, next = false, own?: { open: boolean; tag: string }) => {
+    // `own`: a card of the stack waiting under the one being answered (its own answer, its own testIDs)
+    const open = own ? own.open : next ? false : shown;
+    const tid = (x: string) =>
+      own ? `${x}-${own.tag}` : next ? x.replace('fcg-', 'fcg-next-') : x;
     const blocks: ReactNode[] = [];
     const isOpen = (key: 'meaning' | 'examples') => {
       const mode = (hints ?? kit.hints)[key];
@@ -729,6 +775,188 @@ export default function GameScreen() {
         params: it.isChild ? { sub: it.target } : { id: it.target },
       });
   };
+  /** A card still to answer. `active`: the one being answered (it can be swiped, the voice reads it, its testIDs are
+   * the plain ones); the others of the stack wait under it with their own reveal (tapping it moves the focus there). */
+  const liveCard = (it: Item, active: boolean): ReactNode => {
+    const open = active ? shown : alsoShown.has(it.target);
+    const tid = (x: string) => (active ? x : `${x}-${it.play.uuid}`);
+    return (
+      <GameCard
+        gold={kit.isFavorite(it.target)}
+        top={active && streak.current >= 2 ? <StreakPill n={streak.current} /> : null}
+      >
+        <CornerFab
+          testID={tid('fcg-favorite')}
+          label={t('fc.gm_preferiti')}
+          side="left"
+          gold={kit.isFavorite(it.target)}
+          onPress={() => {
+            kit.setFavorite(it.target, it.isChild, !kit.isFavorite(it.target));
+            haptic.tap();
+            refresh();
+          }}
+        >
+          <Icon
+            d={ICONS.star}
+            size={16}
+            color={kit.isFavorite(it.target) ? '#fff' : th.text2}
+            fill={kit.isFavorite(it.target)}
+            width={2}
+          />
+        </CornerFab>
+        <CornerFab
+          testID={tid('fcg-edit')}
+          label={t('comune.modifica')}
+          side="right"
+          onPress={() => openEdit(it)}
+        >
+          <Icon d={ICONS.pencil} size={16} color={th.text2} />
+        </CornerFab>
+        <LevelBadge
+          level={games.levelOfCard(it.target, it.isChild)}
+          label={t(`fcv.liv_${games.levelOfCard(it.target, it.isChild)}`)}
+        />
+        {/* la riga della stella, del livello e della matita; sotto, se serve, «Sottoconcetto» */}
+        <View style={{ height: 38 }} />
+        {items.length > 1 ? <CardTitle label={label(it)} child={it.isChild} /> : null}
+
+        {/* la domanda (.q-section) */}
+        <SectionTitle {...sideTag(it, 'q')} />
+        <CardImage
+          testID={tid('fcg-question-image')}
+          name={it.questionImage}
+          folder={imgFolder}
+          zoom
+        />
+        <CardAudio testID={tid('fcg-question-audio')} name={it.questionAudio} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <DocView
+              testID={tid('fcg-question')}
+              raw={it.question}
+              size={big(it) ? 28 : 19}
+              weight={big(it) ? '700' : undefined}
+            />
+          </View>
+          {it.questionVoice && localPrefs.fcReadMode !== 'no' ? (
+            <SpeakButton
+              testID={tid('fcg-speak-question')}
+              text={it.question ?? ''}
+              lang={it.questionVoice.lang}
+              once={it.questionVoice.once}
+              look="square"
+              accent={accent}
+            />
+          ) : null}
+        </View>
+
+        {/* il posto della risposta (.fcv-slot): velato finché non lo si tocca */}
+        <View style={{ marginTop: 16 }}>
+          {open ? (
+            <AnswerSlot
+              testID={tid('fcg-answer-slot')}
+              label={<SectionTitle {...sideTag(it, 'a')} tight />}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <DocView
+                    testID={tid('fcg-answer')}
+                    raw={it.answer}
+                    size={big(it) ? 30 : 17}
+                    weight={big(it) ? '800' : undefined}
+                  />
+                </View>
+                {it.answerVoice && localPrefs.fcReadMode !== 'no' ? (
+                  <SpeakButton
+                    testID={tid('fcg-speak-answer')}
+                    text={it.answer ?? ''}
+                    lang={it.answerVoice.lang}
+                    once={it.answerVoice.once}
+                    look="square"
+                    accent={accent}
+                  />
+                ) : null}
+              </View>
+              <CardImage
+                testID={tid('fcg-answer-image')}
+                name={it.answerImage}
+                folder={imgFolder}
+                zoom
+              />
+              <CardAudio testID={tid('fcg-answer-audio')} name={it.answerAudio} />
+              <NoteSlip notes={it.notes} testID={tid('fcg-notes')} style={{ marginTop: 12 }} />
+            </AnswerSlot>
+          ) : (
+            <RevealVeil
+              testID={tid('fcg-reveal')}
+              label={<SectionTitle {...sideTag(it, 'a')} tight />}
+              text={t('fc.gm_tocca_rivela')}
+              a11y={t('fc.gm_mostra_risposta')}
+              onPress={() => {
+                haptic.tap();
+                reveal(it);
+              }}
+            />
+          )}
+        </View>
+
+        {kit.vocab ? hintBlock(it, false, active ? undefined : { open, tag: it.play.uuid }) : null}
+
+        {open ? (
+          <GradeRow
+            wrongLabel={t('fc.vg_sbagliato')}
+            rightLabel={t('fc.res_corretto')}
+            learntLabel={t('fc.gm_imparato')}
+            learnt={false}
+            onWrong={() => pick(it, 'wrong')}
+            onRight={() => pick(it, 'correct')}
+            onLearnt={() => pick(it, 'learnt')}
+          />
+        ) : null}
+      </GameCard>
+    );
+  };
+
+  /** Brings a card of the stack to the middle of the screen (its top, if it is taller than the screen). */
+  const jumpTo = (target: string) => {
+    const box = cardBox.current.get(target);
+    if (!box) return;
+    const y = stackY.current + box.y - Math.max(12, (viewportH.current - box.h) / 2);
+    scrollRef.current?.scrollTo({ y: Math.max(0, y), animated: false });
+  };
+  /** Which card still to answer is in the middle of the screen (the long dot of the bar). */
+  const onStackScroll = (top: number) => {
+    const mid = top + viewportH.current / 2 - stackY.current;
+    let best = 0;
+    let dist = Infinity;
+    openItems.forEach((it, i) => {
+      const b = cardBox.current.get(it.target);
+      if (!b) return;
+      const d =
+        mid >= b.y && mid <= b.y + b.h
+          ? 0
+          : Math.min(Math.abs(b.y - mid), Math.abs(b.y + b.h - mid));
+      if (d < dist) {
+        dist = d;
+        best = i;
+      }
+    });
+    if (best !== inView) setInView(best);
+  };
+
+  const reveal = (it: Item) => {
+    if (current && it.target !== current.target) {
+      if (shown) setAlsoShown(new Set([...alsoShown, current.target]));
+      setFocus(it.target);
+    }
+    setShown(true);
+  };
+  /** A vote from a card's buttons: the card being answered flies away; another one of the stack is just graded. */
+  const pick = (it: Item, g: Grade) => {
+    if (!current || it.target === current.target) vote(it, g);
+    else grade(it, g);
+  };
+
   const allAnswered = items.length > 0 && !current;
 
   /** La carta che arriva dopo (l'anteprima dietro lo swipe): la prossima da fare qui, o la prima della posizione dopo. */
@@ -1018,6 +1246,12 @@ export default function GameScreen() {
       </View>
 
       <ScrollView
+        ref={scrollRef}
+        scrollEventThrottle={32}
+        onScroll={(e) => onStackScroll(e.nativeEvent.contentOffset.y)}
+        onLayout={(e) => {
+          viewportH.current = e.nativeEvent.layout.height;
+        }}
         contentContainerStyle={{
           paddingHorizontal: 16,
           paddingTop: 30,
@@ -1033,151 +1267,40 @@ export default function GameScreen() {
           </Text>
         ) : null}
 
-        {/* il padre sopra i suoi sottoconcetti (.card-title-header) */}
-        {current ? (
-          <SwipeCard
-            s={sw}
-            enabled={shown}
-            onCross={() => haptic.tap()}
-            onCommit={(good) => vote(current, good ? 'correct' : 'wrong', true)}
-            behind={shown ? nextPreview() : null}
+        {/* the cards of the position, one under the other (the website's page): the father, then its sub-cards */}
+        {!allAnswered ? (
+          <View
+            style={{ gap: 14 }}
+            onLayout={(e) => {
+              stackY.current = e.nativeEvent.layout.y;
+            }}
           >
-            <GameCard
-              gold={kit.isFavorite(current.target)}
-              top={streak.current >= 2 ? <StreakPill n={streak.current} /> : null}
-            >
-              <CornerFab
-                testID="fcg-favorite"
-                label={t('fc.gm_preferiti')}
-                side="left"
-                gold={kit.isFavorite(current.target)}
-                onPress={() => {
-                  kit.setFavorite(current.target, current.isChild, !kit.isFavorite(current.target));
-                  haptic.tap();
-                  refresh();
+            {items.map((it) => (
+              <View
+                key={it.play.uuid}
+                onLayout={(e) => {
+                  const { y, height } = e.nativeEvent.layout;
+                  cardBox.current.set(it.target, { y, h: height });
                 }}
               >
-                <Icon
-                  d={ICONS.star}
-                  size={16}
-                  color={kit.isFavorite(current.target) ? '#fff' : th.text2}
-                  fill={kit.isFavorite(current.target)}
-                  width={2}
-                />
-              </CornerFab>
-              <CornerFab
-                testID="fcg-edit"
-                label={t('comune.modifica')}
-                side="right"
-                onPress={() => openEdit(current)}
-              >
-                <Icon d={ICONS.pencil} size={16} color={th.text2} />
-              </CornerFab>
-              <LevelBadge
-                level={games.levelOfCard(current.target, current.isChild)}
-                label={t(`fcv.liv_${games.levelOfCard(current.target, current.isChild)}`)}
-              />
-              {/* la riga della stella, del livello e della matita; sotto, se serve, «Sottoconcetto» */}
-              <View style={{ height: 38 }} />
-              {items.length > 1 ? (
-                <CardTitle label={label(current)} child={current.isChild} />
-              ) : null}
-
-              {/* la domanda (.q-section) */}
-              <SectionTitle {...sideTag(current, 'q')} />
-              <CardImage
-                testID="fcg-question-image"
-                name={current.questionImage}
-                folder={imgFolder}
-                zoom
-              />
-              <CardAudio testID="fcg-question-audio" name={current.questionAudio} />
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <DocView
-                    testID="fcg-question"
-                    raw={current.question}
-                    size={big(current) ? 28 : 19}
-                    weight={big(current) ? '700' : undefined}
-                  />
-                </View>
-                {current.questionVoice && localPrefs.fcReadMode !== 'no' ? (
-                  <SpeakButton
-                    testID="fcg-speak-question"
-                    text={current.question ?? ''}
-                    lang={current.questionVoice.lang}
-                    once={current.questionVoice.once}
-                    look="square"
-                    accent={accent}
-                  />
-                ) : null}
-              </View>
-
-              {/* il posto della risposta (.fcv-slot): velato finché non lo si tocca */}
-              <View style={{ marginTop: 16 }}>
-                {shown ? (
-                  <AnswerSlot
-                    testID="fcg-answer-slot"
-                    label={<SectionTitle {...sideTag(current, 'a')} tight />}
+                {!isOpen(it) ? (
+                  answeredCard(it)
+                ) : current && it.target === current.target ? (
+                  <SwipeCard
+                    s={sw}
+                    enabled={shown}
+                    onCross={() => haptic.tap()}
+                    onCommit={(good) => vote(current, good ? 'correct' : 'wrong', true)}
+                    behind={shown && openItems.length < 2 ? nextPreview() : null}
                   >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <DocView
-                          testID="fcg-answer"
-                          raw={current.answer}
-                          size={big(current) ? 30 : 17}
-                          weight={big(current) ? '800' : undefined}
-                        />
-                      </View>
-                      {current.answerVoice && localPrefs.fcReadMode !== 'no' ? (
-                        <SpeakButton
-                          testID="fcg-speak-answer"
-                          text={current.answer ?? ''}
-                          lang={current.answerVoice.lang}
-                          once={current.answerVoice.once}
-                          look="square"
-                          accent={accent}
-                        />
-                      ) : null}
-                    </View>
-                    <CardImage
-                      testID="fcg-answer-image"
-                      name={current.answerImage}
-                      folder={imgFolder}
-                      zoom
-                    />
-                    <CardAudio testID="fcg-answer-audio" name={current.answerAudio} />
-                    <NoteSlip notes={current.notes} testID="fcg-notes" style={{ marginTop: 12 }} />
-                  </AnswerSlot>
+                    {liveCard(it, true)}
+                  </SwipeCard>
                 ) : (
-                  <RevealVeil
-                    testID="fcg-reveal"
-                    label={<SectionTitle {...sideTag(current, 'a')} tight />}
-                    text={t('fc.gm_tocca_rivela')}
-                    a11y={t('fc.gm_mostra_risposta')}
-                    onPress={() => {
-                      haptic.tap();
-                      setShown(true);
-                    }}
-                  />
+                  liveCard(it, false)
                 )}
               </View>
-
-              {kit.vocab ? hintBlock(current) : null}
-
-              {shown ? (
-                <GradeRow
-                  wrongLabel={t('fc.vg_sbagliato')}
-                  rightLabel={t('fc.res_corretto')}
-                  learntLabel={t('fc.gm_imparato')}
-                  learnt={false}
-                  onWrong={() => vote(current, 'wrong')}
-                  onRight={() => vote(current, 'correct')}
-                  onLearnt={() => vote(current, 'learnt')}
-                />
-              ) : null}
-            </GameCard>
-          </SwipeCard>
+            ))}
+          </View>
         ) : null}
 
         {/* a position already played: every card as it was (question, answer), each with its verdict that can be changed */}
@@ -1259,6 +1382,53 @@ export default function GameScreen() {
           </Pressable>
         </View>
       </ScrollView>
+
+      {/* the bar of the cards still to answer here (.fcg-figli): the long dot is the card in view, a tap goes there */}
+      {!allAnswered && openItems.length >= 2 ? (
+        <View
+          testID="fcg-figli"
+          accessibilityRole="tablist"
+          style={{
+            position: 'absolute',
+            right: 6,
+            top: '50%',
+            transform: [{ translateY: -((openItems.length * 20 + 14) / 2) }],
+            paddingVertical: 7,
+            paddingHorizontal: 3,
+            borderRadius: 999,
+            backgroundColor: th.surface + 'C7',
+            boxShadow: '0 1px 6px rgba(0,0,0,.10)',
+            zIndex: 30,
+          }}
+        >
+          {openItems.map((it, i) => {
+            const on = i === Math.min(inView, openItems.length - 1);
+            return (
+              <Pressable
+                key={it.play.uuid}
+                testID={`fcg-figli-${i}`}
+                accessibilityRole="button"
+                accessibilityLabel={t('fc.gm_vai_alla_carta', { n: i + 1 })}
+                accessibilityState={{ selected: on }}
+                onPress={() => {
+                  jumpTo(it.target);
+                  setInView(i);
+                }}
+                style={{ width: 22, height: 20, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <View
+                  style={{
+                    width: 7,
+                    height: on ? 16 : 7,
+                    borderRadius: 99,
+                    backgroundColor: on ? '#AF52DE' : th.text3 + 'B3',
+                  }}
+                />
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
 
       <SwipeOverlay s={sw} />
       <AutoReader

@@ -367,6 +367,39 @@ describe('playing', () => {
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
+  test('a card with sub-cards: all of them one under the other, with the bar of dots, like the website', async () => {
+    const { games, game } = started();
+    games.ensurePosition(game, 1);
+    games.grade(game, 1, games.plays(game, 1)[0]!.card_uuid!, false, 'correct');
+    mockPrefs = { fcCheckpoint: 0, fcSounds: false };
+    mockParams = { game, position: '2' };
+    await render(wrap(<GameScreen />));
+    const plays = games.plays(game, 2);
+    expect(plays).toHaveLength(3);
+    // the father and both sub-cards at once
+    expect(screen.getByTestId('fcg-question')).toHaveTextContent('Q2');
+    const [, p21, p22] = plays;
+    expect(screen.getByTestId(`fcg-question-${p21!.uuid}`)).toHaveTextContent('q21');
+    expect(screen.getByTestId(`fcg-question-${p22!.uuid}`)).toHaveTextContent('q22');
+    expect(screen.getByTestId('fcg-figli-2')).toBeTruthy();
+    // revealing a sub-card further down moves the game there: it is the one answered now
+    await fireEvent.press(screen.getByTestId(`fcg-reveal-${p22!.uuid}`));
+    expect(screen.getByTestId('fcg-question')).toHaveTextContent('q22');
+    await fireEvent.press(screen.getByTestId('fcg-correct'));
+    // q22 stays in its place with its verdict; the father is again the one to answer
+    expect(screen.getByTestId(`fcg-verdict-${p22!.uuid}`)).toHaveTextContent(/Correct/i);
+    expect(screen.getByTestId('fcg-question')).toHaveTextContent('Q2');
+    expect(screen.getByTestId('fcg-figli-1')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('fcg-reveal'));
+    await fireEvent.press(screen.getByTestId('fcg-wrong'));
+    // one card left: the bar goes away
+    expect(screen.getByTestId('fcg-question')).toHaveTextContent('q21');
+    expect(screen.queryByTestId('fcg-figli')).toBeNull();
+    await fireEvent.press(screen.getByTestId('fcg-reveal'));
+    await fireEvent.press(screen.getByTestId('fcg-correct'));
+    expect(games.plays(game, 2).every((p) => p.user_answer)).toBe(true);
+  });
+
   test('a level change shows the word and the level before → after, like the website', async () => {
     const s = setup();
     const deck = s.flashcards.createDeck({ name: 'Levels' })!;
