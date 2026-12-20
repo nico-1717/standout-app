@@ -657,6 +657,17 @@ describe('Word page', () => {
     mockAccount.vocabAiFill.mockRejectedValueOnce(new ApiError(402, 'forbidden', 'no'));
     await fireEvent.press(screen.getByTestId('lw-ai-fill'));
     await waitFor(() => expect(screen.getByTestId('lw-ai-status')).toHaveTextContent(/credits/));
+
+    // Google's own credit has run out: said as it is, not «try again shortly»
+    mockAccount.vocabAiFill.mockRejectedValueOnce(
+      new ApiError(503, 'server_error', 'x', { reason: 'ai_credit' }),
+    );
+    await fireEvent.press(screen.getByTestId('lw-ai-fill'));
+    await waitFor(() =>
+      expect(screen.getByTestId('lw-ai-status')).toHaveTextContent(
+        'AI unavailable right now (the AI credit has run out).',
+      ),
+    );
   });
 
   test('child forms: add, edit, learnt, examples, delete', async () => {

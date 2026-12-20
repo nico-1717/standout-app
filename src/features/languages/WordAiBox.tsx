@@ -74,8 +74,11 @@ export function WordAiBox({
   };
   const failure = (e: unknown, kind: 'fill' | 'image') => {
     const status_ = e instanceof ApiError ? e.status : 0;
-    const key =
-      status_ === 402
+    // Google refused for billing (the prepaid credit is used up): «try again shortly» would not be true
+    const credit = e instanceof ApiError && e.data.reason === 'ai_credit';
+    const key = credit
+      ? 'fcv.ia_credito_google'
+      : status_ === 402
         ? kind === 'fill'
           ? 'fcv.ia_crediti_finiti'
           : 'fcv.ia_limite_immagini'
