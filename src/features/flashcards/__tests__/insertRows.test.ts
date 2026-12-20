@@ -3,6 +3,7 @@ import { migrate } from '@/core/db/migrations';
 
 import {
   canJoin,
+  canUnjoin,
   canMove,
   deleteRow,
   joinRow,
@@ -86,7 +87,7 @@ describe('the structure of the rows', () => {
   const r = (q: string, extra: Partial<Row> = {}): Row => ({ q, a: '', ...extra });
   const names = (rows: Row[]) => rows.map((x) => (x.kid ? `-${x.q}` : x.q));
 
-  test('a father moves with its kids; a kid only among its siblings; saved rows stay', () => {
+  test('a father moves with its kids; a kid only among its siblings; saved rows move too', () => {
     const rows = [
       r('A'),
       r('a1', { kid: true }),
@@ -100,7 +101,8 @@ describe('the structure of the rows', () => {
     expect(canMove(rows, 1, 1)).toBe(false); // a1 has no sibling below
     expect(canMove(rows, 0, -1)).toBe(false);
     const saved = [r('A', { id: 'x' }), r('B')];
-    expect(canMove(saved, 1, -1)).toBe(false);
+    expect(canMove(saved, 1, -1)).toBe(true);
+    expect(canMove([r('A', { del: true, id: 'x' }), r('B')], 0, 1)).toBe(false);
   });
 
   test('join: a father and its kids go under another father; detach: a kid becomes a card', () => {
@@ -170,5 +172,53 @@ describe('the structure of the rows', () => {
     expect(log).toEqual(['update id1 A2', 'media id1 qi none', 'remove id2']);
     expect(second).toMatchObject({ updated: 1, removed: 1, created: 0 });
     expect(second.rows.map((x) => x.q)).toEqual(['A2', '']);
+  });
+
+  test('saved cards: renumbered in the page order, joined under a father, detached, moved to a new father', () => {
+    const log: string[] = [];
+    let n = 0;
+    const store: RowStore = {
+      create: (x, parent) => {
+        n += 1;
+        log.push(`create ${x.q}${parent ? ` under ${parent}` : ''}`);
+        return `n${n}`;
+      },
+      update: (id, x) => log.push(`update ${id} ${x.q}`),
+      remove: (id, kid) => log.push(`remove ${id}${kid ? ' (kid)' : ''}`),
+      addExample: () => undefined,
+      media: () => undefined,
+      link: () => undefined,
+      order: (id, kid, k) => log.push(`order ${id}${kid ? ' (kid)' : ''} ${k}`),
+    };
+    const first = saveRows([r('A'), r('B'), r('b1', { kid: true }), r('b2', { kid: true })], store);
+    expect(first.rows.map((x) => [x.q, x.id, x.wasKid ?? false, x.under ?? ''])).toEqual([
+      ['A', 'n1', false, ''],
+      ['B', 'n2', false, ''],
+      ['b1', 'n3', true, 'n2'],
+      ['b2', 'n4', true, 'n2'],
+    ]);
+    // B goes before A: only the order changes
+    log.length = 0;
+    const moved = moveRow(first.rows, 1, -1).rows;
+    saveRows(moved, store, { base: 10 });
+    expect(log).toEqual(['order n2 11', 'order n3 (kid) 1', 'order n4 (kid) 2', 'order n1 12']);
+    // b1 detached: it becomes a card, and b2 (now under b1) moves under it
+    log.length = 0;
+    const detached = unjoinRow(first.rows, 2);
+    const after = saveRows(detached, store);
+    expect(log).toEqual(['create b1', 'remove n3 (kid)', 'create b2 under n5', 'remove n4 (kid)']);
+    expect(after.rows.map((x) => [x.q, x.id, !!x.kid])).toEqual([
+      ['A', 'n1', false],
+      ['B', 'n2', false],
+      ['b1', 'n5', false],
+      ['b2', 'n6', true],
+    ]);
+    // A joined under B: a sub-card takes its place
+    log.length = 0;
+    saveRows(joinRow(after.rows, 0, 1), store);
+    expect(log).toEqual(['create A under n2', 'remove n1']);
+    // a card with something that would be lost cannot change kind
+    expect(canJoin(after.rows, 0, (x) => x.id === 'n1')).toBe(false);
+    expect(canUnjoin(after.rows, 3, (x) => x.id === 'n6')).toBe(false);
   });
 });

@@ -13,16 +13,21 @@ import { DeckPicker } from '@/features/flashcards/DeckPicker';
 import { Icon } from '@/features/flashcards/game/GameUi';
 import { ImageMatchSheet } from '@/features/flashcards/ImageMatchSheet';
 import { needsMatching, singleCards, type ImageCard } from '@/features/flashcards/imageMatch';
+import { DEFAULT_AI_OPTIONS, type AiOptions } from '@/features/flashcards/AiOptions';
+import { excerptFor, textIndex } from '@/features/flashcards/aiSource';
+import { ImproveSheet } from '@/features/flashcards/ImproveSheet';
 import { InsertRowCard, ROW_ICONS } from '@/features/flashcards/InsertRowCard';
 import { InsertSection, PanelNote, SECTION_ICONS } from '@/features/flashcards/InsertSection';
 import {
   addEmptyRow,
   addKid,
+  blockEnd,
   canJoin,
   canMove,
   canUnjoin,
   cardCount,
   deleteRow,
+  filled,
   hasPending,
   joinRow,
   loadInsertDraft,
@@ -41,6 +46,7 @@ import { PasteImport } from '@/features/flashcards/PasteImport';
 import { SaveBox, type LeaveAct, useLeaveGuard } from '@/features/flashcards/SaveBar';
 import type { ImportedCard } from '@/features/flashcards/smartImport';
 import { StudyInsertFields } from '@/features/flashcards/StudyInsertFields';
+import { StudyAiPanel, type AiCard, type AiContext } from '@/features/flashcards/StudyAiPanel';
 import { Sheet } from '@/features/habits/Sheet';
 import { habitsTheme } from '@/features/habits/habitsTheme';
 import { AiWordsPanel, type AiWord } from '@/features/languages/AiWordsPanel';
@@ -95,6 +101,13 @@ export default function InsertScreen() {
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [message, setMessage] = useState<{ text: string; err?: boolean } | null>(null);
   const [picking, setPicking] = useState<number | null>(null);
+  // the rows were moved (arrows, drag, Child / Detach): the next save puts the cards in the page's order
+  const [reordered, setReordered] = useState(false);
+  // «Generate with AI» (study): its settings (also used by «Improve with AI»), the document and concepts it read,
+  // and the row being improved (a new key for each opening: a fresh sheet)
+  const [aiOptions, setAiOptions] = useState<AiOptions>(DEFAULT_AI_OPTIONS);
+  const aiContext = useRef<AiContext | null>(null);
+  const [improve, setImprove] = useState<{ i: number; key: number } | null>(null);
   const [choosingDeck, setChoosingDeck] = useState(false);
   // «Generate from images»: the photos chosen for the questions and the answers, and the pairing sheet
   const [qPics, setQPics] = useState<string[]>([]);
@@ -106,7 +119,7 @@ export default function InsertScreen() {
     added: number | null;
   } | null>(null);
   const autosave = localPrefs.fcAutosave;
-  const pending = hasPending(rows);
+  const pending = hasPending(rows) || reordered;
 
   useEffect(() => {
     rowsRef.current = rows;
@@ -218,7 +231,15 @@ export default function InsertScreen() {
     };
     store.link = (id, kid, url) =>
       jobs.push({ table: table(kid), uuid: id, slot: slot('qi'), url });
-    const r = saveRows(rowsRef.current, store);
+    store.order = (id, kid, n) => {
+      if (vocab) {
+        if (kid) lang.setChildOrder(id, n);
+        else lang.setWordOrder(id, n);
+      } else if (kid) fc.setSubcardOrder(id, n);
+      else fc.setCardOrder(id, n);
+    };
+    const r = saveRows(rowsRef.current, store, reordered ? { base: orderBase() } : undefined);
+    setReordered(false);
     rowsRef.current = r.rows;
     setRows(r.rows);
     const any = r.created + r.updated + r.removed > 0;
@@ -238,6 +259,33 @@ export default function InsertScreen() {
     if (jobs.length > 0) void fetchPictures(jobs);
   };
   saveRef.current = save;
+  /** Where the page's cards start in the deck: after the cards of the deck that are not on the page. */
+  function orderBase(): number {
+    const onPage = new Set(rowsRef.current.map((r) => r.id).filter(Boolean));
+    const list: { uuid: string; custom_order: number }[] = vocab
+      ? services!.languages.words(deckId)
+      : services!.flashcards.cards(deckId);
+    return list.reduce((m, c) => (onPage.has(c.uuid) ? m : Math.max(m, c.custom_order)), 0);
+  }
+  /** A saved card can change kind (join, detach) only with nothing that would be lost: files, examples, kids. */
+  const locked = (r: Row): boolean => {
+    if (!r.id) return false;
+    if (r.qi || r.ai || r.qa || r.aa) return true;
+    if (vocab) {
+      const w = r.wasKid ? services.languages.child(r.id) : services.languages.word(r.id);
+      if (!w || w.image) return true;
+      if (services.languages.examples(r.id).length) return true;
+      return !r.wasKid && services.languages.children(r.id).length > 0;
+    }
+    const c = r.wasKid ? services.flashcards.subcard(r.id) : services.flashcards.card(r.id);
+    if (!c || c.question_image || c.answer_image || c.question_audio || c.answer_audio) return true;
+    if (services.study.examples(r.id).length) return true;
+    return !r.wasKid && services.flashcards.subcards(r.id).length > 0;
+  };
+  const restructure = (next: Row[]) => {
+    setReordered(true);
+    edit(next);
+  };
   leaveAct.current = {
     autosave,
     save: () => save(false),
@@ -302,6 +350,44 @@ export default function InsertScreen() {
   };
 
   /* ---------------- what the sections add ---------------- */
+
+  /** A new AI generation replaces the rows (website svuotaTabella): new ones go, saved ones become stubs. */
+  const clearForAi = () => {
+    setMessage(null);
+    setRows((cur) => cur.filter((r) => r.id).map((r) => (r.del ? r : { ...r, del: true })));
+  };
+  /** A batch of AI cards: a card of a sub-concept goes under the row of its concept (after its kids). */
+  const addAiCards = (cards: AiCard[]) =>
+    setRows((cur) => {
+      let out = [...cur];
+      for (const c of cards) {
+        const row: Row = { q: c.q, a: c.a, concept: c.i, ...(c.e ? { ex: [c.e] } : {}) };
+        const father =
+          c.p === null ? -1 : out.findIndex((r) => r.concept === c.p && !r.kid && !r.del);
+        if (father >= 0) {
+          const at = blockEnd(out, father);
+          out = [...out.slice(0, at), { ...row, kid: true }, ...out.slice(at)];
+        } else out.push(row);
+      }
+      return out;
+    });
+  /** The piece of the document a row's concept came from (for «Improve with AI»). */
+  const excerptOf = (r: Row): string => {
+    const ctx = aiContext.current;
+    const c = r.concept !== undefined ? ctx?.concepts[r.concept] : undefined;
+    return ctx && c && ctx.text ? excerptFor(textIndex(ctx.text), [c], 700) : '';
+  };
+  const pendingExample = (i: number, r: Row) => {
+    const e = (r.ex ?? []).find((x) => x.trim()) ?? '';
+    Alert.alert(t('fc.ibfai_esempio_pronto_tit'), `${e}\n\n${t('fc.ibfai_esempio_pronto_testo')}`, [
+      { text: t('comune.chiudi'), style: 'cancel' },
+      {
+        text: t('fc.ibfai_togli_esempio'),
+        style: 'destructive',
+        onPress: () => edit(rowsRef.current.map((x, k) => (k === i ? { ...x, ex: [] } : x))),
+      },
+    ]);
+  };
 
   const fromImport = (list: ImportedCard[]) =>
     append(
@@ -621,6 +707,27 @@ export default function InsertScreen() {
           </InsertSection>
         ) : null}
 
+        {!vocab ? (
+          <InsertSection
+            testID="fci-sec-ai"
+            icon={SECTION_ICONS.ai}
+            tone="purple"
+            title={t('fc.ibfai_sec_ia_titolo')}
+            sub={t('fc.ibfai_sec_ia_sub')}
+          >
+            <StudyAiPanel
+              options={aiOptions}
+              onOptions={setAiOptions}
+              hasRows={() => rowsRef.current.some((r) => !r.del && (!!r.id || filled(r)))}
+              onStart={clearForAi}
+              onCards={addAiCards}
+              onContext={(c) => {
+                aiContext.current = c;
+              }}
+            />
+          </InsertSection>
+        ) : null}
+
         <InsertSection
           testID="fci-sec-images"
           icon={SECTION_ICONS.images}
@@ -708,20 +815,38 @@ export default function InsertScreen() {
                 preview={{ q: r.q, a: r.a }}
                 canUp={canMove(rows, i, -1)}
                 canDown={canMove(rows, i, 1)}
-                onMove={(dir) => edit(moveRow(rows, i, dir).rows)}
-                canJoin={canJoin(rows, i)}
-                canUnjoin={canUnjoin(rows, i)}
+                onMove={(dir) => restructure(moveRow(rows, i, dir).rows)}
+                canJoin={canJoin(rows, i, locked)}
+                canUnjoin={canUnjoin(rows, i, locked)}
                 onDelete={() => edit(deleteRow(rows, i))}
                 onJoin={() => setPicking(i)}
-                onUnjoin={() => edit(unjoinRow(rows, i))}
+                onUnjoin={() => restructure(unjoinRow(rows, i))}
                 onRestore={() => edit(restoreRow(rows, i))}
-                exChip={r.id ? { kind: 'count', n: exN } : { kind: 'locked' }}
-                onExamples={() => openExamples(r)}
+                exChip={
+                  !vocab && r.ex?.some((x) => x.trim())
+                    ? { kind: 'pending' }
+                    : r.id
+                      ? { kind: 'count', n: exN }
+                      : { kind: 'locked' }
+                }
+                onExamples={() =>
+                  !vocab && r.ex?.some((x) => x.trim()) ? pendingExample(i, r) : openExamples(r)
+                }
+                ai={
+                  vocab
+                    ? undefined
+                    : {
+                        label: r.a.trim()
+                          ? t('fc.ibfai_migliora_con_ia_btn')
+                          : t('fc.ibfai_sec_ia_titolo'),
+                        onPress: () => setImprove({ i, key: Date.now() }),
+                      }
+                }
                 onAddKid={() => edit(addKid(rows, i).rows)}
                 picking={picking === i ? 'moving' : target ? 'target' : 'none'}
                 onPick={() => {
                   if (picking === null) return;
-                  edit(joinRow(rows, picking, i));
+                  restructure(joinRow(rows, picking, i));
                   setPicking(null);
                 }}
               >
@@ -777,6 +902,31 @@ export default function InsertScreen() {
           />
         </View>
       </ScrollView>
+      {improve ? (
+        <ImproveSheet
+          key={improve.key}
+          card={
+            rows[improve.i]
+              ? {
+                  q: rows[improve.i]!.q,
+                  a: rows[improve.i]!.a,
+                  excerpt: excerptOf(rows[improve.i]!),
+                }
+              : null
+          }
+          options={aiOptions}
+          onClose={() => setImprove(null)}
+          onDone={(c) => {
+            const at = improve.i;
+            setImprove(null);
+            edit(
+              rowsRef.current.map((x, k) =>
+                k === at ? { ...x, q: c.q, a: c.a, ...(c.e ? { ex: [c.e] } : {}) } : x,
+              ),
+            );
+          }}
+        />
+      ) : null}
       <ImageMatchSheet
         visible={matching}
         questions={qPics}

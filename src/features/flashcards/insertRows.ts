@@ -29,10 +29,16 @@ export type Row = {
   id?: string;
   /** what was saved (rowSnap): when the row differs it is «Edited» */
   snap?: string;
+  /** what the saved card is: a sub-card (true) or a card. When `kid` no longer matches, the save converts it */
+  wasKid?: boolean;
+  /** a saved sub-card: the card it is under. If the rows above change its father, the save moves it there */
+  under?: string;
   /** deleted: a stub until the next save removes the card */
   del?: boolean;
   /** deleted together with its father (and restored with it) */
   cascade?: boolean;
+  /** the concept of «Generate with AI» this row was written from (its place in the list) */
+  concept?: number;
 };
 
 export type NewCard = {
@@ -117,7 +123,27 @@ export type RowStatus = 'empty' | 'new' | 'edited' | 'clean' | 'deleted';
 export function rowStatus(r: Row): RowStatus {
   if (r.del) return 'deleted';
   if (!r.id) return filled(r) ? 'new' : 'empty';
-  return r.snap === rowSnap(r) ? 'clean' : 'edited';
+  return r.snap === rowSnap(r) && !!r.kid === !!r.wasKid ? 'clean' : 'edited';
+}
+
+/** The father each kid is under now (the card above it that is not a kid), or null. */
+function fathersOf(rows: readonly Row[]): (Row | null)[] {
+  let f: Row | null = null;
+  return rows.map((r) => {
+    if (r.kid) return f;
+    f = r;
+    return null;
+  });
+}
+
+/** Saved kids whose father on the page is not the one they are under (the next save moves them). */
+export function movedKids(rows: readonly Row[]): Set<number> {
+  const fathers = fathersOf(rows);
+  const out = new Set<number>();
+  rows.forEach((r, i) => {
+    if (r.id && r.kid && r.wasKid && r.under !== fathers[i]?.id) out.add(i);
+  });
+  return out;
 }
 
 /** Something to save: a new or edited row, or a saved one deleted. */
@@ -125,7 +151,7 @@ export const hasPending = (rows: readonly Row[]): boolean =>
   rows.some((r) => {
     const s = rowStatus(r);
     return s === 'new' || s === 'edited' || (s === 'deleted' && !!r.id);
-  });
+  }) || movedKids(rows).size > 0;
 
 /** The «N cards» chip: the rows that are (or will be) a card, the deleted ones apart. */
 export const cardCount = (rows: readonly Row[]): number =>
@@ -146,9 +172,6 @@ function blockBefore(rows: readonly Row[], i: number): number {
   while (s >= 0 && rows[s]?.kid) s -= 1;
   return s;
 }
-
-const unsaved = (rows: readonly Row[], from: number, to: number): boolean =>
-  rows.slice(from, to).every((r) => !r.id);
 
 /** An empty row at the end (the website's «Add empty row»). */
 export const addEmptyRow = (rows: readonly Row[]): Row[] => [...rows, { q: '', a: '' }];
@@ -194,22 +217,16 @@ export function restoreRow(rows: readonly Row[], i: number): Row[] {
   );
 }
 
-/** Up/down arrows: a kid swaps with a sibling, a father with its block; only rows not saved yet move. */
+/** Up/down arrows: a kid swaps with a sibling, a father with the block before or after (its kids go with it). */
 export function canMove(rows: readonly Row[], i: number, dir: -1 | 1): boolean {
   const r = rows[i];
-  if (!r || r.id || r.del) return false;
+  if (!r || r.del) return false;
   if (r.kid) {
-    const j = i + dir;
-    const o = rows[j];
-    return !!o && !!o.kid && !o.id && !o.del;
+    const o = rows[i + dir];
+    return !!o && !!o.kid;
   }
-  const end = blockEnd(rows, i);
-  if (!unsaved(rows, i, end)) return false;
-  if (dir < 0) {
-    const s = blockBefore(rows, i);
-    return s >= 0 && unsaved(rows, s, i);
-  }
-  return end < rows.length && unsaved(rows, end, blockEnd(rows, end));
+  if (dir < 0) return blockBefore(rows, i) >= 0;
+  return blockEnd(rows, i) < rows.length;
 }
 
 export function moveRow(rows: readonly Row[], i: number, dir: -1 | 1): { rows: Row[]; at: number } {
@@ -234,17 +251,28 @@ export function moveRow(rows: readonly Row[], i: number, dir: -1 | 1): { rows: R
   };
 }
 
-/** «Child» (swipe): a father not saved yet, with its kids, can go under another father. */
-export function canJoin(rows: readonly Row[], i: number): boolean {
+/**
+ * «Child» (swipe): a father goes under another father with its kids. A saved card changes kind at the next save (a new
+ * sub-card takes its place), so it can only when `locked` says nothing holds it (pictures, sounds, examples) and it has
+ * no kids of its own.
+ */
+export function canJoin(
+  rows: readonly Row[],
+  i: number,
+  locked: (r: Row) => boolean = () => false,
+): boolean {
   const r = rows[i];
-  if (!r || r.kid || r.del || !unsaved(rows, i, blockEnd(rows, i))) return false;
+  if (!r || r.kid || r.del) return false;
+  const end = blockEnd(rows, i);
+  if (r.id && (locked(r) || end > i + 1)) return false;
+  if (rows.slice(i + 1, end).some((x) => x.id)) return false;
   return rows.some((x, k) => k !== i && !x.kid && !x.del);
 }
 
 /** The father at `i` (with its kids) goes under the father at `p`, after the kids `p` already has. */
 export function joinRow(rows: readonly Row[], i: number, p: number): Row[] {
   const target = rows[p];
-  if (!canJoin(rows, i) || !target || target.kid || target.del || p === i) return [...rows];
+  if (!target || target.kid || target.del || p === i || rows[i]?.kid) return [...rows];
   const end = blockEnd(rows, i);
   const moving = rows.slice(i, end).map((x) => ({ ...x, kid: true }));
   const rest = [...rows.slice(0, i), ...rows.slice(end)];
@@ -253,14 +281,26 @@ export function joinRow(rows: readonly Row[], i: number, p: number): Row[] {
   return [...rest.slice(0, at), ...moving, ...rest.slice(at)];
 }
 
-/** «Detach» (swipe): a kid not saved yet becomes a card of its own, where it is. */
-export const canUnjoin = (rows: readonly Row[], i: number): boolean => {
+/** «Detach» (swipe): a kid becomes a card of its own, where it is (a saved one only if `locked` lets it). */
+export const canUnjoin = (
+  rows: readonly Row[],
+  i: number,
+  locked: (r: Row) => boolean = () => false,
+): boolean => {
   const r = rows[i];
-  return !!r && !!r.kid && !r.id && !r.del;
+  if (!r || !r.kid || r.del || (r.id && locked(r))) return false;
+  // the kids after it go under it: the saved ones must be free to move
+  for (let e = i + 1; e < rows.length && rows[e]?.kid; e += 1) {
+    const x = rows[e]!;
+    if (x.id && locked(x)) return false;
+  }
+  return true;
 };
 
 export const unjoinRow = (rows: readonly Row[], i: number): Row[] =>
-  canUnjoin(rows, i) ? rows.map((x, k) => (k === i ? { ...x, kid: false } : x)) : [...rows];
+  rows[i]?.kid && !rows[i]?.del
+    ? rows.map((x, k) => (k === i ? { ...x, kid: false } : x))
+    : [...rows];
 
 /* ------------------------------------------------------------------ saving */
 
@@ -275,6 +315,8 @@ export interface RowStore {
   media(id: string, kid: boolean, key: MediaKey, uri: string | null): void;
   /** a picture link from the import, downloaded after */
   link(id: string, kid: boolean, url: string): void;
+  /** the place of a saved card among the cards of its deck (or of a sub-card under its father), from 1 */
+  order?(id: string, kid: boolean, n: number): void;
 }
 
 export type SaveResult = { rows: Row[]; created: number; updated: number; removed: number };
@@ -284,7 +326,12 @@ export type SaveResult = { rows: Row[]; created: number; updated: number; remove
  * nothing is not), the edited ones updated (examples written in the row are added, files changed put or taken away),
  * the deleted saved ones removed. The rows come back with their ids and nothing pending.
  */
-export function saveRows(rows: readonly Row[], store: RowStore): SaveResult {
+export function saveRows(
+  rows: readonly Row[],
+  store: RowStore,
+  /** renumber the cards as they are on the page, the first after `base` (the moves and the drags) */
+  renumber?: { base: number },
+): SaveResult {
   const out: Row[] = [];
   let created = 0;
   let updated = 0;
@@ -295,6 +342,12 @@ export function saveRows(rows: readonly Row[], store: RowStore): SaveResult {
     void _l;
     void _e;
     const next: Row = { ...rest, id };
+    delete next.wasKid;
+    delete next.under;
+    if (r.kid) {
+      next.wasKid = true;
+      if (father) next.under = father;
+    }
     return { ...next, snap: rowSnap(next) };
   };
   const sendExamples = (id: string, r: Row) => {
@@ -310,6 +363,21 @@ export function saveRows(rows: readonly Row[], store: RowStore): SaveResult {
       continue;
     }
     const kid = !!r.kid;
+    if (r.id && (kid !== !!r.wasKid || (kid && r.under !== father))) {
+      // it changes kind (joined under a father, or detached): a new card or sub-card takes its place
+      const nid: string | null = kid && !father ? null : store.create(r, kid ? father : null);
+      if (!nid) {
+        if (!kid) father = null;
+        out.push(r);
+        continue;
+      }
+      store.remove(r.id, !!r.wasKid);
+      sendExamples(nid, r);
+      if (!kid) father = nid;
+      updated += 1;
+      out.push(done(r, nid));
+      continue;
+    }
     if (r.id) {
       if (!kid) father = r.id;
       if (rowStatus(r) === 'edited') {
@@ -352,6 +420,18 @@ export function saveRows(rows: readonly Row[], store: RowStore): SaveResult {
     if (r.imgLink) store.link(id, kid, r.imgLink);
     out.push(done(r, id));
   }
+  if (renumber && store.order) {
+    let n = renumber.base;
+    let k = 0;
+    for (const r of out) {
+      if (r.del || !r.id) continue;
+      if (r.kid) store.order(r.id, true, (k += 1));
+      else {
+        store.order(r.id, false, (n += 1));
+        k = 0;
+      }
+    }
+  }
   return { rows: out, created, updated, removed };
 }
 
@@ -384,6 +464,9 @@ export function loadInsertDraft(
           a: typeof r.a === 'string' ? r.a : '',
         };
         if (r.kid === true) out.kid = true;
+        if (r.wasKid === true) out.wasKid = true;
+        const under = str(r.under);
+        if (under) out.under = under;
         for (const k of ['qi', 'ai', 'qa', 'aa', 'm', 'n', 'imgLink', 'id', 'snap'] as const) {
           const v = str(r[k]);
           if (v) out[k] = v;
@@ -391,6 +474,7 @@ export function loadInsertDraft(
         if (Array.isArray(r.ex)) out.ex = r.ex.filter((e): e is string => typeof e === 'string');
         if (r.del === true) out.del = true;
         if (r.cascade === true) out.cascade = true;
+        if (typeof r.concept === 'number') out.concept = r.concept;
         return out;
       })
       .filter((r) => !r.id || exists(r.id, !!r.kid));

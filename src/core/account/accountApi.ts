@@ -408,6 +408,16 @@ export class AccountApi {
     };
   }
 
+  /**
+   * The AI of study cards (the website's fc_ai.php): `action` = stima | concetti | densita | carte | migliora, and the
+   * fields fc_ai.php reads. The answer is fc_ai.php's (concetti, carte, carta…, «token» = credits charged).
+   */
+  async fcAi(action: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.json<Record<string, unknown>>(
+      await this.send('POST', '/api/v1/fc/ai', { ...body, action }),
+    );
+  }
+
   async vocabAiFill(p: {
     course: string;
     word: string;

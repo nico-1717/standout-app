@@ -732,7 +732,7 @@ export const MANIFEST: Record<SyncTable, TableDef> = {
   },
   fc_vocab_cards: {
     order: 302,
-    readOnly: ['image', 'is_father', 'custom_order', 'updated_at'],
+    readOnly: ['image', 'is_father', 'updated_at'],
     createOnly: [],
     booleans: ['is_father'],
     columns: [
@@ -758,7 +758,7 @@ export const MANIFEST: Record<SyncTable, TableDef> = {
   },
   fc_vocab_subcards: {
     order: 303,
-    readOnly: ['image', 'custom_order', 'updated_at'],
+    readOnly: ['image', 'updated_at'],
     createOnly: ['parent_uuid'],
     booleans: [],
     columns: [
@@ -844,7 +844,6 @@ export const MANIFEST: Record<SyncTable, TableDef> = {
       'question_audio',
       'answer_audio',
       'is_father',
-      'custom_order',
       'updated_at',
     ],
     createOnly: [],
@@ -874,14 +873,7 @@ export const MANIFEST: Record<SyncTable, TableDef> = {
   },
   fc_study_subcards: {
     order: 202,
-    readOnly: [
-      'question_image',
-      'answer_image',
-      'question_audio',
-      'answer_audio',
-      'custom_order',
-      'updated_at',
-    ],
+    readOnly: ['question_image', 'answer_image', 'question_audio', 'answer_audio', 'updated_at'],
     createOnly: ['parent_uuid'],
     booleans: [],
     columns: [

@@ -830,6 +830,31 @@ export class FlashcardsRepo {
     return true;
   }
 
+  /**
+   * Il posto di una carta nel suo mazzo, o di una figlia sotto il suo padre (custom_order, da 1): il Big Insert rinumera
+   * le carte come sono sulla pagina dopo uno spostamento. Non manda niente se il posto è già quello.
+   */
+  setCardOrder(uuid: string, n: number): void {
+    this.setOrder('fc_study_cards', uuid, n);
+  }
+
+  setSubcardOrder(uuid: string, n: number): void {
+    this.setOrder('fc_study_subcards', uuid, n);
+  }
+
+  private setOrder(table: 'fc_study_cards' | 'fc_study_subcards', uuid: string, n: number): void {
+    const cur = this.db.all<{ custom_order: number }>(
+      `SELECT custom_order FROM ${table} WHERE uuid = ?`,
+      [uuid],
+    )[0];
+    if (!cur || cur.custom_order === n) return;
+    this.db.transaction(() => {
+      const now = this.clock();
+      patchRow(this.db, table, uuid, { custom_order: n, updated_at: now });
+      enqueue(this.db, { table, uuid, op: 'upsert', patch: { custom_order: n } }, now);
+    });
+  }
+
   removeSubcard(uuid: string): void {
     const cur = this.subcard(uuid);
     if (!cur) return;

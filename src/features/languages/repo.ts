@@ -848,6 +848,28 @@ export class LanguagesRepo {
     return this.savePatch('fc_vocab_subcards', uuid, patch);
   }
 
+  /** The place of a word in its deck, or of a sub-word under its word (custom_order, from 1): Big Insert renumbers. */
+  setWordOrder(uuid: string, n: number): void {
+    this.setOrder('fc_vocab_cards', uuid, n);
+  }
+
+  setChildOrder(uuid: string, n: number): void {
+    this.setOrder('fc_vocab_subcards', uuid, n);
+  }
+
+  private setOrder(table: 'fc_vocab_cards' | 'fc_vocab_subcards', uuid: string, n: number): void {
+    const cur = this.db.all<{ custom_order: number }>(
+      `SELECT custom_order FROM ${table} WHERE uuid = ?`,
+      [uuid],
+    )[0];
+    if (!cur || cur.custom_order === n) return;
+    this.db.transaction(() => {
+      const now = this.clock();
+      patchRow(this.db, table, uuid, { custom_order: n, updated_at: now });
+      enqueue(this.db, { table, uuid, op: 'upsert', patch: { custom_order: n } }, now);
+    });
+  }
+
   removeChild(uuid: string): void {
     const cur = this.child(uuid);
     if (!cur) return;

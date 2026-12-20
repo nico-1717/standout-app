@@ -48,12 +48,16 @@ export const ROW_ICONS = {
   back: 'm15 18-6-6 6-6',
   folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   compact: 'M4 7h16M4 12h16M4 17h16',
+  magic: [
+    'M12 3l1.8 4.6L18.5 9l-4.7 1.5L12 15l-1.8-4.5L5.5 9l4.7-1.4z',
+    'M19 15l.8 2 2 .8-2 .7-.8 2-.7-2-2-.7 2-.8z',
+  ],
 } as const;
 
 const GRAY = '#8E8E93';
 
 /** The examples chip of the strip (exChipHTML): locked on a row not saved yet, then «Examples (n)» or «Add example». */
-export type ExChip = { kind: 'locked' } | { kind: 'count'; n: number };
+export type ExChip = { kind: 'locked' } | { kind: 'count'; n: number } | { kind: 'pending' };
 
 /**
  * The frame of one row of Big Insert (appendRowHTML of fc_insert.php): the strip (arrows, «Concept»/«Child», «New» or
@@ -78,6 +82,8 @@ export function InsertRowCard(p: {
   exChip: ExChip | null;
   onExamples: () => void;
   onAddKid: () => void;
+  /** «Generate with AI» / «Improve with AI» in the foot (study cards) */
+  ai?: { label: string; onPress: () => void };
   /** choosing a father for another row: this is the one that moves, or one that can be tapped */
   picking: 'none' | 'moving' | 'target';
   onPick: () => void;
@@ -233,6 +239,7 @@ export function InsertRowCard(p: {
       hitSlop={4}
       style={({ pressed }) => {
         const on = p.exChip?.kind === 'count' && p.exChip.n > 0;
+        const pending = p.exChip?.kind === 'pending';
         return {
           flexDirection: 'row',
           alignItems: 'center',
@@ -240,7 +247,9 @@ export function InsertRowCard(p: {
           paddingVertical: 5,
           paddingHorizontal: 10,
           borderRadius: 99,
-          backgroundColor: on ? th.purple : th.surface2,
+          backgroundColor: on ? th.purple : pending ? th.purpleSoft : th.surface2,
+          borderWidth: pending ? 1.5 : 0,
+          borderColor: th.purple,
           opacity: p.exChip?.kind === 'locked' ? 0.65 : 1,
           transform: [{ scale: pressed ? 0.94 : 1 }],
         };
@@ -248,6 +257,8 @@ export function InsertRowCard(p: {
     >
       {p.exChip.kind === 'locked' ? (
         <Icon d={[...ROW_ICONS.lock]} size={12} color={th.text3} width={2.3} />
+      ) : p.exChip.kind === 'pending' ? (
+        <Icon d={[...ROW_ICONS.examples]} size={12} color={th.purple} width={2.3} />
       ) : p.exChip.n > 0 ? (
         <Icon d={[...ROW_ICONS.examples]} size={12} color="#fff" width={2.3} />
       ) : null}
@@ -255,14 +266,23 @@ export function InsertRowCard(p: {
         style={{
           fontSize: 11.5,
           fontWeight: '700',
-          color: p.exChip.kind === 'locked' ? th.text3 : p.exChip.n > 0 ? '#fff' : th.text2,
+          color:
+            p.exChip.kind === 'locked'
+              ? th.text3
+              : p.exChip.kind === 'pending'
+                ? th.purple
+                : p.exChip.n > 0
+                  ? '#fff'
+                  : th.text2,
         }}
       >
         {p.exChip.kind === 'locked'
           ? t('fc.befc_esempi')
-          : p.exChip.n > 0
-            ? t('fc.exm_conteggio', { n: p.exChip.n })
-            : t('fc.exm_aggiungi')}
+          : p.exChip.kind === 'pending'
+            ? t('fc.ibfai_esempio_in_attesa')
+            : p.exChip.n > 0
+              ? t('fc.exm_conteggio', { n: p.exChip.n })
+              : t('fc.exm_aggiungi')}
       </Text>
     </Pressable>
   ) : null;
@@ -312,7 +332,15 @@ export function InsertRowCard(p: {
   );
 
   const foot = p.compact ? null : (
-    <View style={{ flexDirection: 'row', paddingHorizontal: 12, paddingBottom: 12 }}>
+    <View
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+        paddingHorizontal: 12,
+        paddingBottom: 12,
+      }}
+    >
       <Pressable
         testID={`${id}-addkid`}
         accessibilityRole="button"
@@ -336,6 +364,29 @@ export function InsertRowCard(p: {
           {p.kid ? t('fc.ifc_aggiungi_fratello') : t('fc.ifc_aggiungi_figlio')}
         </Text>
       </Pressable>
+      {p.ai ? (
+        <Pressable
+          testID={`${id}-ai`}
+          accessibilityRole="button"
+          onPress={p.ai.onPress}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingVertical: 6,
+            paddingLeft: 10,
+            paddingRight: 12,
+            borderRadius: 99,
+            borderWidth: 1.5,
+            borderStyle: 'dashed',
+            borderColor: pressed ? th.purple : th.hairline2,
+            backgroundColor: pressed ? th.purpleSoft : 'transparent',
+          })}
+        >
+          <Icon d={[...ROW_ICONS.magic]} size={15} color={th.purple} />
+          <Text style={{ color: th.text2, fontSize: 13, fontWeight: '700' }}>{p.ai.label}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 

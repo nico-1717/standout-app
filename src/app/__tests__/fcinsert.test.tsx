@@ -9,6 +9,7 @@ import { ThemeProvider } from '@/core/theme/ThemeProvider';
 import { MediaQueue } from '@/core/media/mediaQueue';
 import { imageFromLink } from '@/core/media/fetchImage';
 import { pickImage, pickImages } from '@/core/media/pickImage';
+import { pickDocument } from '@/core/media/pickFile';
 import { FlashcardsRepo } from '@/features/flashcards/repo';
 import { loadInsertDraft } from '@/features/flashcards/insertRows';
 import { StudyRepo } from '@/features/flashcards/study';
@@ -31,6 +32,8 @@ const mockUpdatePrefs = jest.fn((p: Partial<typeof mockPrefs>) => {
   mockPrefs = { ...mockPrefs, ...p };
 });
 const mockAiWords = jest.fn();
+const mockFcAi = jest.fn();
+jest.mock('@/core/media/pickFile', () => ({ pickDocument: jest.fn() }));
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, back: mockBack, replace: jest.fn() }),
   useLocalSearchParams: () => mockParams,
@@ -45,7 +48,7 @@ jest.mock('@/core/app/AppProvider', () => ({
     changed: mockChanged,
     localPrefs: mockPrefs,
     updateLocalPrefs: mockUpdatePrefs,
-    account: { vocabAiWords: mockAiWords },
+    account: { vocabAiWords: mockAiWords, fcAi: mockFcAi },
   }),
 }));
 
@@ -69,6 +72,7 @@ function setup() {
   mockPush.mockClear();
   mockBack.mockClear();
   mockAiWords.mockReset();
+  mockFcAi.mockReset();
   mockPrefs = { fcAutosave: false };
   const deck = flashcards.createDeck({ name: 'Maths' })!;
   mockParams = { deck };
@@ -98,10 +102,11 @@ describe('Big Insert: the page', () => {
     expect(screen.getByTestId('fci-row-0-badge')).toHaveTextContent('Concept');
   });
 
-  test('the sections are closed until tapped (study: images and import, no words AI)', async () => {
+  test('the sections are closed until tapped (study: AI, images and import)', async () => {
     setup();
     await render(wrap(<InsertScreen />));
-    expect(screen.queryByTestId('fci-sec-ai')).toBeNull();
+    expect(screen.getByTestId('fci-sec-ai')).toBeTruthy();
+    expect(screen.queryByTestId('fci-ai-find')).toBeNull();
     expect(screen.queryByTestId('fci-text')).toBeNull();
     await open('import');
     expect(screen.getByTestId('fci-text')).toBeTruthy();
@@ -305,7 +310,7 @@ describe('Big Insert: the rows', () => {
     expect(screen.queryByTestId('fci-q-1')).toBeNull();
   });
 
-  test('the arrows move rows not saved yet (a father with its kids); saved rows do not move', async () => {
+  test('the arrows move rows (a father with its kids); saved cards keep the new order', async () => {
     const { flashcards, deck } = setup();
     await render(wrap(<InsertScreen />));
     await fireEvent.press(screen.getByTestId('fci-add-row'));
@@ -321,8 +326,10 @@ describe('Big Insert: the rows', () => {
     ).toEqual(['B', 'B kid', 'A']);
     await fireEvent.press(screen.getByTestId('fci-save'));
     expect(flashcards.cards(deck).map((c) => c.question_desc)).toEqual(['B', 'A']);
-    expect(screen.queryByTestId('fci-row-2-up')).toBeNull();
-    expect(screen.queryByTestId('fci-row-0-down')).toBeNull();
+    // saved: A back on top, and the deck follows
+    await fireEvent.press(screen.getByTestId('fci-row-2-up'));
+    await fireEvent.press(screen.getByTestId('fci-save'));
+    expect(flashcards.cards(deck).map((c) => c.question_desc)).toEqual(['A', 'B']);
   });
 
   test('swipe «Child»: tap the father it goes under; «Detach» makes it a card again', async () => {
@@ -774,5 +781,164 @@ describe('Big Insert in a language deck (as the website)', () => {
     await fireEvent.press(screen.getByTestId('fci-pics-create'));
     expect(screen.getByTestId('fci-qimg-1-library-thumb')).toBeTruthy();
     expect(screen.getByTestId('fci-word-1').props.value).toBe('');
+  });
+});
+
+describe('Big Insert: Generate with AI (study)', () => {
+  const concepts = [
+    { t: 'Bayes theorem', a: 'Bayes', p: null, e: 1 },
+    { t: 'Prior', a: 'prior', p: 0, e: 0 },
+    { t: 'Something useless', a: '', p: null, e: 0 },
+    { t: 'Posterior', a: 'posterior', p: 0, e: 0 },
+  ];
+
+  test('from a topic: concepts found, one struck out, cards written in order under their concept, example waiting', async () => {
+    const { flashcards, deck, study } = setup();
+    mockFcAi.mockImplementation(async (action: string, body: Record<string, unknown>) => {
+      if (action === 'concetti') return { concetti: concepts, token: 2 };
+      if (action === 'carte') {
+        const list = body.concetti as { i: number; t: string }[];
+        return {
+          carte: list.map((c) => ({
+            i: c.i,
+            q: `Q ${c.t}`,
+            a: `A ${c.t}`,
+            ...(c.i === 0 ? { e: 'An urn with balls' } : {}),
+          })),
+          mancanti: [],
+          token: 5,
+        };
+      }
+      return {};
+    });
+    await render(wrap(<InsertScreen />));
+    await open('ai');
+    await fireEvent.press(screen.getByTestId('fci-ai-source-topic'));
+    await fireEvent.changeText(screen.getByTestId('fci-ai-topic-study'), 'Conditional probability');
+    await fireEvent.press(screen.getByTestId('fci-ai-find'));
+    await waitFor(() => expect(screen.getByTestId('fci-ai-concepts')).toBeTruthy());
+    expect(mockFcAi.mock.calls[0]![1]).toMatchObject({
+      fonte: 'argomento',
+      titolo: 'Conditional probability',
+    });
+    await fireEvent.press(screen.getByTestId('fci-ai-concept-2-on'));
+    await fireEvent.press(screen.getByTestId('fci-ai-generate-cards'));
+    await waitFor(() =>
+      expect(screen.getByTestId('fci-ai-study-note')).toHaveTextContent('3 cards generated.'),
+    );
+    const sent = mockFcAi.mock.calls[1]![1] as {
+      concetti: { i: number; t: string; p: number | null; e: number }[];
+    };
+    expect(sent.concetti).toEqual([
+      { i: 0, t: 'Bayes theorem', e: 1, p: null },
+      { i: 1, t: 'Prior', e: 0, p: 0 },
+      { i: 2, t: 'Posterior', e: 0, p: 0 },
+    ]);
+    expect(
+      ['fci-q-0', 'fci-q-1', 'fci-q-2'].map((id) => screen.getByTestId(id).props.value),
+    ).toEqual(['Q Bayes theorem', 'Q Prior', 'Q Posterior']);
+    expect(screen.getByTestId('fci-row-1-badge')).toHaveTextContent('↳ Child');
+    expect(screen.getByTestId('fci-row-0-examples')).toHaveTextContent('1 example pending');
+    await fireEvent.press(screen.getByTestId('fci-save'));
+    const [card] = flashcards.cards(deck);
+    expect(card!.question_desc).toBe('Q Bayes theorem');
+    expect(flashcards.subcards(card!.uuid).map((k) => k.question_desc)).toEqual([
+      'Q Prior',
+      'Q Posterior',
+    ]);
+    expect(study.examples(card!.uuid).map((e) => e.example_text)).toEqual(['An urn with balls']);
+  });
+
+  test('from a file: its text and the concepts it found; fewer concepts merges them', async () => {
+    setup();
+    (pickDocument as jest.Mock).mockResolvedValueOnce({
+      name: 'notes.txt',
+      bytes: new TextEncoder().encode('Bayes theorem says something. '.repeat(20)),
+    });
+    mockFcAi.mockImplementation(async (action: string) => {
+      if (action === 'concetti') return { concetti: concepts, token: 2 };
+      if (action === 'densita')
+        return {
+          verso: 'meno',
+          modificato: true,
+          fusioni: [[1, 3]],
+          titoli: ['Prior and posterior'],
+        };
+      return {};
+    });
+    await render(wrap(<InsertScreen />));
+    await open('ai');
+    await fireEvent.press(screen.getByTestId('fci-ai-file'));
+    await waitFor(() =>
+      expect(screen.getByTestId('fci-ai-file-info')).toHaveTextContent(/notes\.txt/),
+    );
+    await fireEvent.press(screen.getByTestId('fci-ai-find'));
+    await waitFor(() => expect(screen.getByTestId('fci-ai-concepts')).toBeTruthy());
+    expect(mockFcAi.mock.calls[0]![1]).toMatchObject({
+      fonte: 'file',
+      testo: expect.stringContaining('Bayes theorem'),
+    });
+    await fireEvent.press(screen.getByTestId('fci-ai-fewer'));
+    await waitFor(() =>
+      expect(screen.getByTestId('fci-ai-concept-1').props.value).toBe('Prior and posterior'),
+    );
+    expect(screen.queryByTestId('fci-ai-concept-3')).toBeNull();
+  });
+
+  test('a new generation replaces the rows there are, after asking', async () => {
+    setup();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    mockFcAi.mockImplementation(async (action: string, body: Record<string, unknown>) =>
+      action === 'concetti'
+        ? { concetti: [{ t: 'One', a: '', p: null, e: 0 }] }
+        : {
+            carte: (body.concetti as { i: number }[]).map((c) => ({
+              i: c.i,
+              q: 'New Q',
+              a: 'New A',
+            })),
+          },
+    );
+    await render(wrap(<InsertScreen />));
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    await fireEvent.changeText(screen.getByTestId('fci-q-0'), 'Old');
+    await open('ai');
+    await fireEvent.press(screen.getByTestId('fci-ai-source-list'));
+    await fireEvent.changeText(screen.getByTestId('fci-ai-list-text'), 'One');
+    await fireEvent.press(screen.getByTestId('fci-ai-find'));
+    await waitFor(() => expect(screen.getByTestId('fci-ai-concepts')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('fci-ai-generate-cards'));
+    expect(alert.mock.calls[0]![0]).toBe('Recreate the table?');
+    await act(async () => alert.mock.calls[0]![2]![1]!.onPress!());
+    await waitFor(() => expect(screen.getByTestId('fci-q-0').props.value).toBe('New Q'));
+    expect(screen.queryByTestId('fci-q-1')).toBeNull();
+    alert.mockRestore();
+  });
+
+  test('Improve with AI: a question alone gets its answer written', async () => {
+    setup();
+    mockFcAi.mockResolvedValueOnce({
+      carta: { q: 'What is a limit?', a: 'The value f tends to.', e: 'lim 1/x = 0' },
+    });
+    await render(wrap(<InsertScreen />));
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    await fireEvent.changeText(screen.getByTestId('fci-q-0'), 'What is a limit?');
+    expect(screen.getByTestId('fci-row-0-ai')).toHaveTextContent('Generate with AI');
+    await fireEvent.press(screen.getByTestId('fci-row-0-ai'));
+    expect(screen.getByText('Generate the answer')).toBeTruthy();
+    await fireEvent(screen.getByTestId('fci-improve-example'), 'valueChange', true);
+    await fireEvent.press(screen.getByTestId('fci-improve-go'));
+    await waitFor(() =>
+      expect(screen.getByTestId('fci-a-0').props.value).toBe('The value f tends to.'),
+    );
+    expect(mockFcAi).toHaveBeenCalledWith(
+      'migliora',
+      expect.objectContaining({ domanda: 'What is a limit?', risposta: '' }),
+    );
+    expect(mockFcAi.mock.calls[0]![1]).toMatchObject({
+      opzioni: { esempi: true, impegno: 'medio' },
+    });
+    expect(screen.getByTestId('fci-row-0-examples')).toHaveTextContent('1 example pending');
+    expect(screen.getByTestId('fci-row-0-ai')).toHaveTextContent('Improve with AI');
   });
 });
