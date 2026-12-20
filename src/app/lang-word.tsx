@@ -107,6 +107,8 @@ export default function LangWordScreen() {
       isChild: !!fatherId,
       deck,
       decks: deck ? repo.decks(deck.course_uuid) : [],
+      // the words of the course, to warn when the one being written is already there
+      courseWords: deck ? repo.courseWords(deck.course_uuid) : [],
       kids: repo.children(id),
       learnt: repo.learnt(),
       favorites: repo.favorites(),
@@ -137,7 +139,7 @@ export default function LangWordScreen() {
       </View>
     );
   }
-  const { word, deck, decks, kids, learnt, favorites, isChild, father } = data;
+  const { word, deck, decks, kids, learnt, favorites, isChild, father, courseWords } = data;
   const repo = services.languages;
   /** Saves the word (or the sub-card) itself. */
   const save = (p: Partial<WordText>) =>
@@ -326,6 +328,18 @@ export default function LangWordScreen() {
 
   /** What is written now in one of the word's fields (being edited, or saved). */
   const now_ = (f: Field): string => edits[key(id, f)] ?? word[f] ?? '';
+  // the other words of the course written the same (case and accents aside); a sub-card is not checked
+  const fold = (x: string | null | undefined) =>
+    (x ?? '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+  const typed = fold(now_('word'));
+  const sameWords =
+    isChild || !typed
+      ? []
+      : courseWords.filter((w) => w.uuid !== id && fold(w.word) === typed).slice(0, 3);
 
   /**
    * «Fill in» of the AI assistant, as on the website: the empty fields get what came back; if everything was already
@@ -589,6 +603,40 @@ export default function LangWordScreen() {
                 bold: true,
                 speak: { lang: learnVoice },
               })}
+              {sameWords.map((w) => (
+                // already in the course (Nico ended up with «give me» twice): one tap opens the one there is
+                <Pressable
+                  key={w.uuid}
+                  testID={`lw-same-${w.uuid}`}
+                  accessibilityRole="button"
+                  onPress={() => router.push({ pathname: '/lang-word', params: { id: w.uuid } })}
+                  style={{
+                    marginTop: 8,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: 10,
+                    borderRadius: 12,
+                    backgroundColor: `${th.orange}22`,
+                  }}
+                >
+                  <Text style={{ fontSize: 14 }}>⚠️</Text>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={{ color: th.orange, fontSize: 13, fontWeight: '800' }}>
+                      {t('vocab.gia_presente', {
+                        categoria: decks.find((d) => d.uuid === w.category_uuid)?.name ?? '',
+                      })}
+                    </Text>
+                    <Text numberOfLines={1} style={{ color: th.text2, fontSize: 13 }}>
+                      {w.word}
+                      {w.translation ? ` — ${w.translation}` : ''}
+                    </Text>
+                  </View>
+                  <Text style={{ color: th.orange, fontSize: 13, fontWeight: '800' }}>
+                    {t('comune.apri')}
+                  </Text>
+                </Pressable>
+              ))}
             </>,
           )}
 

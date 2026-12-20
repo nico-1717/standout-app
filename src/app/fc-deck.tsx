@@ -1753,6 +1753,7 @@ export default function DeckScreen() {
             <CardViewer
               testID="fcd-viewer"
               tone={tone}
+              imageFolder={vocab ? 'vocab' : 'card'}
               onClose={() => setViewing(false)}
               cards={viewerDeck.map((v) => v.view)}
               onEdit={(i) => {

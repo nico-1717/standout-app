@@ -461,6 +461,21 @@ describe('New word page (insert mode, as the website)', () => {
     expect(languages.words(deck)).toHaveLength(1);
   }, 20_000);
 
+  test('a word already in the course is pointed out, with a way to open it', async () => {
+    const { languages, deck, other } = newWord();
+    const there = languages.addWord(other, { word: 'Give me', translation: 'dammi' })!;
+    await render(wrap(<LangWordScreen />));
+    await fireEvent.press(screen.getByTestId('lw-autosave'));
+    await fireEvent.changeText(screen.getByTestId('lw-word'), 'give me ');
+    expect(screen.getByTestId(`lw-same-${there}`)).toHaveTextContent(/Already in Drinks/);
+    expect(screen.getByTestId(`lw-same-${there}`)).toHaveTextContent(/Give me — dammi/);
+    await fireEvent.press(screen.getByTestId(`lw-same-${there}`));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/lang-word', params: { id: there } });
+    await fireEvent.changeText(screen.getByTestId('lw-word'), 'give it');
+    expect(screen.queryByTestId(`lw-same-${there}`)).toBeNull();
+    expect(languages.words(deck)).toHaveLength(0);
+  });
+
   test('with automatic saving off, only the save button creates it', async () => {
     const { languages, deck } = newWord();
     await render(wrap(<LangWordScreen />));

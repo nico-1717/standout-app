@@ -143,6 +143,8 @@ export function CardViewer(p: {
   onEdit?: (index: number) => void;
   /** il tasto «gioca» in alto a destra */
   onPlay?: () => void;
+  /** where the pictures live: a word's in vocab_images, a study card's in flashcard_images */
+  imageFolder?: 'card' | 'vocab';
   testID?: string;
 }) {
   const th = useTheme();
@@ -320,6 +322,7 @@ export function CardViewer(p: {
                         <CardImage
                           testID={`${id}-question-image`}
                           name={card.questionImage}
+                          folder={p.imageFolder}
                           height={220}
                         />
                         {card.questionAudio ? (
@@ -364,6 +367,7 @@ export function CardViewer(p: {
                         <CardImage
                           testID={`${id}-answer-image`}
                           name={card.answerImage}
+                          folder={p.imageFolder}
                           height={220}
                         />
                         {card.answerAudio ? (

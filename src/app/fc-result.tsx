@@ -1089,7 +1089,12 @@ export default function ResultScreen() {
                       <Icon d={ICON.pencil} size={15} color={th.text3} />
                     </Pressable>
                   </View>
-                  <CardImage testID={`fcr-qimg-${p.uuid}`} name={v.questionImage} height={140} />
+                  <CardImage
+                    testID={`fcr-qimg-${p.uuid}`}
+                    name={v.questionImage}
+                    folder={kit.vocab ? 'vocab' : 'card'}
+                    height={140}
+                  />
                   {/* la risposta (.rev-a) */}
                   <View
                     style={{
@@ -1137,7 +1142,12 @@ export default function ResultScreen() {
                         />
                       ) : null}
                     </View>
-                    <CardImage testID={`fcr-aimg-${p.uuid}`} name={v.answerImage} height={140} />
+                    <CardImage
+                      testID={`fcr-aimg-${p.uuid}`}
+                      name={v.answerImage}
+                      folder={kit.vocab ? 'vocab' : 'card'}
+                      height={140}
+                    />
                   </View>
                 </Pressable>
               );
@@ -1271,6 +1281,7 @@ export default function ResultScreen() {
         <CardViewer
           testID="fcr-viewer"
           start={viewer}
+          imageFolder={kit.vocab ? 'vocab' : 'card'}
           onClose={() => setViewer(null)}
           cards={shown.map((p) => {
             const isChild = !!p.child_uuid;
