@@ -701,6 +701,8 @@ export default function GameScreen() {
   };
   // a word is a title, its forms under it too (Nico: a sub-word looked like plain text)
   const big = (_it: Item) => kit.vocab;
+  // a word's picture lives in the website's vocab_images (a study card's in flashcard_images)
+  const imgFolder = kit.vocab ? 'vocab' : 'card';
   const openEdit = (it: Item) => {
     games.saveCombo(game);
     if (kit.vocab) router.push({ pathname: '/lang-word', params: { id: it.target } });
@@ -817,7 +819,7 @@ export default function GameScreen() {
         <View style={{ height: 38 }} />
         {items.length > 1 || it.isChild ? <CardTitle label={label(it)} child={it.isChild} /> : null}
         <SectionTitle {...sideTag(it, 'q')} />
-        <CardImage name={it.questionImage} zoom />
+        <CardImage name={it.questionImage} folder={imgFolder} zoom />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <DocView
@@ -859,7 +861,7 @@ export default function GameScreen() {
                   />
                 ) : null}
               </View>
-              <CardImage name={it.answerImage} zoom />
+              <CardImage name={it.answerImage} folder={imgFolder} zoom />
               <CardAudio name={it.answerAudio} />
               <NoteSlip
                 notes={it.notes}
@@ -1066,7 +1068,12 @@ export default function GameScreen() {
 
               {/* la domanda (.q-section) */}
               <SectionTitle {...sideTag(current, 'q')} />
-              <CardImage testID="fcg-question-image" name={current.questionImage} zoom />
+              <CardImage
+                testID="fcg-question-image"
+                name={current.questionImage}
+                folder={imgFolder}
+                zoom
+              />
               <CardAudio testID="fcg-question-audio" name={current.questionAudio} />
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 <View style={{ flex: 1, minWidth: 0 }}>
@@ -1116,7 +1123,12 @@ export default function GameScreen() {
                         />
                       ) : null}
                     </View>
-                    <CardImage testID="fcg-answer-image" name={current.answerImage} zoom />
+                    <CardImage
+                      testID="fcg-answer-image"
+                      name={current.answerImage}
+                      folder={imgFolder}
+                      zoom
+                    />
                     <CardAudio testID="fcg-answer-audio" name={current.answerAudio} />
                     <NoteSlip notes={current.notes} testID="fcg-notes" style={{ marginTop: 12 }} />
                   </AnswerSlot>

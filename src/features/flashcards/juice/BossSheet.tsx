@@ -445,7 +445,11 @@ function BossRound({
                   </>
                 ) : (
                   <>
-                    <CardImage testID="fcg-boss-reveal-image" name={card.revealImage} />
+                    <CardImage
+                      testID="fcg-boss-reveal-image"
+                      name={card.revealImage}
+                      folder={vocab ? 'vocab' : 'card'}
+                    />
                     <DocView raw={card.reveal} size={17} />
                   </>
                 )}

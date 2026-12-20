@@ -222,6 +222,23 @@ describe('language game screens', () => {
     expect(screen.getByTestId('fcg-example-1')).toHaveTextContent('Two houses here');
   });
 
+  test("a word's picture comes from the website's vocab_images (not the study cards' folder)", async () => {
+    const { languages, course, deck, db } = setup();
+    expect(languages.words(deck).length).toBeGreaterThan(0);
+    db.run('UPDATE fc_vocab_cards SET image = ? WHERE category_uuid = ?', ['run.jpg', deck]);
+    const r = languages
+      .games(course)
+      .start({ decks: [deck], status: 'all', order: 'in_order', direction: 'w2t' });
+    if (r.kind !== 'started') throw new Error('not started');
+    mockParams = { game: r.game, position: '1' };
+    await render(wrap(<GameScreen />));
+    await fireEvent.press(screen.getByTestId('fcg-reveal'));
+    const img = screen.getByTestId('fcg-answer-image');
+    expect(String(img.props.source?.uri ?? img.props.source?.[0]?.uri)).toContain(
+      'vocab_images/run.jpg',
+    );
+  });
+
   test('the card waiting behind is drawn as it will come: star, level, pencil and its examples still blank', async () => {
     const { languages, course, deck } = setup();
     const run = languages.words(deck).find((w) => w.word === 'run')!.uuid;

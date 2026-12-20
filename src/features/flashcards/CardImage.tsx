@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { Pressable } from 'react-native';
 
 import { ImageZoom, useImageZoom } from './ImageZoom';
@@ -21,19 +21,22 @@ export const CardImage = memo(function CardImage({
   zoom?: boolean;
 }) {
   const [open, show, hide] = useImageZoom();
+  // a picture that cannot be loaded takes no room (it left an empty box as tall as a picture)
+  const [failed, setFailed] = useState<string | null>(null);
   const uri =
     folder === 'example'
       ? exampleImageUrl(name)
       : folder === 'vocab'
         ? vocabImageUrl(name)
         : cardImageUrl(name);
-  if (!uri) return null;
+  if (!uri || failed === uri) return null;
   const picture = (
     <Image
       testID={testID}
       source={{ uri }}
       contentFit="contain"
       transition={150}
+      onError={() => setFailed(uri)}
       accessibilityIgnoresInvertColors
       style={{ width: '100%', height, borderRadius: 10 }}
     />
