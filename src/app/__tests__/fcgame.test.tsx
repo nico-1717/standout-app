@@ -367,6 +367,39 @@ describe('playing', () => {
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
+  test('«Type the answer»: a field instead of the veil, a lenient check and the suggested verdict', async () => {
+    const s = setup();
+    const deck = s.flashcards.createDeck({ name: 'Words' })!;
+    s.flashcards.addCard(deck, 'ricevere', 'receive');
+    s.flashcards.addCard(deck, 'casa', 'house');
+    s.flashcards.addCard(deck, 'long', 'x'.repeat(80));
+    const r = s.games.start({ decks: [deck], status: 'all', order: 'in_order' });
+    if (r.kind !== 'started') throw new Error('empty');
+    mockPrefs = { fcCheckpoint: 0, fcSounds: false, fcTyping: true };
+    mockParams = { game: r.game, position: '1' };
+    await render(wrap(<GameScreen />));
+    expect(screen.queryByTestId('fcg-reveal')).toBeNull();
+    await fireEvent.changeText(screen.getByTestId('fcg-typed-input'), 'recieve');
+    await fireEvent.press(screen.getByTestId('fcg-typed-check'));
+    expect(screen.getByTestId('fcg-typed-verdict')).toHaveTextContent(
+      /Almost! It's receive: counted as right/,
+    );
+    expect(screen.getByTestId('fcg-answer')).toBeTruthy();
+    expect(screen.getByTestId('fcg-correct-suggested')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('fcg-correct'));
+    // a wrong one suggests «wrong»
+    await fireEvent.changeText(screen.getByTestId('fcg-typed-input'), 'home');
+    await fireEvent(screen.getByTestId('fcg-typed-input'), 'submitEditing');
+    expect(screen.getByTestId('fcg-typed-verdict')).toHaveTextContent(/Not quite: it's house/);
+    expect(screen.getByTestId('fcg-wrong-suggested')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('fcg-wrong'));
+    // a long answer keeps the veil
+    expect(screen.getByTestId('fcg-reveal')).toBeTruthy();
+    expect(screen.queryByTestId('fcg-typed-input')).toBeNull();
+    const plays = [1, 2].map((p) => s.games.plays(r.game, p)[0]!.user_answer);
+    expect(plays).toEqual(['Correct', 'Wrong']);
+  });
+
   test('a card with sub-cards: all of them one under the other, with the bar of dots, like the website', async () => {
     const { games, game } = started();
     games.ensurePosition(game, 1);

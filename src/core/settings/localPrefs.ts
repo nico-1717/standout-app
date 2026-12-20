@@ -39,6 +39,8 @@ export interface LocalPrefs {
   fcCheckpoint: number;
   /** flashcard: i suoni del gioco (come `fcv_suoni` del sito, per dispositivo) */
   fcSounds: boolean;
+  /** flashcard: type the answer instead of tapping to see it (`fcv_scrivi` of the website, per device) */
+  fcTyping: boolean;
   /** flashcard: la lettura ad alta voce fuori dalla partita a voce (`tts-mode` del sito): mai, al tocco, automatica */
   fcReadMode: 'no' | 'click' | 'auto';
   /** flashcard: how loud the voice reads the cards (0.25 … 1), on top of the phone's volume */
@@ -69,6 +71,7 @@ export const DEFAULT_LOCAL_PREFS: LocalPrefs = {
   highContrast: false,
   fcCheckpoint: DEFAULT_CHECKPOINT,
   fcSounds: true,
+  fcTyping: false,
   fcReadMode: 'click',
   fcReadVolume: 1,
   fcVoiceLang: '',
@@ -91,6 +94,7 @@ function clean(raw: unknown): LocalPrefs {
     highContrast: r.highContrast === true,
     fcCheckpoint: cleanCheckpoint(r.fcCheckpoint),
     fcSounds: r.fcSounds !== false,
+    fcTyping: r.fcTyping === true,
     fcReadMode: r.fcReadMode === 'no' || r.fcReadMode === 'auto' ? r.fcReadMode : 'click',
     fcReadVolume: READ_VOLUMES.includes(r.fcReadVolume as number) ? (r.fcReadVolume as number) : 1,
     fcVoiceLang: cleanVoiceLang(r.fcVoiceLang),

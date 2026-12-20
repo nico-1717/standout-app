@@ -15,6 +15,8 @@ import { useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
 import { CardAudio } from '@/features/flashcards/CardAudio';
 import { CardImage } from '@/features/flashcards/CardImage';
+import { TypedAnswer, TypedVerdict } from '@/features/flashcards/game/TypedAnswer';
+import { typableAnswer, typedCheck, type TypedResult } from '@/features/flashcards/typed';
 import { DocView } from '@/features/flashcards/DocView';
 import type { Grade, PlayRow } from '@/features/flashcards/game';
 import {
@@ -191,6 +193,8 @@ export default function GameScreen() {
      being answered is `focus` (the first open one when null); cards revealed before moving to another stay open */
   const [focus, setFocus] = useState<string | null>(null);
   const [alsoShown, setAlsoShown] = useState<Set<string>>(new Set());
+  // «Type the answer»: what was typed for a card and how it went (the website's fc_scrivi.js)
+  const [typed, setTyped] = useState<Map<string, TypedResult & { text: string }>>(new Map());
   const scrollRef = useRef<ScrollViewInstance>(null);
   const stackY = useRef(0);
   const cardBox = useRef(new Map<string, { y: number; h: number }>());
@@ -780,6 +784,9 @@ export default function GameScreen() {
   const liveCard = (it: Item, active: boolean): ReactNode => {
     const open = active ? shown : alsoShown.has(it.target);
     const tid = (x: string) => (active ? x : `${x}-${it.play.uuid}`);
+    // «Type the answer»: only short text answers (no picture); the others keep the veil
+    const typable = localPrefs.fcTyping && !it.answerImage ? typableAnswer(it.answer) : null;
+    const typedHere = typed.get(it.target);
     return (
       <GameCard
         gold={kit.isFavorite(it.target)}
@@ -852,7 +859,23 @@ export default function GameScreen() {
 
         {/* il posto della risposta (.fcv-slot): velato finché non lo si tocca */}
         <View style={{ marginTop: 16 }}>
-          {open ? (
+          {open && typedHere ? (
+            <TypedVerdict testID={tid('fcg-typed-verdict')} typed={typedHere.text} r={typedHere} />
+          ) : null}
+          {!open && typable ? (
+            <TypedAnswer
+              testID={tid('fcg-typed')}
+              onCheck={(text) => {
+                if (text) {
+                  const r = typedCheck(text, typable);
+                  setTyped(new Map(typed).set(it.target, { ...r, text }));
+                  if (r.result === 'wrong') haptic.warning();
+                  else haptic.tap();
+                } else haptic.tap();
+                reveal(it);
+              }}
+            />
+          ) : open ? (
             <AnswerSlot
               testID={tid('fcg-answer-slot')}
               label={<SectionTitle {...sideTag(it, 'a')} tight />}
@@ -911,6 +934,7 @@ export default function GameScreen() {
             onWrong={() => pick(it, 'wrong')}
             onRight={() => pick(it, 'correct')}
             onLearnt={() => pick(it, 'learnt')}
+            suggest={typedHere ? (typedHere.result === 'wrong' ? 'wrong' : 'right') : undefined}
           />
         ) : null}
       </GameCard>

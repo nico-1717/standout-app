@@ -158,6 +158,21 @@ export function GameSettingsSheet({
             accessibilityLabel={t('fcv.gs_suoni')}
           />
         </View>
+        {/* type the answer instead of tapping to see it (the website's .fcg-scrivi) */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ color: ht.text, fontWeight: '700', fontSize: 16 }}>
+              {t('fcv.scr_titolo')}
+            </Text>
+            <Text style={{ color: ht.text2, fontSize: 13 }}>{t('fcv.scr_sub')}</Text>
+          </View>
+          <Switch
+            testID="fcg-typing"
+            value={localPrefs.fcTyping}
+            onValueChange={(v) => updateLocalPrefs({ fcTyping: v })}
+            accessibilityLabel={t('fcv.scr_titolo')}
+          />
+        </View>
         {/* la lettura ad alta voce (le impostazioni di lettura del sito): mai, al tocco o da sola */}
         <View style={{ gap: 10 }}>
           <Text style={{ color: ht.text, fontWeight: '700', fontSize: 16 }}>

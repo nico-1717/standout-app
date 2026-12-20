@@ -670,6 +670,8 @@ export function GradeRow(p: {
   onWrong: () => void;
   onRight: () => void;
   onLearnt: () => void;
+  /** «Type the answer»: the verdict the typed answer suggests gets a ring (the website's .fcs-suggerito) */
+  suggest?: 'wrong' | 'right';
 }) {
   const ball = (
     testID: string,
@@ -680,8 +682,15 @@ export function GradeRow(p: {
     onPress: () => void,
     delay: number,
     active = false,
+    ring = false,
   ) => (
-    <Animated.View entering={FadeIn.duration(260).delay(delay)}>
+    <Animated.View
+      entering={FadeIn.duration(260).delay(delay)}
+      style={
+        ring ? { padding: 3, borderRadius: size, borderWidth: 2.5, borderColor: color } : undefined
+      }
+      testID={ring ? `${testID}-suggested` : undefined}
+    >
       <Pressable
         testID={testID}
         accessibilityRole="button"
@@ -729,9 +738,29 @@ export function GradeRow(p: {
         justifyContent: 'space-around',
       }}
     >
-      {ball('fcg-wrong', p.wrongLabel, '#FF3B30', 72, ICONS.wrong, p.onWrong, 80)}
+      {ball(
+        'fcg-wrong',
+        p.wrongLabel,
+        '#FF3B30',
+        72,
+        ICONS.wrong,
+        p.onWrong,
+        80,
+        false,
+        p.suggest === 'wrong',
+      )}
       {ball('fcg-learnt', p.learntLabel, '#FF9500', 46, ICONS.learnt, p.onLearnt, 80, p.learnt)}
-      {ball('fcg-correct', p.rightLabel, '#34C759', 72, ICONS.right, p.onRight, 80)}
+      {ball(
+        'fcg-correct',
+        p.rightLabel,
+        '#34C759',
+        72,
+        ICONS.right,
+        p.onRight,
+        80,
+        false,
+        p.suggest === 'right',
+      )}
     </View>
   );
 }
