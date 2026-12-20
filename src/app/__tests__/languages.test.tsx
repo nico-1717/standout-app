@@ -1,3 +1,4 @@
+import { Alert } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { memoryDb } from '@/core/db/__tests__/testDb';
@@ -506,6 +507,30 @@ describe('New word page (insert mode, as the website)', () => {
     await fireEvent.press(screen.getByTestId('lw-close'));
     expect(languages.words(deck)).toHaveLength(0);
     expect(mockBack).toHaveBeenCalled();
+  });
+
+  test('autosave off: closing with a word not saved asks first (Keep editing / Leave without saving), and saves nothing', async () => {
+    const { languages, deck } = newWord();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await render(wrap(<LangWordScreen />));
+    await fireEvent.press(screen.getByTestId('lw-autosave'));
+    await fireEvent.changeText(screen.getByTestId('lw-word'), 'Brot');
+    await fireEvent.press(screen.getByTestId('lw-close'));
+    expect(alert).toHaveBeenCalledWith(
+      'Unsaved changes',
+      'If you leave now you’ll lose what you wrote.',
+      [
+        expect.objectContaining({ text: 'Keep editing', style: 'cancel' }),
+        expect.objectContaining({ text: 'Leave without saving', style: 'destructive' }),
+      ],
+    );
+    expect(mockBack).not.toHaveBeenCalled();
+    // «Leave without saving»: back, and the word is not there
+    const buttons = alert.mock.calls[0]![2]!;
+    await act(async () => buttons[1]!.onPress!());
+    expect(mockBack).toHaveBeenCalled();
+    expect(languages.words(deck)).toHaveLength(0);
+    alert.mockRestore();
   });
 
   test('«Add many cards at once» opens the Bulk entry page of the deck', async () => {

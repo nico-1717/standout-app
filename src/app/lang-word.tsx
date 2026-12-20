@@ -12,7 +12,7 @@ import { DeckPicker } from '@/features/flashcards/DeckPicker';
 import { Glyph, catTones } from '@/features/flashcards/deckUi';
 import { Eyebrow, PillButton, SectionHead, ToggleRow } from '@/features/flashcards/EditorParts';
 import { deckMap, deckPath } from '@/features/flashcards/logic';
-import { BarIcon, SaveBox } from '@/features/flashcards/SaveBar';
+import { BarIcon, SaveBox, type LeaveAct, useLeaveGuard } from '@/features/flashcards/SaveBar';
 import { rgba } from '@/features/grades/ui';
 import { Sheet } from '@/features/habits/Sheet';
 import { habitsTheme } from '@/features/habits/habitsTheme';
@@ -82,6 +82,15 @@ export default function LangWordScreen() {
   const [moving, setMoving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // leaving with something written and not saved: saved with the autosave on, otherwise asked (useLeaveGuard)
+  const leaveAct = useRef<LeaveAct | null>(null);
+  const { leave, release } = useLeaveGuard(
+    Object.values(edits).some((v) => v !== undefined) ||
+      drafts.length > 0 ||
+      !!draftEx.trim() ||
+      !!draftPic,
+    leaveAct,
+  );
 
   const data = useMemo(() => {
     void version;
@@ -376,11 +385,15 @@ export default function LangWordScreen() {
     changed();
   };
 
-  const close = () => {
-    // nothing written is lost when closing (a new word only if it has the word)
-    if (isNew ? !!now_('word').trim() : dirty) saveWord();
-    router.back();
+  // with the autosave on, closing saves what was written (a new word only if it has the word); off, it asks first
+  // eslint-disable-next-line react-hooks/refs
+  leaveAct.current = {
+    autosave,
+    save: () => {
+      if (isNew ? !!now_('word').trim() : dirty) saveWord();
+    },
   };
+  const close = leave;
 
   return (
     <View style={{ flex: 1, backgroundColor: th.bg }}>
@@ -460,7 +473,7 @@ export default function LangWordScreen() {
                     if (isChild) repo.removeChild(id);
                     else repo.removeWord(id);
                     changed();
-                    router.back();
+                    release();
                   }}
                 />
               </>

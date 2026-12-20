@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
@@ -29,7 +29,13 @@ import {
   StagedPreview,
   type StagedFile,
 } from '@/features/media/MediaIcons';
-import { AutoSave, BarIcon, SaveBox } from '@/features/flashcards/SaveBar';
+import {
+  AutoSave,
+  BarIcon,
+  SaveBox,
+  type LeaveAct,
+  useLeaveGuard,
+} from '@/features/flashcards/SaveBar';
 import { Eyebrow, PillButton, SectionHead, ToggleRow } from '@/features/flashcards/EditorParts';
 import { Card, TextButton } from '@/ui/kit';
 
@@ -165,6 +171,15 @@ export default function CardScreen() {
     examples: [] as NonNullable<typeof study>['examples'],
   };
 
+  // leaving with something written and not saved: saved with the autosave on, otherwise asked (useLeaveGuard)
+  const leaveAct = useRef<LeaveAct | null>(null);
+  const { leave, release } = useLeaveGuard(
+    draft.q !== saved.q ||
+      draft.a !== saved.a ||
+      (isNew && !!(staged.q.img || staged.q.aud || staged.a.img || staged.a.aud)),
+    leaveAct,
+  );
+
   if (!services) return null;
   if (!data) {
     return (
@@ -237,6 +252,8 @@ export default function CardScreen() {
     return made;
   };
   const save = () => void persist();
+  // eslint-disable-next-line react-hooks/refs
+  leaveAct.current = { autosave, save };
 
   /** La carta a cui attaccare esempi e interruttori: se non esiste ancora la si salva adesso (serve almeno un testo o un file). */
   const ensureTarget = (): string | null => {
@@ -367,7 +384,7 @@ export default function CardScreen() {
     if (sub) repo.removeSubcard(sub);
     else repo.removeCard(cid!);
     changed();
-    router.back();
+    release();
   };
 
   return (
@@ -392,7 +409,7 @@ export default function CardScreen() {
               glyph="close"
               color={th.text}
               bg={th.surface2}
-              onPress={() => router.back()}
+              onPress={leave}
             />
             <View testID="fcc-hero" style={{ flex: 1, minWidth: 0 }}>
               <Text

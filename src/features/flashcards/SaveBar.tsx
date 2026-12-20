@@ -1,10 +1,72 @@
-import { useEffect } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import { Alert, Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import * as ExpoRouter from 'expo-router';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
 
 import { Glyph } from './deckUi';
+
+// the sheet's swipe down goes through this too; a test that mocks expo-router without it gets a no-op
+const usePreventRemove: typeof ExpoRouter.usePreventRemove =
+  ExpoRouter.usePreventRemove ?? ((() => () => undefined) as typeof ExpoRouter.usePreventRemove);
+
+/** What leaving does with the changes: with the autosave on they are saved; `save` saves them now. */
+export interface LeaveAct {
+  autosave: boolean;
+  save: () => void;
+}
+
+/**
+ * LEAVING WITH UNSAVED CHANGES (the website's fcAnnullaModifica, 20/12/2026): with the autosave on, what was
+ * written is saved and the page closes; with it off, «Unsaved changes · If you leave now you'll lose what you
+ * wrote» asks first (Keep editing / Leave without saving). Nothing is saved without asking any more. It covers
+ * the close button (call the function returned) and the swipe down of the sheet (usePreventRemove).
+ * `pending`: something written is not saved yet (known before the page's early returns); `act`: set after them.
+ */
+export function useLeaveGuard(
+  pending: boolean,
+  act: RefObject<LeaveAct | null>,
+): {
+  /** the close button: save or ask, then back */
+  leave: () => void;
+  /** back with nothing to ask (the word was just deleted) */
+  release: () => void;
+} {
+  const { t } = useTranslation();
+  const router = ExpoRouter.useRouter();
+  const [released, setReleased] = useState(false);
+  const goBack = useRef(false);
+  useEffect(() => {
+    if (released && goBack.current) {
+      goBack.current = false;
+      router.back();
+    }
+  }, [released, router]);
+  const ask = (go: () => void) => {
+    const a = act.current;
+    if (!a || a.autosave) {
+      a?.save();
+      go();
+      return;
+    }
+    Alert.alert(t('fc.ifc_modifiche_titolo'), t('fc.ifc_modifiche_testo'), [
+      { text: t('fc.ifc_continua_modifica'), style: 'cancel' },
+      { text: t('fc.ifc_esci_senza_salvare'), style: 'destructive', onPress: go },
+    ]);
+  };
+  usePreventRemove(pending && !released, ({ repeat }) =>
+    ask(() => {
+      setReleased(true);
+      repeat();
+    }),
+  );
+  const toBack = () => {
+    goBack.current = true;
+    setReleased(true);
+  };
+  return { leave: () => (pending ? ask(toBack) : toBack()), release: toBack };
+}
 
 /** Salva dopo una pausa di scrittura: ogni disegno nuovo (un tasto) fa ripartire l'attesa. */
 export function AutoSave({ on, onSave }: { on: boolean; onSave: () => void }) {
