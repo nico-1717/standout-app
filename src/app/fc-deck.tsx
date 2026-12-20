@@ -2114,8 +2114,9 @@ export default function DeckScreen() {
               ? undefined
               : () => {
                   setSheet(false);
+                  // study: «Big Edit», every card of the deck in Big Insert's rows (fc_insert.php?modo=edit)
                   if (vocab) setPasting(true);
-                  else router.push({ pathname: '/fc-insert', params: { deck: id } });
+                  else router.push({ pathname: '/fc-insert', params: { deck: id, mode: 'edit' } });
                 }
           }
           onEditDeck={

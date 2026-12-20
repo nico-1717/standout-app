@@ -1,3 +1,4 @@
+import type { ComponentRef } from 'react';
 /**
  * The fields of one word in a language's Big Insert, as the website's (fc_insert.php, vocabGridHTML): the word (with
  * its flag, the speak button and its picture chip), the translation, the meaning and the notes (optional), and the
@@ -6,7 +7,9 @@
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
+import type { MediaTable } from '@/core/media/mediaQueue';
 import { useTheme } from '@/core/theme/ThemeProvider';
+import { PhotoButton, PhotoPreview } from '@/features/media/MediaIcons';
 import { Icon } from '@/features/flashcards/game/GameUi';
 import { MediaChip, ROW_ICONS } from '@/features/flashcards/InsertRowCard';
 import type { Row } from '@/features/flashcards/insertRows';
@@ -25,6 +28,12 @@ export function WordInsertRow(p: {
   onChange: (r: Row) => void;
   onPhoto: (source: 'library' | 'camera') => void;
   onClearPhoto: () => void;
+  /** a saved word: its picture is changed on the word itself, shown with its preview */
+  saved?: { table: MediaTable; uuid: string; image: string | null };
+  /** the page keeps the fields, to move between them with Enter */
+  fieldRef?: (field: 'word' | 'translation', el: ComponentRef<typeof TextInput> | null) => void;
+  /** Enter in the word goes to its translation; in the translation, to the next row */
+  onEnter?: (field: 'word' | 'translation') => void;
 }) {
   const th = useTheme();
   const { t } = useTranslation();
@@ -72,6 +81,10 @@ export function WordInsertRow(p: {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <TextInput
             testID={`fci-word-${i}`}
+            ref={(el) => p.fieldRef?.('word', el)}
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => p.onEnter?.('word')}
             value={row.q}
             onChangeText={(v) => set({ q: v })}
             placeholder={t('fcv.ph_parola')}
@@ -88,38 +101,65 @@ export function WordInsertRow(p: {
             look="square"
           />
         </View>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 8,
-            marginTop: 9,
-          }}
-        >
-          <MediaChip
-            testID={`fci-qimg-${i}-library`}
-            label={t('vocab.immagine')}
-            uri={row.qi}
-            icon={ROW_ICONS.photo}
-            onPress={() => p.onPhoto('library')}
-            onClear={p.onClearPhoto}
-            clearLabel={t('vocab.mi_rimuovi_immagine')}
-          />
-          {row.qi ? null : (
-            <MediaChip
-              testID={`fci-qimg-${i}-camera`}
-              label=""
-              icon={ROW_ICONS.camera}
-              onPress={() => p.onPhoto('camera')}
+        {p.saved ? (
+          <View style={{ gap: 8, marginTop: 9 }}>
+            <View style={{ flexDirection: 'row' }}>
+              <PhotoButton
+                testID={`fci-qimg-${i}-field`}
+                table={p.saved.table}
+                uuid={p.saved.uuid}
+                slot="image"
+                name={p.saved.image}
+                color={th.blue}
+              />
+            </View>
+            <PhotoPreview
+              testID={`fci-qimg-${i}-field`}
+              table={p.saved.table}
+              uuid={p.saved.uuid}
+              slot="image"
+              name={p.saved.image}
+              folder="vocab"
             />
-          )}
-        </View>
+          </View>
+        ) : (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 8,
+              marginTop: 9,
+            }}
+          >
+            <MediaChip
+              testID={`fci-qimg-${i}-library`}
+              label={t('vocab.immagine')}
+              uri={row.qi}
+              icon={ROW_ICONS.photo}
+              onPress={() => p.onPhoto('library')}
+              onClear={p.onClearPhoto}
+              clearLabel={t('vocab.mi_rimuovi_immagine')}
+            />
+            {row.qi ? null : (
+              <MediaChip
+                testID={`fci-qimg-${i}-camera`}
+                label=""
+                icon={ROW_ICONS.camera}
+                onPress={() => p.onPhoto('camera')}
+              />
+            )}
+          </View>
+        )}
       </View>
       <View style={{ paddingHorizontal: 6, paddingTop: 8, paddingBottom: 4 }}>
         {label(t('fcv.traduzione'), p.known.code, true)}
         <TextInput
           testID={`fci-translation-${i}`}
+          ref={(el) => p.fieldRef?.('translation', el)}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => p.onEnter?.('translation')}
           value={row.a}
           onChangeText={(v) => set({ a: v })}
           placeholder={t('fcv.ph_traduzione')}

@@ -169,7 +169,8 @@ describe('the structure of the rows', () => {
     log.length = 0;
     const edited = first.rows.map((x, i) => (i === 0 ? { ...x, q: 'A2', qi: undefined } : x));
     const second = saveRows(deleteRow(edited, 1), store);
-    expect(log).toEqual(['update id1 A2', 'media id1 qi none', 'remove id2']);
+    // after saving the photo lives on the card (the row no longer has it): nothing to send for it
+    expect(log).toEqual(['update id1 A2', 'remove id2']);
     expect(second).toMatchObject({ updated: 1, removed: 1, created: 0 });
     expect(second.rows.map((x) => x.q)).toEqual(['A2', '']);
   });

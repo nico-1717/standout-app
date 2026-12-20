@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -35,6 +35,7 @@ import {
   moveRow,
   restoreRow,
   type Row,
+  rowSnap,
   type RowStore,
   rowStatus,
   saveInsertDraft,
@@ -42,6 +43,7 @@ import {
   unjoinRow,
 } from '@/features/flashcards/insertRows';
 import { MAX_LINK_JOBS, attachLinkImages, type LinkJob } from '@/features/flashcards/linkImages';
+import { plainText } from '@/features/flashcards/cardList';
 import { PasteImport } from '@/features/flashcards/PasteImport';
 import { SaveBox, type LeaveAct, useLeaveGuard } from '@/features/flashcards/SaveBar';
 import type { ImportedCard } from '@/features/flashcards/smartImport';
@@ -64,6 +66,54 @@ const STUDY_SLOT: Record<MediaKey, string> = {
   aa: 'answer_audio',
 };
 
+/** Every card of the deck as saved rows (Big Edit): cards and their sub-cards, in the deck's order. */
+function deckRows(
+  services: NonNullable<ReturnType<typeof useApp>['services']>,
+  deck: string,
+  vocab: boolean,
+): Row[] {
+  const out: Row[] = [];
+  const add = (r: Row) => out.push({ ...r, snap: rowSnap(r) });
+  const opt = (v: string | null | undefined) => (v ? v : undefined);
+  if (vocab) {
+    for (const w of services.languages.words(deck)) {
+      add({
+        q: w.word,
+        a: w.translation ?? '',
+        id: w.uuid,
+        ...(w.meaning ? { m: w.meaning } : {}),
+        ...(w.notes ? { n: w.notes } : {}),
+      });
+      for (const c of services.languages.children(w.uuid))
+        add({
+          q: c.word,
+          a: c.translation ?? '',
+          id: c.uuid,
+          kid: true,
+          wasKid: true,
+          under: w.uuid,
+          ...(opt(c.meaning) ? { m: c.meaning! } : {}),
+          ...(opt(c.notes) ? { n: c.notes! } : {}),
+        });
+    }
+    return out;
+  }
+  for (const c of services.flashcards.cards(deck)) {
+    add({ q: c.question_desc ?? '', a: c.answer_desc ?? '', id: c.uuid, rich: true });
+    for (const k of services.flashcards.subcards(c.uuid))
+      add({
+        q: k.question_desc ?? '',
+        a: k.answer_desc ?? '',
+        id: k.uuid,
+        kid: true,
+        wasKid: true,
+        under: c.uuid,
+        rich: true,
+      });
+  }
+  return out;
+}
+
 /**
  * «Big Insert» (fc_insert.php with fc_ai_panel.php): many cards into a deck at once, as on the website. At the top the
  * destination category; then the sections that fill the rows (Generate with AI for the words of a language, Generate
@@ -77,7 +127,9 @@ export default function InsertScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { services, changed, localPrefs, updateLocalPrefs } = useApp();
-  const params = useLocalSearchParams<{ deck?: string }>();
+  const params = useLocalSearchParams<{ deck?: string; mode?: string }>();
+  // «Big Edit» (fc_insert.php?modo=edit): every card of the deck in the rows, saved as they are changed
+  const editing = params.mode === 'edit';
   const pageDeck = params.deck ?? '';
   const ht = useMemo(() => habitsTheme(th.scheme, undefined, th.style), [th.scheme, th.style]);
 
@@ -91,8 +143,12 @@ export default function InsertScreen() {
   };
 
   const [deckId, setDeckId] = useState(pageDeck);
-  const [rows, setRows] = useState<Row[]>(
-    () => (services ? loadInsertDraft(services.db, pageDeck, exists) : null) ?? [],
+  const [rows, setRows] = useState<Row[]>(() =>
+    !services
+      ? []
+      : editing
+        ? deckRows(services, pageDeck, vocabPage)
+        : (loadInsertDraft(services.db, pageDeck, exists) ?? []),
   );
   const rowsRef = useRef(rows);
   const latest = useRef<Row[] | null>(null);
@@ -124,23 +180,39 @@ export default function InsertScreen() {
   useEffect(() => {
     rowsRef.current = rows;
   }, [rows]);
+  // every row gets a stable key (rows move, and a rich editor keeps its own state)
+  const nextKey = useRef(1);
+  useEffect(() => {
+    if (rows.every((r) => r.rk)) return;
+    setRows((cur) => cur.map((r) => (r.rk ? r : { ...r, rk: nextKey.current++ })));
+  }, [rows]);
+  // Enter moves between the word fields (see enterFrom)
+  const fields = useRef(new Map<string, ComponentRef<typeof TextInput> | null>());
+  const focusNext = useRef<number | null>(null);
+  useEffect(() => {
+    const at = focusNext.current;
+    const rk = at === null ? undefined : rows[at]?.rk;
+    if (!rk) return;
+    focusNext.current = null;
+    fields.current.get(`${rk}-word`)?.focus();
+  }, [rows]);
   // le righe scritte restano sul telefono mentre si scrive (fino al salvataggio)
   useEffect(() => {
-    if (!services || !pageDeck) return;
+    if (!services || !pageDeck || editing) return;
     latest.current = rows;
     const id = setTimeout(() => {
       if (!discarded.current) saveInsertDraft(services.db, pageDeck, rows);
       latest.current = null;
     }, 400);
     return () => clearTimeout(id);
-  }, [services, pageDeck, rows]);
+  }, [services, pageDeck, rows, editing]);
   // uscendo dalla pagina si salva subito quello che il timer non ha ancora scritto
   useEffect(
     () => () => {
-      if (services && pageDeck && latest.current && !discarded.current)
+      if (services && pageDeck && latest.current && !discarded.current && !editing)
         saveInsertDraft(services.db, pageDeck, latest.current);
     },
-    [services, pageDeck],
+    [services, pageDeck, editing],
   );
 
   const saveRef = useRef<(manual: boolean) => void>(() => undefined);
@@ -349,6 +421,45 @@ export default function InsertScreen() {
       });
   };
 
+  /* Enter, as on the website: word → its translation → the next row's word (a new row at the end) */
+  const enterFrom = (i: number, field: 'word' | 'translation') => {
+    const cur = rowsRef.current;
+    if (field === 'word') {
+      fields.current.get(`${cur[i]?.rk}-translation`)?.focus();
+      return;
+    }
+    const next = cur.findIndex((r, k) => k > i && !r.del);
+    if (next >= 0) {
+      fields.current.get(`${cur[next]!.rk}-word`)?.focus();
+      return;
+    }
+    focusNext.current = cur.length;
+    edit(addEmptyRow(cur));
+  };
+
+  /** The files a saved card has (shown and changed on the card itself). */
+  const cardMedia = (r: Row) => {
+    const c = r.wasKid ? services.flashcards.subcard(r.id!) : services.flashcards.card(r.id!);
+    return {
+      table: (r.wasKid ? 'fc_study_subcards' : 'fc_study_cards') as MediaTable,
+      uuid: r.id!,
+      names: {
+        qi: c?.question_image ?? null,
+        ai: c?.answer_image ?? null,
+        qa: c?.question_audio ?? null,
+        aa: c?.answer_audio ?? null,
+      },
+    };
+  };
+  const wordMedia = (r: Row) => {
+    const w = r.wasKid ? services.languages.child(r.id!) : services.languages.word(r.id!);
+    return {
+      table: (r.wasKid ? 'fc_vocab_subcards' : 'fc_vocab_cards') as MediaTable,
+      uuid: r.id!,
+      image: w?.image ?? null,
+    };
+  };
+
   /* ---------------- what the sections add ---------------- */
 
   /** A new AI generation replaces the rows (website svuotaTabella): new ones go, saved ones become stubs. */
@@ -361,7 +472,12 @@ export default function InsertScreen() {
     setRows((cur) => {
       let out = [...cur];
       for (const c of cards) {
-        const row: Row = { q: c.q, a: c.a, concept: c.i, ...(c.e ? { ex: [c.e] } : {}) };
+        const row: Row = {
+          q: c.q,
+          a: c.a,
+          concept: c.i,
+          ...(c.e ? { ex: [c.e] } : {}),
+        };
         const father =
           c.p === null ? -1 : out.findIndex((r) => r.concept === c.p && !r.kid && !r.del);
         if (father >= 0) {
@@ -464,7 +580,7 @@ export default function InsertScreen() {
           numberOfLines={1}
           style={{ color: th.text, fontSize: 17, fontWeight: '700', letterSpacing: -0.2 }}
         >
-          {t('fc.ibfc_big_insert')}
+          {editing ? t('vocab.vi_big_edit') : t('fc.ibfc_big_insert')}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 }}>
           {learn ? <RoundFlag code={learn.code} size={13} /> : null}
@@ -568,6 +684,7 @@ export default function InsertScreen() {
       <Pressable
         testID="fci-deck"
         accessibilityRole="button"
+        disabled={editing}
         onPress={() => setChoosingDeck(true)}
         style={({ pressed }) => ({
           flexDirection: 'row',
@@ -812,7 +929,7 @@ export default function InsertScreen() {
                 kid={!!r.kid}
                 status={status}
                 compact={compact}
-                preview={{ q: r.q, a: r.a }}
+                preview={r.rich ? { q: plainText(r.q), a: plainText(r.a) } : { q: r.q, a: r.a }}
                 canUp={canMove(rows, i, -1)}
                 canDown={canMove(rows, i, 1)}
                 onMove={(dir) => restructure(moveRow(rows, i, dir).rows)}
@@ -860,6 +977,11 @@ export default function InsertScreen() {
                     onChange={(nr) => edit(rows.map((x, k) => (k === i ? nr : x)))}
                     onPhoto={(source) => void choosePhoto(i, 'qi', source)}
                     onClearPhoto={() => setMedia(i, 'qi', null)}
+                    saved={r.id ? wordMedia(r) : undefined}
+                    fieldRef={(field, el) => {
+                      if (r.rk) fields.current.set(`${r.rk}-${field}`, el);
+                    }}
+                    onEnter={(field) => enterFrom(i, field)}
                   />
                 ) : (
                   <StudyInsertFields
@@ -868,6 +990,7 @@ export default function InsertScreen() {
                     onChange={(nr) => edit(rows.map((x, k) => (k === i ? nr : x)))}
                     onPhoto={(key, source) => void choosePhoto(i, key, source)}
                     onMedia={(key, uri) => setMedia(i, key, uri)}
+                    saved={r.id ? cardMedia(r) : undefined}
                   />
                 )}
               </InsertRowCard>
@@ -908,8 +1031,8 @@ export default function InsertScreen() {
           card={
             rows[improve.i]
               ? {
-                  q: rows[improve.i]!.q,
-                  a: rows[improve.i]!.a,
+                  q: plainText(rows[improve.i]!.q),
+                  a: plainText(rows[improve.i]!.a),
                   excerpt: excerptOf(rows[improve.i]!),
                 }
               : null
@@ -921,7 +1044,16 @@ export default function InsertScreen() {
             setImprove(null);
             edit(
               rowsRef.current.map((x, k) =>
-                k === at ? { ...x, q: c.q, a: c.a, ...(c.e ? { ex: [c.e] } : {}) } : x,
+                // rewritten by the AI: a new key, so a rich editor shows the new text
+                k === at
+                  ? {
+                      ...x,
+                      q: c.q,
+                      a: c.a,
+                      rk: undefined,
+                      ...(c.e ? { ex: [c.e] } : {}),
+                    }
+                  : x,
               ),
             );
           }}

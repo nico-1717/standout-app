@@ -39,6 +39,10 @@ export type Row = {
   cascade?: boolean;
   /** the concept of «Generate with AI» this row was written from (its place in the list) */
   concept?: number;
+  /** written with formatting (a card from the deck, or by the AI): edited with the rich editor */
+  rich?: boolean;
+  /** a stable key on the page (rows move); a new one redraws the editors (the AI rewrote the row) */
+  rk?: number;
 };
 
 export type NewCard = {
@@ -338,9 +342,9 @@ export function saveRows(
   let removed = 0;
   let father: string | null = null;
   const done = (r: Row, id: string): Row => {
-    const { imgLink: _l, ex: _e, ...rest } = r;
-    void _l;
-    void _e;
+    // the files went to the media queue: from now on they live on the card (and are changed there)
+    const { imgLink: _l, ex: _e, qi: _qi, ai: _ai, qa: _qa, aa: _aa, ...rest } = r;
+    void [_l, _e, _qi, _ai, _qa, _aa];
     const next: Row = { ...rest, id };
     delete next.wasKid;
     delete next.under;
@@ -475,6 +479,7 @@ export function loadInsertDraft(
         if (r.del === true) out.del = true;
         if (r.cascade === true) out.cascade = true;
         if (typeof r.concept === 'number') out.concept = r.concept;
+        if (r.rich === true) out.rich = true;
         return out;
       })
       .filter((r) => !r.id || exists(r.id, !!r.kid));

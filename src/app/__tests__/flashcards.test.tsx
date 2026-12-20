@@ -447,7 +447,10 @@ describe('category page', () => {
       fcFullExamples: true,
     });
     await fireEvent.press(screen.getByTestId('fcd-bigedit'));
-    expect(mockPush).toHaveBeenCalledWith({ pathname: '/fc-insert', params: { deck: id } });
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/fc-insert',
+      params: { deck: id, mode: 'edit' },
+    });
   });
 
   test('child cards sit under their father, marked as sub-cards, with their own star and learnt tick', async () => {

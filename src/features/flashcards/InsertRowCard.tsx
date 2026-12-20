@@ -1,11 +1,12 @@
 import { Image } from 'expo-image';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
 
 import { Icon } from './game/GameUi';
+import { ImageZoom } from './ImageZoom';
 import type { RowStatus } from './insertRows';
 import { SwipeActionsRow, type SwipeAction } from './SwipeActionsRow';
 
@@ -434,7 +435,7 @@ export function InsertRowCard(p: {
 
 /**
  * A media pill of a row (.media-chip): the round thumbnail (the picture, or the icon) and its name; tap to choose.
- * With a picture a small ✕ takes it away.
+ * With a picture a tap opens it full screen (as the website's chip), and a small ✕ takes it away.
  */
 export function MediaChip(p: {
   testID: string;
@@ -446,13 +447,22 @@ export function MediaChip(p: {
   clearLabel?: string;
 }) {
   const th = useTheme();
+  const [zoom, setZoom] = useState(false);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+      {p.uri ? (
+        <ImageZoom
+          testID={`${p.testID}-full`}
+          uri={p.uri}
+          visible={zoom}
+          onClose={() => setZoom(false)}
+        />
+      ) : null}
       <Pressable
         testID={p.testID}
         accessibilityRole="button"
         accessibilityLabel={p.label}
-        onPress={p.onPress}
+        onPress={p.uri ? () => setZoom(true) : p.onPress}
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',

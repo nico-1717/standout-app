@@ -10,6 +10,7 @@ import { MediaQueue } from '@/core/media/mediaQueue';
 import { imageFromLink } from '@/core/media/fetchImage';
 import { pickImage, pickImages } from '@/core/media/pickImage';
 import { pickDocument } from '@/core/media/pickFile';
+import { plainText } from '@/features/flashcards/cardList';
 import { FlashcardsRepo } from '@/features/flashcards/repo';
 import { loadInsertDraft } from '@/features/flashcards/insertRows';
 import { StudyRepo } from '@/features/flashcards/study';
@@ -395,9 +396,8 @@ describe('Big Insert: the rows', () => {
       },
     ]);
     expect(mockTrigger).toHaveBeenCalled();
-    await fireEvent.press(screen.getByTestId('fci-qimg-0-library-del'));
-    expect(screen.getByTestId('fci-row-0-edited')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('fci-save'));
+    // once saved, the photo lives on the card: taking it away goes to the queue at once
+    await fireEvent.press(screen.getByTestId('fci-qimg-0-field-remove'));
     expect(media().pending('fc_study_cards', card!.uuid, 'question_image')).toMatchObject({
       op: 'delete',
     });
@@ -637,6 +637,18 @@ describe('Big Insert in a language deck (as the website)', () => {
     mockParams = { deck };
     return { languages, deck, course };
   }
+
+  test('Enter: in the last translation it opens a new row', async () => {
+    words();
+    await render(wrap(<InsertScreen />));
+    await fireEvent.press(screen.getByTestId('fci-add-row'));
+    await fireEvent.changeText(screen.getByTestId('fci-word-0'), 'give');
+    await fireEvent(screen.getByTestId('fci-word-0'), 'submitEditing');
+    expect(screen.queryByTestId('fci-word-1')).toBeNull();
+    await fireEvent.changeText(screen.getByTestId('fci-translation-0'), 'dare');
+    await fireEvent(screen.getByTestId('fci-translation-0'), 'submitEditing');
+    expect(screen.getByTestId('fci-word-1')).toBeTruthy();
+  });
 
   test('word rows: word, picture, translation, meaning, notes, examples and a sub-word', async () => {
     const { languages, deck } = words();
@@ -940,5 +952,29 @@ describe('Big Insert: Generate with AI (study)', () => {
     });
     expect(screen.getByTestId('fci-row-0-examples')).toHaveTextContent('1 example pending');
     expect(screen.getByTestId('fci-row-0-ai')).toHaveTextContent('Improve with AI');
+  });
+});
+
+describe('Big Edit (fc_insert.php?modo=edit)', () => {
+  test('the deck cards are the rows: a change and a removal are saved, nothing is kept as a draft', async () => {
+    const { flashcards, deck, db } = setup();
+    const a = flashcards.addCard(deck, 'Limit', 'The value f tends to')!;
+    const b = flashcards.addCard(deck, 'Derivative', 'The slope')!;
+    const kid = flashcards.addSubcard(b, 'Of x²', '2x')!;
+    mockParams = { deck, mode: 'edit' };
+    await render(wrap(<InsertScreen />));
+    expect(screen.getByText('Big Edit')).toBeTruthy();
+    expect(screen.getByTestId('fci-q-0-block-0')).toHaveTextContent('Limit');
+    expect(screen.getByTestId('fci-q-2-block-0')).toHaveTextContent('Of x²');
+    expect(screen.getByTestId('fci-row-2-badge')).toHaveTextContent('↳ Child');
+    expect(screen.queryByTestId('fci-row-0-edited')).toBeNull();
+    await fireEvent.changeText(screen.getByTestId('fci-a-0-block-0'), 'Where f goes');
+    expect(screen.getByTestId('fci-row-0-edited')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('fci-row-2-del'));
+    await fireEvent.press(screen.getByTestId('fci-save'));
+    expect(plainText(flashcards.card(a)!.answer_desc)).toBe('Where f goes');
+    expect(flashcards.card(b)).toBeTruthy();
+    expect(flashcards.subcard(kid)).toBeNull();
+    expect(loadInsertDraft(db, deck)).toBeNull();
   });
 });
