@@ -61,6 +61,8 @@ export interface LocalPrefs {
   fcFullExamples: boolean;
   /** le categorie (studio e lingue): elenco o griglia */
   fcTreeView: TreeView;
+  /** le categorie con la vista «conoscenza» accesa (l'occhio): studio e lingue, ognuna la sua */
+  fcKnowledge: { study: boolean; vocab: boolean };
   /** la pagina di una carta salva da sola mentre si scrive */
   fcAutosave: boolean;
   /** la pagina di un esempio salva da sola (di serie no, come sul sito: un esempio nuovo nasce solo quando lo si salva) */
@@ -84,6 +86,7 @@ export const DEFAULT_LOCAL_PREFS: LocalPrefs = {
   fcFullCards: false,
   fcFullExamples: false,
   fcTreeView: 'list',
+  fcKnowledge: { study: false, vocab: false },
   fcAutosave: true,
   fcExAutosave: false,
   bar: DEFAULT_BAR,
@@ -108,6 +111,10 @@ function clean(raw: unknown): LocalPrefs {
     fcFullCards: r.fcFullCards === true,
     fcFullExamples: r.fcFullExamples === true,
     fcTreeView: cleanTreeView(r.fcTreeView),
+    fcKnowledge: {
+      study: (r.fcKnowledge as { study?: unknown } | undefined)?.study === true,
+      vocab: (r.fcKnowledge as { vocab?: unknown } | undefined)?.vocab === true,
+    },
     fcAutosave: r.fcAutosave !== false,
     fcExAutosave: r.fcExAutosave === true,
     bar: cleanBar(r.bar),

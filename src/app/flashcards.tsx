@@ -38,6 +38,13 @@ import {
   searchDecks,
   type DeckScope,
 } from '@/features/flashcards/logic';
+import { knowledgeOf } from '@/features/flashcards/knowledge';
+import {
+  KnowledgeLine,
+  KnowledgeScore,
+  KnowledgeToggle,
+  knowledgeTint,
+} from '@/features/flashcards/KnowledgeView';
 import { ResumeCard } from '@/features/flashcards/ResumeCard';
 import { localToday } from '@/features/tasks/groups';
 import { Card, PrimaryButton, SectionLabel, TextButton } from '@/ui/kit';
@@ -129,6 +136,13 @@ export default function FlashcardsScreen() {
     setPicked(next);
   };
   const bulkIds = [...picked];
+
+  // the knowledge view (the eye): a score per category, the row tinted by it (fc_conoscenza.php)
+  const kvOn = localPrefs.fcKnowledge.study;
+  const knowledge = (id: string) => {
+    const st = stats.get(id);
+    return kvOn && st ? knowledgeOf(st, today) : null;
+  };
 
   const statsLine = (id: string) => {
     const st = stats.get(id);
@@ -230,9 +244,12 @@ export default function FlashcardsScreen() {
     const d = decks.find((x) => x.uuid === id)!;
     const n = counts.get(id) ?? 0;
     const hard = stats.get(id)?.hard ?? 0;
+    const kv = knowledge(id);
     return (
       <DeckRowShell
         key={id}
+        tint={knowledgeTint(kv)}
+        hideBadge={!!kv}
         color={d.color}
         name={d.name}
         iconName={deckIcon(d)}
@@ -264,11 +281,13 @@ export default function FlashcardsScreen() {
               </Text>
             ) : null}
             {examChip(d.exam_date)}
-            {statsLine(id)}
+            {kv ? <KnowledgeLine k={kv} testID={`fc-kv-${id}`} /> : statsLine(id)}
           </>
         }
         beforeBadge={
-          hard >= 2 ? (
+          kv ? (
+            <KnowledgeScore k={kv} testID={`fc-score-${id}`} size={root ? 52 : 44} />
+          ) : hard >= 2 ? (
             <Pressable
               testID={`fc-hard-${id}`}
               accessibilityRole="button"
@@ -329,6 +348,7 @@ export default function FlashcardsScreen() {
             knownPct: st && st.total ? Math.round((st.known / st.total) * 100) : 0,
             hard: st?.hard ?? 0,
             exam: examChip(d.exam_date),
+            knowledge: knowledge(d.uuid),
           };
         })
       : [];
@@ -415,6 +435,13 @@ export default function FlashcardsScreen() {
             }}
             tools={
               <>
+                <KnowledgeToggle
+                  testID="fc-kv"
+                  on={kvOn}
+                  onToggle={() =>
+                    updateLocalPrefs({ fcKnowledge: { ...localPrefs.fcKnowledge, study: !kvOn } })
+                  }
+                />
                 <ViewToggle
                   testID="fc-view"
                   view={view}

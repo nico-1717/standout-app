@@ -7,6 +7,8 @@ import { useTheme } from '@/core/theme/ThemeProvider';
 import { HoIcon, hoTheme, hoTitle, type Ho } from '@/features/home/HomeKit';
 
 import { DeckIcon } from './DeckIcon';
+import type { Knowledge } from './knowledge';
+import { KnowledgeLine, KnowledgeScore, knowledgeTint } from './KnowledgeView';
 import { LEVEL_COLORS, LEVELS, type Level } from './levels';
 
 /**
@@ -271,6 +273,8 @@ export function DeckRowShell({
   below,
   beforeBadge,
   footer,
+  tint,
+  hideBadge,
 }: {
   color: string;
   name: string;
@@ -295,6 +299,9 @@ export function DeckRowShell({
   below?: ReactNode;
   beforeBadge?: ReactNode;
   footer?: ReactNode;
+  /** the knowledge view: the row tinted by its score, and no card count */
+  tint?: string;
+  hideBadge?: boolean;
 }) {
   const th = useTheme();
   const ho = hoTheme(th);
@@ -309,6 +316,7 @@ export function DeckRowShell({
           paddingVertical: root ? 14 : 11,
           paddingRight: 12,
           paddingLeft: 4 + depth * 16,
+          backgroundColor: tint,
         }}
       >
         <Pressable
@@ -369,29 +377,31 @@ export function DeckRowShell({
             {below}
           </View>
           {beforeBadge}
-          <View
-            accessible
-            accessibilityLabel={badgeLabel}
-            style={{
-              backgroundColor: th.surface2,
-              borderRadius: 999,
-              paddingHorizontal: 9,
-              paddingVertical: 4,
-              borderWidth: 0.5,
-              borderColor: th.hairline,
-            }}
-          >
-            <Text
+          {hideBadge ? null : (
+            <View
+              accessible
+              accessibilityLabel={badgeLabel}
               style={{
-                color: th.text2,
-                fontSize: 12,
-                fontWeight: '700',
-                fontVariant: ['tabular-nums'],
+                backgroundColor: th.surface2,
+                borderRadius: 999,
+                paddingHorizontal: 9,
+                paddingVertical: 4,
+                borderWidth: 0.5,
+                borderColor: th.hairline,
               }}
             >
-              {badge}
-            </Text>
-          </View>
+              <Text
+                style={{
+                  color: th.text2,
+                  fontSize: 12,
+                  fontWeight: '700',
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {badge}
+              </Text>
+            </View>
+          )}
         </Pressable>
         {addable ? (
           <Pressable
@@ -600,6 +610,8 @@ export interface GridItem {
   hard: number;
   /** l'esame, se c'è (un testo già pronto) */
   exam?: ReactNode;
+  /** with the knowledge view on: the score, the tint and the groups instead of the numbers */
+  knowledge?: Knowledge | null;
 }
 
 const BAR_ORDER: Level[] = [...LEVELS.filter((l) => l !== 'nuova').reverse(), 'nuova'];
@@ -629,6 +641,8 @@ function GridCard({
   const ho = hoTheme(th);
   const lv = item.levels;
   const played = lv ? Object.values(lv).reduce((a, b) => a + b, 0) - (lv.nuova ?? 0) > 0 : false;
+  const kv = item.knowledge ?? null;
+  const kvTint = knowledgeTint(kv);
   return (
     <Pressable
       testID={`${prefix}-gcard-${item.id}`}
@@ -649,6 +663,19 @@ function GridCard({
         transform: [{ scale: pressed ? 0.96 : 1 }],
       })}
     >
+      {kvTint ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: kvTint,
+          }}
+        />
+      ) : null}
       <View
         style={{
           position: 'absolute',
@@ -695,6 +722,11 @@ function GridCard({
             </Pressable>
           ) : null}
         </View>
+        {kv ? (
+          <View style={{ marginLeft: 'auto', marginRight: selecting ? 8 : 4, marginTop: -4 }}>
+            <KnowledgeScore k={kv} testID={`${prefix}-gscore-${item.id}`} size={40} label={false} />
+          </View>
+        ) : null}
         {selecting ? (
           <View
             style={{
@@ -745,25 +777,32 @@ function GridCard({
         {item.name}
       </Text>
       {item.exam}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <HoIcon name="cards" color={th.text2} size={12} sw={2.3} />
-          <Text style={{ color: th.text2, fontSize: 11.5, fontWeight: '700' }}>{item.cards}</Text>
+      {kv ? <KnowledgeLine k={kv} testID={`${prefix}-gkv-${item.id}`} compact /> : null}
+      {kv ? null : (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <HoIcon name="cards" color={th.text2} size={12} sw={2.3} />
+            <Text style={{ color: th.text2, fontSize: 11.5, fontWeight: '700' }}>{item.cards}</Text>
+          </View>
+          {item.subs > 0 ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <HoIcon name="folder" color={th.text2} size={12} sw={2.3} />
+              <Text style={{ color: th.text2, fontSize: 11.5, fontWeight: '700' }}>
+                {item.subs}
+              </Text>
+            </View>
+          ) : null}
+          {item.games > 0 ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <HoIcon name="play" color={th.text2} size={12} sw={2.4} />
+              <Text style={{ color: th.text2, fontSize: 11.5, fontWeight: '700' }}>
+                {item.games}
+              </Text>
+            </View>
+          ) : null}
         </View>
-        {item.subs > 0 ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <HoIcon name="folder" color={th.text2} size={12} sw={2.3} />
-            <Text style={{ color: th.text2, fontSize: 11.5, fontWeight: '700' }}>{item.subs}</Text>
-          </View>
-        ) : null}
-        {item.games > 0 ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <HoIcon name="play" color={th.text2} size={12} sw={2.4} />
-            <Text style={{ color: th.text2, fontSize: 11.5, fontWeight: '700' }}>{item.games}</Text>
-          </View>
-        ) : null}
-      </View>
-      {lv && played ? (
+      )}
+      {!kv && lv && played ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 9 }}>
           <View
             style={{

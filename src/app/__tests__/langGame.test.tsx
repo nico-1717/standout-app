@@ -41,7 +41,11 @@ jest.mock('@/core/app/AppProvider', () => ({
     services: mockServices,
     version: 0,
     changed: jest.fn(),
-    localPrefs: { fcCheckpoint: 10, fcSounds: false },
+    localPrefs: {
+      ...jest.requireActual('@/core/settings/localPrefs').DEFAULT_LOCAL_PREFS,
+      fcCheckpoint: 10,
+      fcSounds: false,
+    },
     updateLocalPrefs: jest.fn(),
   }),
 }));

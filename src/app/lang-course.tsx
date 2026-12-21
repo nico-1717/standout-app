@@ -32,6 +32,13 @@ import {
   scopeCounts,
   type DeckScope,
 } from '@/features/flashcards/logic';
+import { knowledgeOf } from '@/features/flashcards/knowledge';
+import {
+  KnowledgeLine,
+  KnowledgeScore,
+  KnowledgeToggle,
+  knowledgeTint,
+} from '@/features/flashcards/KnowledgeView';
 import { HoIcon, hoTheme } from '@/features/home/HomeKit';
 import { langFlag, langName } from '@/features/languages/langs';
 import { localToday } from '@/features/tasks/groups';
@@ -107,6 +114,12 @@ export default function LangCourseScreen() {
   const rows = flattenDecks(decks, scope, collapsed);
   const groups = groupByRoot(rows);
   const view = localPrefs.fcTreeView;
+  // the knowledge view (the eye), as for study: remembered on its own for languages
+  const kvOn = localPrefs.fcKnowledge.vocab;
+  const knowledge = (deckId: string) => {
+    const st = stats.get(deckId);
+    return kvOn && st ? knowledgeOf(st, today) : null;
+  };
 
   const add = (parent: string | null, name: string) => {
     const deck = repo.createDeck(id, { name, parent });
@@ -152,9 +165,17 @@ export default function LangCourseScreen() {
   const deckRow = (deckId: string, depth: number, hasChildren: boolean, root: boolean) => {
     const d = map.get(deckId)!;
     const n = counts.get(deckId) ?? 0;
+    const kv = knowledge(deckId);
     return (
       <DeckRowShell
         key={deckId}
+        tint={knowledgeTint(kv)}
+        hideBadge={!!kv}
+        beforeBadge={
+          kv ? (
+            <KnowledgeScore k={kv} testID={`lcourse-score-${deckId}`} size={root ? 52 : 44} />
+          ) : undefined
+        }
         color={d.color}
         name={d.name}
         iconName={deckIcon(d)}
@@ -180,7 +201,12 @@ export default function LangCourseScreen() {
           setSubDraft('');
         }}
         addLabel={t('fc.cfc_aggiungi_sottocategoria')}
-        below={examChip(d.exam_date)}
+        below={
+          <>
+            {examChip(d.exam_date)}
+            {kv ? <KnowledgeLine k={kv} testID={`lcourse-kv-${deckId}`} /> : null}
+          </>
+        }
         footer={
           addingUnder === deckId ? (
             <SubDeckInput
@@ -221,6 +247,7 @@ export default function LangCourseScreen() {
             knownPct: st && st.total ? Math.round((st.known / st.total) * 100) : 0,
             hard: 0,
             exam: examChip(d.exam_date),
+            knowledge: knowledge(d.uuid),
           };
         })
       : [];
@@ -312,6 +339,13 @@ export default function LangCourseScreen() {
               }}
               tools={
                 <>
+                  <KnowledgeToggle
+                    testID="lcourse-kv"
+                    on={kvOn}
+                    onToggle={() =>
+                      updateLocalPrefs({ fcKnowledge: { ...localPrefs.fcKnowledge, vocab: !kvOn } })
+                    }
+                  />
                   <ViewToggle
                     testID="lcourse-view"
                     view={view}

@@ -20,6 +20,8 @@ import {
   reviewDepthSql,
 } from './levels';
 import { dayOf, isDue } from './due';
+import { cardPoints, daysSince } from './knowledge';
+import { localToday } from '@/features/tasks/groups';
 import { stamp } from './study';
 
 /** a che ripasso è la partita di una risposta: le giuste pesano x1, x0.5, x0.25… */
@@ -186,12 +188,18 @@ export interface DeckStat {
   hard: number;
   games: number;
   last: string | null;
+  /** the knowledge view (knowledge.ts): the cards' points, how many answers they have, the last game's score */
+  points: number;
+  answers: number;
+  lastScore: number | null;
 }
 
 export interface CardHistory {
   c: number;
   w: number;
   u: string;
+  /** the date of the last answer */
+  d?: string | null;
 }
 
 export interface CardLite {
@@ -606,8 +614,9 @@ export class GameRepo {
       child_uuid: string | null;
       user_answer: string;
       retry: number;
+      play_date: string | null;
     }>(
-      `SELECT p.card_uuid, p.child_uuid, p.user_answer, ${REVIEW_DEPTH.depth} AS retry
+      `SELECT p.card_uuid, p.child_uuid, p.user_answer, p.play_date, ${REVIEW_DEPTH.depth} AS retry
          FROM ${this.scope.plays} p LEFT JOIN fc_games g ON g.uuid = p.game_uuid${REVIEW_DEPTH.join}
         WHERE p.user_answer IN ('Correct', 'Wrong')${this.isVocab ? ' AND g.course_uuid = ?' : ''}
         ORDER BY p.play_date ASC, p.rowid ASC`,
@@ -621,6 +630,7 @@ export class GameRepo {
       if (ok) h.c += 1;
       else h.w += 1;
       h.u = (h.u + answerLetter(ok, r.retry)).slice(-HISTORY_LENGTH);
+      h.d = r.play_date;
       out.set(key, h);
     }
     return out;
@@ -802,12 +812,24 @@ export class GameRepo {
         : 'SELECT uuid, parent_uuid FROM fc_study_decks',
       this.isVocab ? [this.scope.course!] : [],
     );
-    const own = new Map<string, { levels: Record<string, number>; known: number; tried: number }>();
+    const own = new Map<
+      string,
+      {
+        levels: Record<string, number>;
+        known: number;
+        tried: number;
+        points: number;
+        answers: number;
+      }
+    >();
     const empty = () => ({
       levels: Object.fromEntries(LEVELS.map((l) => [l, 0])),
       known: 0,
       tried: 0,
+      points: 0,
+      answers: 0,
     });
+    const today = localToday();
     for (const d of decks) own.set(d.uuid, empty());
     const hist = this.histories();
     const tap = this.study.learnt();
@@ -818,6 +840,8 @@ export class GameRepo {
       const h = hist.get(key);
       const level = this.levelOfKey(key, hist);
       o.levels[level] = (o.levels[level] ?? 0) + 1;
+      o.points += cardPoints(level, daysSince(h?.d, today));
+      o.answers += (h?.c ?? 0) + (h?.w ?? 0);
       if (isKnown(level, (h?.c ?? 0) + (h?.w ?? 0)) || tap.has(uuid)) o.known += 1;
       else if (level !== 'nuova') o.tried += 1;
     };
@@ -830,16 +854,27 @@ export class GameRepo {
     }
 
     // le partite: radici soltanto (un ripasso fa parte della sua partita)
-    const games = new Map<string, { ids: Set<string>; last: string | null }>();
-    for (const r of this.db.all<{ deck: string; id: string; date: string | null }>(
-      `SELECT gd.deck_uuid AS deck, g.uuid AS id, g.game_date AS date
+    const games = new Map<
+      string,
+      { ids: Set<string>; last: string | null; score: number | null }
+    >();
+    for (const r of this.db.all<{
+      deck: string;
+      id: string;
+      date: string | null;
+      score: number | null;
+    }>(
+      `SELECT gd.deck_uuid AS deck, g.uuid AS id, g.game_date AS date, g.score AS score
          FROM ${this.scope.gameDecks} gd JOIN fc_games g ON g.uuid = gd.game_uuid
         WHERE g.parent_uuid IS NULL AND ${this.gameCond('g').sql}`,
       this.gameCond('g').params,
     )) {
-      const e = games.get(r.deck) ?? { ids: new Set<string>(), last: null };
+      const e = games.get(r.deck) ?? { ids: new Set<string>(), last: null, score: null };
       e.ids.add(r.id);
-      if (r.date && (!e.last || r.date > e.last)) e.last = r.date;
+      if (r.date && (!e.last || r.date > e.last)) {
+        e.last = r.date;
+        e.score = r.score === null ? null : Number(r.score);
+      }
       games.set(r.deck, e);
     }
 
@@ -854,6 +889,9 @@ export class GameRepo {
         hard: 0,
         games: 0,
         last: null,
+        points: 0,
+        answers: 0,
+        lastScore: null,
       });
     }
     const gameSets = new Map<string, Set<string>>();
@@ -870,9 +908,14 @@ export class GameRepo {
         for (const l of LEVELS) t.levels[l] += o.levels[l] ?? 0;
         t.known += o.known;
         t.tried += o.tried;
+        t.points += o.points;
+        t.answers += o.answers;
         if (g) {
           for (const id of g.ids) gameSets.get(up)!.add(id);
-          if (g.last && (!t.last || g.last > t.last)) t.last = g.last;
+          if (g.last && (!t.last || g.last > t.last)) {
+            t.last = g.last;
+            t.lastScore = g.score;
+          }
         }
         up = parentOf.get(up) ?? null;
       }
@@ -884,7 +927,10 @@ export class GameRepo {
         const above = games.get(up);
         if (above) {
           for (const id of above.ids) gameSets.get(d.uuid)!.add(id);
-          if (above.last && (!t.last || above.last > t.last)) t.last = above.last;
+          if (above.last && (!t.last || above.last > t.last)) {
+            t.last = above.last;
+            t.lastScore = above.score;
+          }
         }
         up = parentOf.get(up) ?? null;
       }

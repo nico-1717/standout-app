@@ -135,6 +135,23 @@ describe('categories list', () => {
     expect(mockPush).toHaveBeenCalledWith('/fc-history');
   });
 
+  test('the eye shows how well each category is known, and is remembered', async () => {
+    const { flashcards } = setup();
+    const d = flashcards.createDeck({ name: 'Physics' })!;
+    flashcards.addCard(d, 'Q', 'A');
+    flashcards.addCard(d, 'Q2', 'A2');
+    const view = await render(wrap(<FlashcardsScreen />));
+    expect(screen.queryByTestId(`fc-score-${d}`)).toBeNull();
+    await fireEvent.press(screen.getByTestId('fc-kv'));
+    expect(mockUpdatePrefs).toHaveBeenCalledWith({ fcKnowledge: { study: true, vocab: false } });
+    await view.rerender(wrap(<FlashcardsScreen />));
+    // never played: no score yet, the cards are all new
+    expect(screen.getByTestId(`fc-score-${d}`)).toHaveTextContent(/—/);
+    expect(screen.getByTestId(`fc-kv-${d}-line`)).toHaveTextContent('Never played · 2 cards');
+    expect(screen.getByText('New 100%')).toBeTruthy();
+    expect(screen.queryByTestId(`fc-stats-${d}`)).toBeNull();
+  });
+
   test('empty message, then adds a subject; a sub-category opens its branch', async () => {
     const { flashcards } = setup();
     const view = await render(wrap(<FlashcardsScreen />));
