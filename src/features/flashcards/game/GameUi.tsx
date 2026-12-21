@@ -9,9 +9,10 @@ import Animated, {
   cancelAnimation,
   useAnimatedStyle,
   useReducedMotion,
+  type SharedValue,
   useSharedValue,
-  withDelay,
   withRepeat,
+  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 import Svg, { Circle, Defs, Path, Pattern, Rect } from 'react-native-svg';
@@ -515,6 +516,31 @@ function SlotBack() {
  * Il posto della risposta, ancora velato (.fcv-reveal): puntini che scorrono piano, un riflesso che passa ogni tanto e
  * la pastiglia «Tocca per vedere». È lui il comando per vedere la risposta.
  */
+const DRIFT_MS = 7000;
+const SHINE_MS = 4600;
+/** Where a loop of `ms` is now, from 0 to 1, by the clock. */
+function clockPhase(ms: number): number {
+  return (Date.now() % ms) / ms;
+}
+/** Runs a 0→1 loop of `ms` from where the clock is now, then again from 0, forever. */
+function runOnClock(v: SharedValue<number>, ms: number): void {
+  const p = clockPhase(ms);
+  v.set(p);
+  v.set(
+    withSequence(
+      withTiming(1, { duration: ms * (1 - p), easing: Easing.linear }),
+      withRepeat(
+        withSequence(
+          withTiming(0, { duration: 0 }),
+          withTiming(1, { duration: ms, easing: Easing.linear }),
+        ),
+        -1,
+        false,
+      ),
+    ),
+  );
+}
+
 export function RevealVeil(p: {
   testID: string;
   label: ReactNode;
@@ -524,19 +550,15 @@ export function RevealVeil(p: {
 }) {
   const th = useTheme();
   const still = useReducedMotion();
-  const drift = useSharedValue(0);
-  const shine = useSharedValue(0);
+  // the dots and the gleam run on the clock, not from when the veil was drawn: the veil of the card that comes
+  // (drawn behind) and the one it becomes are at the same point, so nothing jumps when the cards swap
+  const drift = useSharedValue(clockPhase(DRIFT_MS));
+  const shine = useSharedValue(clockPhase(SHINE_MS));
   const [w, setW] = useState(0);
   useEffect(() => {
     if (still) return;
-    drift.set(withRepeat(withTiming(1, { duration: 7000, easing: Easing.linear }), -1, false));
-    shine.set(
-      withRepeat(
-        withDelay(1200, withTiming(1, { duration: 3400, easing: Easing.bezier(0.4, 0, 0.2, 1) })),
-        -1,
-        false,
-      ),
-    );
+    runOnClock(drift, DRIFT_MS);
+    runOnClock(shine, SHINE_MS);
     return () => {
       cancelAnimation(drift);
       cancelAnimation(shine);
@@ -546,7 +568,10 @@ export function RevealVeil(p: {
     transform: [{ translateX: -22 + drift.get() * 22 }, { translateY: -11 + drift.get() * 11 }],
   }));
   const gleam = useAnimatedStyle(() => {
-    const k = Math.min(1, shine.get() / 0.45);
+    // 1.2 s still, then 3.4 s of sweep (eased), as before
+    const u = Math.max(0, (shine.get() * SHINE_MS - 1200) / 3400);
+    const e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+    const k = Math.min(1, e / 0.45);
     return { transform: [{ translateX: (k * 1.2 - 0.6) * w * 1.6 }], opacity: k < 1 ? 1 : 0 };
   });
   return (
@@ -865,6 +890,9 @@ export function HintBox(p: {
   children: ReactNode;
 }) {
   const th = useTheme();
+  // it fades in only when it opens under the eyes (a tap): open from the start (a new card, drawn just as the
+  // preview behind showed it) it is simply there
+  const [openAtStart] = useState(p.open);
   if (!p.open) {
     return (
       <Pressable
@@ -901,7 +929,7 @@ export function HintBox(p: {
   return (
     <Animated.View
       testID={p.testID}
-      entering={FadeIn.duration(280)}
+      entering={openAtStart ? undefined : FadeIn.duration(280)}
       style={{
         alignSelf: 'stretch',
         paddingTop: 11,
