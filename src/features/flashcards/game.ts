@@ -858,21 +858,30 @@ export class GameRepo {
       string,
       { ids: Set<string>; last: string | null; score: number | null }
     >();
+    /* only real games are counted (not reviews), but «the last time» is the last answer given in any of them,
+       reviews and resumed games included (as fc_decks.php: a game continued or reviewed yesterday must not say
+       «not played for 10 days»); the last score is that game's */
     for (const r of this.db.all<{
       deck: string;
       id: string;
+      parent: string | null;
       date: string | null;
+      done: string | null;
       score: number | null;
     }>(
-      `SELECT gd.deck_uuid AS deck, g.uuid AS id, g.game_date AS date, g.score AS score
+      `SELECT gd.deck_uuid AS deck, g.uuid AS id, g.parent_uuid AS parent, g.game_date AS date,
+              g.score AS score,
+              (SELECT MAX(p.play_date) FROM ${this.scope.plays} p
+                WHERE p.game_uuid = g.uuid AND p.user_answer IN ('Correct', 'Wrong')) AS done
          FROM ${this.scope.gameDecks} gd JOIN fc_games g ON g.uuid = gd.game_uuid
-        WHERE g.parent_uuid IS NULL AND ${this.gameCond('g').sql}`,
+        WHERE ${this.gameCond('g').sql}`,
       this.gameCond('g').params,
     )) {
       const e = games.get(r.deck) ?? { ids: new Set<string>(), last: null, score: null };
-      e.ids.add(r.id);
-      if (r.date && (!e.last || r.date > e.last)) {
-        e.last = r.date;
+      if (!r.parent) e.ids.add(r.id);
+      const when = r.done && (!r.date || r.done > r.date) ? r.done : r.date;
+      if (when && (!e.last || when > e.last)) {
+        e.last = when;
         e.score = r.score === null ? null : Number(r.score);
       }
       games.set(r.deck, e);

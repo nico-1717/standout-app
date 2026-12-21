@@ -484,6 +484,21 @@ describe('deck stats (the numbers under each deck)', () => {
   });
 });
 
+describe('deck stats: the last time played', () => {
+  test('a game started days ago and continued today counts as played today (fc_decks.php)', () => {
+    const s = setup();
+    const deck = s.flashcards.createDeck({ name: 'Physics' })!;
+    const a = s.flashcards.addCard(deck, 'A', 'a')!;
+    const g = start(s, [deck]);
+    s.db.run('UPDATE fc_games SET game_date = ? WHERE uuid = ?', ['2026-10-20 09:00:00', g]);
+    expect(s.games.deckStats().get(deck)!.last).toBe('2026-10-20 09:00:00');
+    s.games.ensurePosition(g, 1);
+    s.games.grade(g, 1, a, false, 'correct');
+    expect(s.games.deckStats().get(deck)!.last).toBe('2026-11-03 10:00:00');
+    expect(s.games.deckStats().get(deck)!.games).toBe(1);
+  });
+});
+
 describe('streak and records', () => {
   test('streak counts right answers in a row; concluding saves the combo and the mastered count', () => {
     const s = setup();

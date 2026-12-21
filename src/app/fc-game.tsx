@@ -84,9 +84,9 @@ import {
   WideButton,
 } from '@/features/flashcards/game/GameUi';
 import {
-  comeBack,
   FLY_MS,
   flyAway,
+  rest,
   SwipeCard,
   SwipeOverlay,
   useSwipeState,
@@ -260,7 +260,11 @@ export default function GameScreen() {
   // dove finisce l'intestazione: l'elenco degli errori si apre lì sotto
   const [headerH, setHeaderH] = useState(0);
   // lo swipe e il volo della carta a ogni voto
-  const sw = useSwipeState();
+  // two swipe states, swapped at every vote (see rest() in SwipeCard): the next card starts on a state at rest
+  const swA = useSwipeState();
+  const swB = useSwipeState();
+  const [swSide, setSwSide] = useState<0 | 1>(0);
+  const sw = swSide === 0 ? swA : swB;
   const busy = useRef(false);
   const win = useWindowDimensions();
   // le voci del telefono si caricano subito: la prima lettura non aspetta
@@ -526,10 +530,14 @@ export default function GameScreen() {
     if (busy.current) return;
     busy.current = true;
     if (!flown) flyAway(sw, g, win.width, win.height);
+    const used = sw;
     const done = () => {
       busy.current = false;
+      setSwSide((x) => (x === 0 ? 1 : 0));
       grade(it, g);
-      comeBack(sw);
+      // the flown state goes back to rest once the next card is drawn on the other one
+      if (FLY_MS) setTimeout(() => rest(used), 120);
+      else rest(used);
     };
     if (FLY_MS) setTimeout(done, FLY_MS);
     else done();
@@ -1367,6 +1375,7 @@ export default function GameScreen() {
                   answeredCard(it)
                 ) : current && it.target === current.target ? (
                   <SwipeCard
+                    key={swSide}
                     s={sw}
                     enabled={shown}
                     onCross={() => haptic.tap()}
@@ -1514,7 +1523,8 @@ export default function GameScreen() {
         </View>
       ) : null}
 
-      <SwipeOverlay s={sw} />
+      <SwipeOverlay s={swA} />
+      <SwipeOverlay s={swB} />
       <AutoReader
         on={localPrefs.fcReadMode === 'auto' && !voiceOn && !ck}
         id={voiceKey}

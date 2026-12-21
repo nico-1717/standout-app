@@ -20,8 +20,9 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 export type FlyKind = 'correct' | 'wrong' | 'learnt';
 
-/** Quanto dura il volo prima che arrivi la carta dopo (nei test niente attesa). */
-export const FLY_MS = process.env.JEST_WORKER_ID ? 0 : 290;
+/** How long the flight lasts before the next card takes its place: the whole flight, so the card in front is gone
+ * and the one behind is fully grown when they swap (no wait in tests). */
+export const FLY_MS = process.env.JEST_WORKER_ID ? 0 : 340;
 
 export interface SwipeState {
   x: SharedValue<number>;
@@ -64,12 +65,16 @@ export function flyAway(s: SwipeState, kind: FlyKind, w: number, h: number): voi
   s.o.set(withTiming(0, ease));
 }
 
-/** La carta dopo: torna al centro e compare sfumando. */
-export function comeBack(s: SwipeState): void {
+/**
+ * Puts a used swipe state back at rest (in the middle, visible), for the card after the next one. The page has two
+ * states and swaps them at every vote: the next card gets the one already at rest, in the same render that draws it,
+ * so it shows up exactly where and as the preview behind was, with no frame of an old value (the card that vanishes
+ * and comes back). The colour flash keeps fading on its own.
+ */
+export function rest(s: SwipeState): void {
   s.x.set(0);
   s.y.set(0);
-  s.o.set(0);
-  s.o.set(withTiming(1, { duration: 180 }));
+  s.o.set(1);
 }
 
 /** La carta che si può trascinare (solo con la risposta vista). */
@@ -141,7 +146,8 @@ export function SwipeCard(p: {
   });
   // la carta dietro si avvicina man mano che quella davanti si allontana
   const back = useAnimatedStyle(() => {
-    const k = Math.min(1, Math.abs(s.x.get()) / threshold(width));
+    // sideways (right / wrong) or upwards («learnt»): either way the card behind grows into place
+    const k = Math.min(1, Math.max(Math.abs(s.x.get()), Math.abs(s.y.get())) / threshold(width));
     const gone = 1 - s.o.get();
     const v = Math.max(k, gone);
     return {

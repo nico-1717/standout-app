@@ -4,6 +4,7 @@ import { Pressable, Text, View, type ViewStyle } from 'react-native';
 import Animated, {
   Easing,
   FadeIn,
+  Keyframe,
   ZoomIn,
   cancelAnimation,
   useAnimatedStyle,
@@ -766,6 +767,16 @@ export function GradeRow(p: {
 }
 
 /** «‹ Indietro» e «Avanti ›» (.nav-btn, .nav-fwd). */
+/** How the «Back» / «Next» pills come in: a quick fade with a small rise and grow (not just appearing). */
+const PILL_IN = new Keyframe({
+  0: { opacity: 0, transform: [{ translateY: 8 }, { scale: 0.9 }] },
+  100: {
+    opacity: 1,
+    transform: [{ translateY: 0 }, { scale: 1 }],
+    easing: Easing.out(Easing.cubic),
+  },
+}).duration(240);
+
 export function NavPill(p: {
   testID: string;
   label: string;
@@ -774,31 +785,33 @@ export function NavPill(p: {
 }) {
   const th = useTheme();
   return (
-    <Pressable
-      testID={p.testID}
-      accessibilityRole="button"
-      onPress={p.onPress}
-      style={({ pressed }) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 5,
-        paddingVertical: 11,
-        paddingHorizontal: 20,
-        borderRadius: 11,
-        backgroundColor: p.forward ? th.blue : th.surface,
-        borderWidth: p.forward ? 0 : 0.5,
-        borderColor: th.hairline2,
-        transform: [{ scale: pressed ? 0.95 : 1 }],
-        ...PILL_SHADOW,
-        shadowColor: p.forward ? th.blue : '#000',
-      })}
-    >
-      {p.forward ? null : <Icon d={ICONS.back} size={15} color={th.text} width={2.4} />}
-      <Text style={{ color: p.forward ? '#fff' : th.text, fontSize: 14, fontWeight: '700' }}>
-        {p.label}
-      </Text>
-      {p.forward ? <Icon d={ICONS.fwd} size={15} color="#fff" width={2.4} /> : null}
-    </Pressable>
+    <Animated.View entering={PILL_IN}>
+      <Pressable
+        testID={p.testID}
+        accessibilityRole="button"
+        onPress={p.onPress}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 5,
+          paddingVertical: 11,
+          paddingHorizontal: 20,
+          borderRadius: 11,
+          backgroundColor: p.forward ? th.blue : th.surface,
+          borderWidth: p.forward ? 0 : 0.5,
+          borderColor: th.hairline2,
+          transform: [{ scale: pressed ? 0.95 : 1 }],
+          ...PILL_SHADOW,
+          shadowColor: p.forward ? th.blue : '#000',
+        })}
+      >
+        {p.forward ? null : <Icon d={ICONS.back} size={15} color={th.text} width={2.4} />}
+        <Text style={{ color: p.forward ? '#fff' : th.text, fontSize: 14, fontWeight: '700' }}>
+          {p.label}
+        </Text>
+        {p.forward ? <Icon d={ICONS.fwd} size={15} color="#fff" width={2.4} /> : null}
+      </Pressable>
+    </Animated.View>
   );
 }
 

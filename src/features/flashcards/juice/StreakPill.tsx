@@ -40,6 +40,11 @@ export function StreakPill({ n }: { n: number }) {
   const scale = useSharedValue(1);
   const shake = useSharedValue(0);
   const last = useRef(n);
+  // every card draws its own pill: it pops in (a quick grow with a little overshoot) instead of just appearing
+  const enter = useSharedValue(still ? 1 : 0);
+  useEffect(() => {
+    if (!still) enter.set(withTiming(1, { duration: 280, easing: Easing.out(Easing.back(1.8)) }));
+  }, [still, enter]);
 
   useEffect(() => {
     const before = last.current;
@@ -65,7 +70,12 @@ export function StreakPill({ n }: { n: number }) {
   }, [n, still, scale, shake]);
 
   const style = useAnimatedStyle(() => ({
-    transform: [{ translateX: shake.get() }, { scale: scale.get() }],
+    opacity: Math.min(1, enter.get() * 1.6),
+    transform: [
+      { translateX: shake.get() },
+      { translateY: (1 - enter.get()) * 6 },
+      { scale: scale.get() * (0.6 + 0.4 * enter.get()) },
+    ],
   }));
 
   if (n < 2) return null;
