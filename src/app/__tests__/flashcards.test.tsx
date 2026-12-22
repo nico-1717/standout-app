@@ -683,48 +683,134 @@ describe('category page', () => {
     const other = flashcards.createDeck({ name: 'Physics' })!;
     const a = flashcards.addCard(id, 'QA', 'AA')!;
     const b = flashcards.addCard(id, 'QB', 'AB')!;
+    const c = flashcards.addCard(id, 'QC', 'AC')!;
     mockParams = { id };
     await render(wrap(<DeckScreen />));
     await fireEvent.press(screen.getByTestId('fcd-select'));
-    await fireEvent.press(screen.getByTestId(`fcd-card-${a}`));
+    // every card on one row; Move and Delete come only with something chosen
+    expect(screen.getByTestId(`fcd-row-q-${a}`)).toHaveTextContent('QA');
+    expect(screen.queryByTestId('fcd-bulk-move')).toBeNull();
+    await fireEvent.press(screen.getByTestId(`fcd-pick-${a}`));
     expect(mockPush).not.toHaveBeenCalled();
     expect(screen.getByTestId('fcd-picked')).toHaveTextContent('1');
     await fireEvent.press(screen.getByTestId('fcd-select-all'));
-    expect(screen.getByTestId('fcd-picked')).toHaveTextContent('2');
+    expect(screen.getByTestId('fcd-picked')).toHaveTextContent('3');
+    expect(screen.getByTestId('fcd-select-all')).toHaveTextContent('None');
     await fireEvent.press(screen.getByTestId('fcd-select-all'));
     expect(screen.getByTestId('fcd-picked')).toHaveTextContent('0');
-    await fireEvent.press(screen.getByTestId(`fcd-card-${a}`));
+    await fireEvent.press(screen.getByTestId(`fcd-pick-${a}`));
     await fireEvent.press(screen.getByTestId('fcd-bulk-move'));
     await fireEvent.press(screen.getByTestId(`deck-pick-${other}`));
+    // the category is confirmed before moving
+    expect(flashcards.card(a)?.category_uuid).toBe(id);
+    expect(screen.getByTestId('fcd-move-dest')).toHaveTextContent('Physics');
+    await fireEvent.press(screen.getByTestId('fcd-bulk-move-confirm'));
     expect(flashcards.card(a)?.category_uuid).toBe(other);
     expect(flashcards.card(b)?.category_uuid).toBe(id);
-    // select mode is closed after the move
-    expect(screen.queryByTestId('fcd-picked')).toBeNull();
-    await fireEvent.press(screen.getByTestId('fcd-select'));
-    await fireEvent.press(screen.getByTestId(`fcd-card-${b}`));
+    expect(screen.getByTestId('fcd-toast')).toHaveTextContent('Card moved to “Physics”');
+    // we stay in select mode, with nothing chosen
+    expect(screen.getByTestId('fcd-picked')).toHaveTextContent('0');
+    await fireEvent.press(screen.getByTestId(`fcd-pick-${b}`));
     await fireEvent.press(screen.getByTestId('fcd-bulk-delete'));
     await fireEvent.press(screen.getByTestId('fcd-bulk-delete-confirm'));
     expect(flashcards.card(b)).toBeFalsy();
+    expect(flashcards.card(c)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('fcd-select-cancel'));
+    expect(screen.queryByTestId('fcd-picked')).toBeNull();
   });
 
-  test('selected cards are merged into a chosen parent card as sub-cards', async () => {
+  test('holding a card down starts select mode: everything collapsed, that card chosen and open', async () => {
+    const { flashcards } = setup();
+    const id = flashcards.createDeck({ name: 'Chem' })!;
+    const a = flashcards.addCard(id, 'QA', 'AA')!;
+    const b = flashcards.addCard(id, 'QB', 'AB')!;
+    mockParams = { id };
+    await render(wrap(<DeckScreen />));
+    await fireEvent(screen.getByTestId(`fcd-card-${b}`), 'longPress', {
+      nativeEvent: { pageY: 400 },
+    });
+    expect(screen.getByTestId('fcd-picked')).toHaveTextContent('1');
+    expect(screen.getByTestId(`fcd-pick-${b}`)).toHaveProp('accessibilityState', { checked: true });
+    expect(screen.getByTestId(`fcd-row-q-${a}`)).toBeTruthy();
+    expect(screen.queryByTestId(`fcd-row-q-${b}`)).toBeNull();
+    expect(screen.getByTestId(`fcd-q-${b}`)).toBeTruthy();
+    // a tap on a row opens it, another one closes it; it never opens the card's page
+    await fireEvent.press(screen.getByTestId(`fcd-card-${a}`));
+    expect(screen.getByTestId(`fcd-q-${a}`)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId(`fcd-card-${a}`));
+    expect(screen.getByTestId(`fcd-row-q-${a}`)).toBeTruthy();
+    expect(mockPush).not.toHaveBeenCalled();
+    // the three lines show the whole cards again
+    await fireEvent.press(screen.getByTestId('fcd-compact'));
+    expect(screen.getByTestId(`fcd-q-${a}`)).toBeTruthy();
+  });
+
+  test('the arrows change the order, and are not there with another sorting', async () => {
+    const { flashcards } = setup();
+    const id = flashcards.createDeck({ name: 'Chem' })!;
+    const [a, b, c] = ['A', 'B', 'C'].map((q) => flashcards.addCard(id, q, 'x')!);
+    mockParams = { id };
+    const view = await render(wrap(<DeckScreen />));
+    await fireEvent.press(screen.getByTestId('fcd-select'));
+    await fireEvent.press(screen.getByTestId(`fcd-down-${a}`));
+    expect(flashcards.cards(id).map((x) => x.question_desc)).toEqual(['B', 'A', 'C']);
+    await view.rerender(wrap(<DeckScreen />));
+    await fireEvent.press(screen.getByTestId(`fcd-up-${c}`));
+    expect(flashcards.cards(id).map((x) => x.question_desc)).toEqual(['B', 'C', 'A']);
+    await view.rerender(wrap(<DeckScreen />));
+    // the first one has nowhere to go
+    await fireEvent.press(screen.getByTestId(`fcd-up-${b}`));
+    expect(flashcards.cards(id).map((x) => x.question_desc)).toEqual(['B', 'C', 'A']);
+    await fireEvent.press(screen.getByTestId('fcd-sort'));
+    await fireEvent.press(screen.getByTestId('fcd-sort-question'));
+    expect(screen.queryByTestId(`fcd-up-${a}`)).toBeNull();
+  });
+
+  test('merge: the chosen cards go under the parent that is tapped; split gives them back', async () => {
     const { flashcards } = setup();
     const id = flashcards.createDeck({ name: 'Chem' })!;
     const father = flashcards.addCard(id, 'Parent', 'PA')!;
     const a = flashcards.addCard(id, 'Child A', 'AA')!;
     const b = flashcards.addCard(id, 'Child B', 'AB')!;
+    const alone = flashcards.addCard(id, 'Alone', 'x')!;
     mockParams = { id };
     await render(wrap(<DeckScreen />));
     await fireEvent.press(screen.getByTestId('fcd-select'));
-    await fireEvent.press(screen.getByTestId(`fcd-card-${a}`));
-    await fireEvent.press(screen.getByTestId(`fcd-card-${b}`));
+    // Merge with nothing chosen opens its mode: no Split, no Delete, and its button waits
     await fireEvent.press(screen.getByTestId('fcd-bulk-join'));
-    // le carte scelte non si offrono come padre
-    expect(screen.queryByTestId(`fcd-join-${a}`)).toBeNull();
-    await fireEvent.press(screen.getByTestId(`fcd-join-${father}`));
-    expect(flashcards.subcards(father).map((x) => x.question_desc)).toEqual(['Child A', 'Child B']);
+    expect(screen.getByTestId('fcd-mode')).toHaveTextContent(/will become a sub-card/);
+    expect(screen.queryByTestId('fcd-bulk-unjoin')).toBeNull();
+    await fireEvent.press(screen.getByTestId(`fcd-pick-${a}`));
+    await fireEvent.press(screen.getByTestId(`fcd-pick-${b}`));
+    expect(screen.queryByTestId('fcd-bulk-delete')).toBeNull();
+    await fireEvent.press(screen.getByTestId('fcd-bulk-join'));
+    expect(screen.getByTestId('fcd-mode')).toHaveTextContent(/become the parent/);
+    // one of the chosen cards cannot be the parent
+    await fireEvent.press(screen.getByTestId(`fcd-card-${a}`));
+    expect(screen.getByTestId('fcd-toast')).toHaveTextContent(/already one of those/);
+    await fireEvent.press(screen.getByTestId(`fcd-card-${father}`));
+    const kids = flashcards.subcards(father);
+    expect(kids.map((x) => x.question_desc)).toEqual(['Child A', 'Child B']);
     expect(flashcards.card(a)).toBeNull();
-    expect(screen.getByTestId('fcd-join-note')).toHaveTextContent(/Cards merged: 2/);
+    // still merging, with that parent open to show the result
+    expect(screen.getByTestId(`fcd-fresh-${kids[0]!.uuid}`)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId(`fcd-kids-${father}`));
+    expect(screen.queryByTestId(`fcd-card-${kids[1]!.uuid}`)).toBeNull();
+    // the ✕ goes back one step: to the plain selection
+    await fireEvent.press(screen.getByTestId('fcd-select-cancel'));
+    expect(screen.queryByTestId('fcd-mode')).toBeNull();
+    // Split: only parents with their sub-cards, and only the sub-cards can be ticked
+    await fireEvent.press(screen.getByTestId('fcd-bulk-unjoin'));
+    expect(screen.queryByTestId(`fcd-card-${alone}`)).toBeNull();
+    expect(screen.queryByTestId(`fcd-pick-${father}`)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`fcd-pick-${kids[0]!.uuid}`));
+    await fireEvent.press(screen.getByTestId('fcd-bulk-unjoin'));
+    expect(flashcards.cards(id).map((x) => x.question_desc)).toEqual([
+      'Parent',
+      'Child A',
+      'Alone',
+    ]);
+    expect(flashcards.subcards(father).map((x) => x.question_desc)).toEqual(['Child B']);
   });
 
   test('the header counts the cards of the whole branch; the clock opens the history; the pencil moves it', async () => {

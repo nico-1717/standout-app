@@ -18,6 +18,7 @@ import {
 } from './logic';
 import { searchCardRows, type CardHit } from './cardSearch';
 import { plainText } from './cardList';
+import { handOver, neverSent, placeAfter } from './restructure';
 import { dropCardDependents } from './study';
 
 const DECK_COLS =
@@ -454,10 +455,17 @@ export class FlashcardsRepo {
   }
 
   /** Aggiunge una carta in fondo al mazzo. Ritorna l'uuid, o null se il mazzo non c'è o il testo è troppo lungo. */
-  addCard(deckUuid: string, question: string | null, answer: string | null): string | null {
+  addCard(
+    deckUuid: string,
+    question: string | null,
+    answer: string | null,
+    /** «Separa»: the sub-card it was, whose files and examples it takes */
+    from?: string,
+  ): string | null {
     if (!this.deck(deckUuid)) return null;
     if (!validDoc(question) || !validDoc(answer)) return null;
     const uuid = this.newId();
+    const unsent = !!from && neverSent(this.db, 'fc_study_subcards', from);
     this.db.transaction(() => {
       const now = this.clock();
       upsertRow(this.db, 'fc_study_cards', {
@@ -484,10 +492,12 @@ export class FlashcardsRepo {
             category_uuid: deckUuid,
             question_desc: question || null,
             answer_desc: answer || null,
+            ...(from && !unsent ? { from_uuid: from } : {}),
           },
         },
         now,
       );
+      if (from) handOver(this.db, 'study', 'card', uuid, from, unsent, now);
     });
     return uuid;
   }
@@ -555,48 +565,62 @@ export class FlashcardsRepo {
   }
 
   /**
-   * «Unisci» del sito: le carte scelte diventano carte figlie di `parentUuid` (testo copiato, la carta vecchia sparisce).
-   * Non si uniscono la carta padre stessa, le carte che hanno già figlie, e quelle con un'immagine o un audio (i file li
-   * attacca il server: una figlia nuova nascerebbe senza). Ritorna quante se ne sono unite e quante no.
+   * «Unisci» del sito: le carte scelte diventano carte figlie di `parentUuid`, con i loro file e i loro esempi (la carta
+   * vecchia sparisce). Non si uniscono la carta padre stessa e le carte che hanno già figlie. Ritorna quante se ne sono
+   * unite, quante no, e gli uuid delle figlie nate.
    */
-  joinCards(parentUuid: string, uuids: string[]): { joined: number; skipped: number } {
-    let joined = 0;
+  joinCards(
+    parentUuid: string,
+    uuids: readonly string[],
+  ): { joined: number; skipped: number; made: string[] } {
     let skipped = 0;
-    if (!this.card(parentUuid)) return { joined, skipped: uuids.length };
+    const made: string[] = [];
+    if (!this.card(parentUuid)) return { joined: 0, skipped: uuids.length, made };
     this.db.transaction(() => {
       for (const u of uuids) {
         const c = this.card(u);
         if (!c || u === parentUuid) continue;
-        if (this.subcards(u).length || hasMedia(c)) {
-          skipped++;
-          continue;
-        }
-        if (!this.addSubcard(parentUuid, c.question_desc, c.answer_desc)) {
+        const kid = this.subcards(u).length
+          ? null
+          : this.addSubcard(parentUuid, c.question_desc, c.answer_desc, u);
+        if (!kid) {
           skipped++;
           continue;
         }
         this.removeCard(u);
-        joined++;
+        made.push(kid);
       }
     });
-    return { joined, skipped };
+    return { joined: made.length, skipped, made };
   }
 
   /**
-   * «Separa» del sito: la carta figlia torna una carta del mazzo del suo padre. Una figlia con immagine o audio resta
-   * dov'è (ritorna null). Ritorna l'uuid della carta nuova.
+   * «Separa» del sito: le carte figlie tornano carte del mazzo del loro padre, subito sotto di lui (più figlie dello
+   * stesso padre restano nel loro ordine), con i loro file e i loro esempi. Ritorna gli uuid delle carte nuove.
    */
-  unjoinSubcard(subUuid: string): string | null {
-    const sub = this.subcard(subUuid);
-    if (!sub || hasMedia(sub)) return null;
-    const parent = this.card(sub.parent_uuid);
-    if (!parent) return null;
-    let made: string | null = null;
+  unjoinSubcards(subUuids: readonly string[]): string[] {
+    const made: string[] = [];
+    const under = new Map<string, string>();
     this.db.transaction(() => {
-      made = this.addCard(parent.category_uuid, sub.question_desc, sub.answer_desc);
-      if (made) this.removeSubcard(subUuid);
+      for (const u of subUuids) {
+        const sub = this.subcard(u);
+        const parent = sub ? this.card(sub.parent_uuid) : null;
+        if (!sub || !parent) continue;
+        const born = this.addCard(parent.category_uuid, sub.question_desc, sub.answer_desc, u);
+        if (!born) continue;
+        const list = this.cards(parent.category_uuid).filter((c) => c.uuid !== born);
+        for (const x of placeAfter(list, born, under.get(parent.uuid) ?? parent.uuid))
+          this.setCardOrder(x.uuid, x.n);
+        under.set(parent.uuid, born);
+        this.removeSubcard(u);
+        made.push(born);
+      }
     });
     return made;
+  }
+
+  unjoinSubcard(subUuid: string): string | null {
+    return this.unjoinSubcards([subUuid])[0] ?? null;
   }
 
   /* ---------------- bozze veloci ---------------- */
@@ -774,10 +798,17 @@ export class FlashcardsRepo {
   }
 
   /** Aggiunge una carta figlia sotto una carta. */
-  addSubcard(cardUuid: string, question: string | null, answer: string | null): string | null {
+  addSubcard(
+    cardUuid: string,
+    question: string | null,
+    answer: string | null,
+    /** «Unisci»: the card it was, whose files and examples it takes */
+    from?: string,
+  ): string | null {
     if (!this.card(cardUuid)) return null;
     if (!validDoc(question) || !validDoc(answer)) return null;
     const uuid = this.newId();
+    const unsent = !!from && neverSent(this.db, 'fc_study_cards', from);
     this.db.transaction(() => {
       const now = this.clock();
       upsertRow(this.db, 'fc_study_subcards', {
@@ -804,10 +835,12 @@ export class FlashcardsRepo {
             parent_uuid: cardUuid,
             question_desc: question || null,
             answer_desc: answer || null,
+            ...(from && !unsent ? { from_uuid: from } : {}),
           },
         },
         now,
       );
+      if (from) handOver(this.db, 'study', 'child', uuid, from, unsent, now);
     });
     return uuid;
   }
@@ -866,16 +899,6 @@ export class FlashcardsRepo {
       enqueue(this.db, { table: 'fc_study_subcards', uuid, op: 'delete' }, now);
     });
   }
-}
-
-/** La carta ha un file (immagine o audio) attaccato dal server. */
-function hasMedia(c: {
-  question_image: string | null;
-  answer_image: string | null;
-  question_audio: string | null;
-  answer_audio: string | null;
-}): boolean {
-  return !!(c.question_image || c.answer_image || c.question_audio || c.answer_audio);
 }
 
 /** Un documento di carta: vuoto, o testo non troppo lungo e senza byte nulli (il server rifiuta il resto). */

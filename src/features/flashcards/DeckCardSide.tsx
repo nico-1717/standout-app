@@ -4,6 +4,7 @@ import {
   ScrollView,
   Text,
   View,
+  type GestureResponderEvent,
   type LayoutChangeEvent,
   type ScrollViewInstance,
 } from 'react-native';
@@ -34,6 +35,9 @@ export function DeckCardSide(p: {
   question?: boolean;
   /** il tocco sul testo che scorre: lo scorrimento non può stare dentro il tocco della carta, quindi lo gestisce il testo stesso */
   onPress?: () => void;
+  delayLongPress?: number;
+  onLongPress?: (e: GestureResponderEvent) => void;
+  onPressOut?: () => void;
 }) {
   const th = useTheme();
   const inner = useRef<ScrollViewInstance>(null);
@@ -91,7 +95,13 @@ export function DeckCardSide(p: {
                       showsVerticalScrollIndicator
                       onLayout={() => inner.current?.flashScrollIndicators()}
                     >
-                      <Pressable accessible={false} onPress={p.onPress}>
+                      <Pressable
+                        accessible={false}
+                        onPress={p.onPress}
+                        delayLongPress={p.delayLongPress}
+                        onLongPress={p.onLongPress}
+                        onPressOut={p.onPressOut}
+                      >
                         <View testID={`${p.testID}-measure`} onLayout={measure}>
                           {text}
                         </View>

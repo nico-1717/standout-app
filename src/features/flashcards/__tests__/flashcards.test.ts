@@ -339,44 +339,111 @@ describe('icons', () => {
 });
 
 describe('join and split cards', () => {
-  test('join turns plain cards into sub-cards; the parent, parents and cards with files stay', () => {
+  const patches = (db: ReturnType<typeof setup>['db'], tbl: string) =>
+    db
+      .all<{ uuid: string; op: string; patch: string; is_create: number }>(
+        'SELECT uuid, op, patch, is_create FROM outbox WHERE tbl = ? ORDER BY seq',
+        [tbl],
+      )
+      .map((r) => ({ ...r, patch: JSON.parse(r.patch) as Record<string, unknown> }));
+  const example = (db: ReturnType<typeof setup>['db'], uuid: string, card: string) =>
+    db.run('INSERT INTO fc_study_examples (uuid, card_uuid, example_text) VALUES (?, ?, ?)', [
+      uuid,
+      card,
+      'an example',
+    ]);
+
+  test('join turns cards into sub-cards with their pictures and examples; parents stay', () => {
     const { db, repo } = setup();
     const deck = repo.createDeck({ name: 'Deck' })!;
     const parent = repo.addCard(deck, 'Parent Q', 'Parent A')!;
-    const plain1 = repo.addCard(deck, 'One Q', 'One A')!;
-    const plain2 = repo.addCard(deck, 'Two Q', 'Two A')!;
+    const plain = repo.addCard(deck, 'One Q', 'One A')!;
     const withKids = repo.addCard(deck, 'Has kids', 'x')!;
     repo.addSubcard(withKids, 'kid', 'kid');
     const withImage = repo.addCard(deck, 'Pic Q', 'Pic A')!;
     db.run('UPDATE fc_study_cards SET question_image = ? WHERE uuid = ?', ['pic.jpg', withImage]);
+    example(db, 'ex-1', withImage);
+    // everything so far is already on the website
+    db.run('DELETE FROM outbox');
 
-    const r = repo.joinCards(parent, [parent, plain1, plain2, withKids, withImage]);
-    expect(r).toEqual({ joined: 2, skipped: 2 });
-    expect(repo.card(plain1)).toBeNull();
-    expect(repo.card(plain2)).toBeNull();
+    const r = repo.joinCards(parent, [parent, plain, withKids, withImage]);
+    expect(r).toMatchObject({ joined: 2, skipped: 1 });
+    expect(repo.card(plain)).toBeNull();
+    expect(repo.card(withImage)).toBeNull();
     expect(repo.card(withKids)).not.toBeNull();
-    expect(repo.card(withImage)).not.toBeNull();
-    expect(repo.subcards(parent).map((x) => x.question_desc)).toEqual(['One Q', 'Two Q']);
+    const kids = repo.subcards(parent);
+    expect(kids.map((x) => [x.question_desc, x.question_image])).toEqual([
+      ['One Q', null],
+      ['Pic Q', 'pic.jpg'],
+    ]);
+    expect(db.all('SELECT card_uuid, child_uuid FROM fc_study_examples')).toEqual([
+      { card_uuid: null, child_uuid: r.made[1] },
+    ]);
+    // the website is told which card each one was, before that card is deleted
+    expect(patches(db, 'fc_study_subcards').map((p) => p.patch.from_uuid)).toEqual([
+      plain,
+      withImage,
+    ]);
+    expect(patches(db, 'fc_study_cards').map((p) => [p.uuid, p.op])).toEqual([
+      [plain, 'delete'],
+      [withImage, 'delete'],
+    ]);
     expect(repo.card(parent)!.is_father).toBeTruthy();
   });
 
-  test('split gives the sub-card back as a card of the same deck and clears the parent flag', () => {
+  test('a card made offline and never sent: its waiting picture and example become the sub-card’s', () => {
+    const { db, repo } = setup();
+    const deck = repo.createDeck({ name: 'Deck' })!;
+    const parent = repo.addCard(deck, 'Parent', 'A')!;
+    const c = repo.addCard(deck, 'New', 'A')!;
+    example(db, 'ex-1', c);
+    db.run(
+      `INSERT INTO outbox (mutation_id, tbl, uuid, op, is_create, patch, state, created_at)
+       VALUES ('m1', 'fc_study_examples', 'ex-1', 'upsert', 1, ?, 'pending', '')`,
+      [JSON.stringify({ card_uuid: c, child_uuid: null, example_text: 'an example' })],
+    );
+    db.run(
+      `INSERT INTO media_queue (tbl, row_uuid, slot, op, file, mime, created_at)
+       VALUES ('fc_study_cards', ?, 'question_image', 'put', 'file:///a.jpg', 'image/jpeg', '')`,
+      [c],
+    );
+    const kid = repo.joinCards(parent, [c]).made[0]!;
+    expect(db.all('SELECT tbl, row_uuid FROM media_queue')).toEqual([
+      { tbl: 'fc_study_subcards', row_uuid: kid },
+    ]);
+    expect(patches(db, 'fc_study_examples')).toEqual([
+      expect.objectContaining({
+        is_create: 1,
+        patch: { card_uuid: null, child_uuid: kid, example_text: 'an example' },
+      }),
+    ]);
+    // the website never saw the old card: nothing to look for, nothing to delete
+    expect(patches(db, 'fc_study_subcards')[0]!.patch).not.toHaveProperty('from_uuid');
+    expect(patches(db, 'fc_study_cards').some((p) => p.uuid === c)).toBe(false);
+    // and the example is sent after the sub-card it belongs to
+    const order = db.all<{ tbl: string }>('SELECT tbl FROM outbox ORDER BY seq').map((r) => r.tbl);
+    expect(order.indexOf('fc_study_examples')).toBeGreaterThan(order.indexOf('fc_study_subcards'));
+  });
+
+  test('split gives the sub-cards back as cards, right under their parent and in order', () => {
     const { db, repo } = setup();
     const deck = repo.createDeck({ name: 'Deck' })!;
     const parent = repo.addCard(deck, 'Parent Q', 'Parent A')!;
-    const kid = repo.addSubcard(parent, 'Kid Q', 'Kid A')!;
-    const made = repo.unjoinSubcard(kid)!;
-    expect(repo.subcard(kid)).toBeNull();
-    expect(repo.card(made)).toMatchObject({
-      category_uuid: deck,
-      question_desc: 'Kid Q',
-      answer_desc: 'Kid A',
-    });
+    repo.addCard(deck, 'After', 'x');
+    repo.addCard(deck, 'Last', 'x');
+    const k1 = repo.addSubcard(parent, 'Kid 1', 'a')!;
+    const k2 = repo.addSubcard(parent, 'Kid 2', 'a')!;
+    db.run('UPDATE fc_study_subcards SET answer_audio = ? WHERE uuid = ?', ['a.mp3', k2]);
+    const made = repo.unjoinSubcards([k1, k2]);
+    expect(repo.cards(deck).map((c) => c.question_desc)).toEqual([
+      'Parent Q',
+      'Kid 1',
+      'Kid 2',
+      'After',
+      'Last',
+    ]);
+    expect(repo.card(made[1]!)).toMatchObject({ category_uuid: deck, answer_audio: 'a.mp3' });
+    expect(repo.subcards(parent)).toEqual([]);
     expect(repo.card(parent)!.is_father).toBeFalsy();
-
-    const pic = repo.addSubcard(parent, 'Pic', 'x')!;
-    db.run('UPDATE fc_study_subcards SET answer_audio = ? WHERE uuid = ?', ['a.mp3', pic]);
-    expect(repo.unjoinSubcard(pic)).toBeNull();
-    expect(repo.subcard(pic)).not.toBeNull();
   });
 });

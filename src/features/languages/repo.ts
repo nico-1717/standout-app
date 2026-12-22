@@ -17,6 +17,7 @@ import {
   type Deck,
 } from '@/features/flashcards/logic';
 import { GameRepo, vocabScope, type GameStore } from '@/features/flashcards/game';
+import { handOver, neverSent, placeAfter } from '@/features/flashcards/restructure';
 import { stamp } from '@/features/flashcards/study';
 import type { ProjectsRepo } from '@/features/projects/repo';
 import { cleanChoice } from './gap';
@@ -677,7 +678,7 @@ export class LanguagesRepo {
   }
 
   /** Aggiunge una parola in fondo al mazzo. Ritorna l'uuid, o null se il mazzo non c'è o la parola è vuota. */
-  addWord(deckUuid: string, t: WordText): string | null {
+  addWord(deckUuid: string, t: WordText, from?: string): string | null {
     if (!this.deck(deckUuid)) return null;
     const word = clean(t.word, WORD_MAX);
     if (!word) return null;
@@ -688,6 +689,7 @@ export class LanguagesRepo {
       notes: clean(t.notes, NOTES_MAX),
     };
     const uuid = this.newId();
+    const unsent = !!from && neverSent(this.db, 'fc_vocab_subcards', from);
     this.db.transaction(() => {
       const now = this.clock();
       upsertRow(this.db, 'fc_vocab_cards', {
@@ -706,10 +708,15 @@ export class LanguagesRepo {
           uuid,
           op: 'upsert',
           isCreate: true,
-          patch: { category_uuid: deckUuid, ...fields },
+          patch: {
+            category_uuid: deckUuid,
+            ...fields,
+            ...(from && !unsent ? { from_uuid: from } : {}),
+          },
         },
         now,
       );
+      if (from) handOver(this.db, 'vocab', 'card', uuid, from, unsent, now);
     });
     return uuid;
   }
@@ -803,7 +810,7 @@ export class LanguagesRepo {
   /* ---------------- parole figlie ---------------- */
 
   /** Aggiunge una parola figlia (una forma, un modo di dire) sotto una parola. Ritorna l'uuid o null. */
-  addChild(wordUuid: string, t: WordText): string | null {
+  addChild(wordUuid: string, t: WordText, from?: string): string | null {
     if (!this.word(wordUuid)) return null;
     const word = clean(t.word, WORD_MAX);
     if (!word) return null;
@@ -814,6 +821,7 @@ export class LanguagesRepo {
       notes: clean(t.notes, NOTES_MAX),
     };
     const uuid = this.newId();
+    const unsent = !!from && neverSent(this.db, 'fc_vocab_cards', from);
     this.db.transaction(() => {
       const now = this.clock();
       upsertRow(this.db, 'fc_vocab_subcards', {
@@ -832,10 +840,15 @@ export class LanguagesRepo {
           uuid,
           op: 'upsert',
           isCreate: true,
-          patch: { parent_uuid: wordUuid, ...fields },
+          patch: {
+            parent_uuid: wordUuid,
+            ...fields,
+            ...(from && !unsent ? { from_uuid: from } : {}),
+          },
         },
         now,
       );
+      if (from) handOver(this.db, 'vocab', 'child', uuid, from, unsent, now);
     });
     return uuid;
   }
@@ -895,6 +908,57 @@ export class LanguagesRepo {
       patchRow(this.db, 'fc_vocab_cards', cur.parent_uuid, { is_father: left ? 1 : 0 });
       enqueue(this.db, { table: 'fc_vocab_subcards', uuid, op: 'delete' }, now);
     });
+  }
+
+  /**
+   * «Merge» (the website's join): the words become sub-words of `parentUuid`, with their picture and examples. Not the
+   * parent itself, nor a word with sub-words of its own, nor one whose translation is too long for a sub-word (it would
+   * be cut). Returns how many were merged, how many were not, and the new sub-words.
+   */
+  joinWords(
+    parentUuid: string,
+    uuids: readonly string[],
+  ): { joined: number; skipped: number; made: string[] } {
+    let skipped = 0;
+    const made: string[] = [];
+    if (!this.word(parentUuid)) return { joined: 0, skipped: uuids.length, made };
+    this.db.transaction(() => {
+      for (const u of uuids) {
+        const w = this.word(u);
+        if (!w || u === parentUuid) continue;
+        const fits = (w.translation ?? '').length <= CHILD_TRANSLATION_MAX;
+        const kid = fits && !this.children(u).length ? this.addChild(parentUuid, w, u) : null;
+        if (!kid) {
+          skipped++;
+          continue;
+        }
+        this.removeWord(u);
+        made.push(kid);
+      }
+    });
+    return { joined: made.length, skipped, made };
+  }
+
+  /** «Split»: the sub-words become words again, right under the one they were in. Returns the new words. */
+  unjoinChildren(uuids: readonly string[]): string[] {
+    const made: string[] = [];
+    const under = new Map<string, string>();
+    this.db.transaction(() => {
+      for (const u of uuids) {
+        const c = this.child(u);
+        const parent = c ? this.word(c.parent_uuid) : null;
+        if (!c || !parent) continue;
+        const born = this.addWord(parent.category_uuid, c, u);
+        if (!born) continue;
+        const list = this.words(parent.category_uuid).filter((w) => w.uuid !== born);
+        for (const x of placeAfter(list, born, under.get(parent.uuid) ?? parent.uuid))
+          this.setWordOrder(x.uuid, x.n);
+        under.set(parent.uuid, born);
+        this.removeChild(u);
+        made.push(born);
+      }
+    });
+    return made;
   }
 
   /* ---------------- preferiti ---------------- */

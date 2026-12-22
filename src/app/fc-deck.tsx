@@ -1,7 +1,18 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+  type GestureResponderEvent,
+  type HostInstance,
+  type ScrollViewInstance,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -44,6 +55,19 @@ import { DeckPicker } from '@/features/flashcards/DeckPicker';
 import { DocView } from '@/features/flashcards/DocView';
 import { DeckCardSide } from '@/features/flashcards/DeckCardSide';
 import { DeckExamples } from '@/features/flashcards/DeckExamples';
+import {
+  CompactCard,
+  DeckToast,
+  KidsToggle,
+  ModeBanner,
+  MoveArrows,
+  SelectBar,
+  SelectCircle,
+  SelectList,
+  type Grab,
+  type SelectAction,
+  type SelectMode,
+} from '@/features/flashcards/DeckSelect';
 import { DeckViewSheet, STATUS_LABELS } from '@/features/flashcards/DeckViewSheet';
 import { DEFAULT_PDF_SHOW, DeckPdfSheet, type PdfChoice } from '@/features/flashcards/DeckPdfSheet';
 import { deckPdfHtml, type PdfCard, type PdfDeck } from '@/features/flashcards/deckPdf';
@@ -63,7 +87,9 @@ import { OptionMenu } from '@/features/flashcards/OptionMenu';
 import { CONFLICT_KEY } from '@/features/flashcards/ProjectDeckCard';
 import { Sheet } from '@/features/habits/Sheet';
 import { habitsTheme } from '@/features/habits/habitsTheme';
+import { GRAB_MS } from '@/features/projects/dragLogic';
 import { ProjectPicker } from '@/features/projects/ProjectPicker';
+import { ScrollBridgeContext, type ScrollBridge } from '@/features/projects/ScrollBridge';
 import { studyView } from '@/features/flashcards/gameKit';
 import { isTitleCard } from '@/features/flashcards/game';
 import { LEVEL_COLORS, LEVELS, type Level } from '@/features/flashcards/levels';
@@ -83,7 +109,7 @@ import { rgba } from '@/features/grades/ui';
 import { isRichNote, noteText } from '@/features/projects/notes';
 import { HoIcon } from '@/features/home/HomeKit';
 import { localToday } from '@/features/tasks/groups';
-import { Card, PrimaryButton, TextButton } from '@/ui/kit';
+import { PrimaryButton, TextButton } from '@/ui/kit';
 import { haptic } from '@/ui/motion';
 import { Marked, markWords, SearchMarkContext } from '@/features/flashcards/searchMark';
 
@@ -122,8 +148,49 @@ export default function DeckScreen() {
   const [sort, setSort] = useState<CardSort>('position');
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [bulk, setBulk] = useState<'move' | 'delete' | 'join' | null>(null);
-  const [joinNote, setJoinNote] = useState<string | null>(null);
+  // the selection of the website (fc_view.php): the cards collapsed to a row, the ones opened by hand, the work mode
+  // (Merge / Split), whether the next tap is the parent, the parents whose sub-cards are shown while merging
+  const [compact, setCompact] = useState(true);
+  const [opened, setOpened] = useState<Set<string>>(new Set());
+  const [mode, setMode] = useState<SelectMode>('');
+  const [picking, setPicking] = useState(false);
+  const [kidsOpen, setKidsOpen] = useState<Set<string>>(new Set());
+  // the cards just merged or split: they stay in the list and are marked, whatever the mode shows
+  const [fresh, setFresh] = useState<Set<string>>(new Set());
+  const [bulk, setBulk] = useState<'move' | 'delete' | null>(null);
+  const [dest, setDest] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const clearToast = useCallback(() => setToast(null), []);
+  // the page: it scrolls by itself while a row is dragged, and to the card that must stay in sight
+  const { height: windowH } = useWindowDimensions();
+  const scroller = useRef<ScrollViewInstance>(null);
+  const scrolled = useRef(0);
+  const [held, setHeld] = useState(false);
+  const bridge = useMemo<ScrollBridge>(
+    () => ({
+      offset: () => scrolled.current,
+      scrollTo: (y) => scroller.current?.scrollTo({ y, animated: false }),
+      lock: setHeld,
+    }),
+    [],
+  );
+  const rowViews = useRef(new Map<string, HostInstance>());
+  const anchor = useRef<{ uuid: string; top: number } | null>(null);
+  useEffect(() => {
+    const a = anchor.current;
+    if (!a) return;
+    // once the list is drawn again (collapsed, or after a merge): the card goes where the eyes are
+    const frame = requestAnimationFrame(() => {
+      anchor.current = null;
+      rowViews.current.get(a.uuid)?.measureInWindow?.((_x, y) => {
+        scroller.current?.scrollTo({
+          y: Math.max(0, scrolled.current + y - a.top),
+          animated: false,
+        });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  });
   const [viewing, setViewing] = useState(false);
   const [sheet, setSheet] = useState(false);
   // «Export as PDF»: the choices it opens with (the deck as it is on screen when it is opened)
@@ -293,13 +360,186 @@ export default function DeckScreen() {
           .map((sc) => ({ uuid: sc.uuid, sub: true, parent: c.uuid, view: studyView(sc) })),
       ])
     : [];
+  const repo = src;
+  const vocab = src.vocab;
+
+  // ---- select mode, with the rules of the website (aggiornaBarraSelezione, cardMatches, onBulkActionPick) ----
+  const allKids = [...subs.values()].flat();
+  const parentOfKid = new Map(allKids.map((k) => [k.uuid, k.parent_uuid]));
+  const pickedKids = allKids.filter((k) => picked.has(k.uuid)).map((k) => k.uuid);
+  const pickedCards = data.cards.filter((c) => picked.has(c.uuid)).map((c) => c.uuid);
+  const hasKids = (uuid: string) => (subs.get(uuid)?.length ?? 0) > 0;
+  /** the order can be changed only where it is the category's own */
+  const canOrder = sort === 'position' && !virtual;
+  // the chosen cards, and the ones just changed, stay in the list even when the search does not find them; while
+  // splitting only the parents with their sub-cards have something to do here
+  const inView = new Set(cards.map((c) => c.uuid));
+  const keep = (c: (typeof data.cards)[number]) => {
+    const kids = subs.get(c.uuid) ?? [];
+    if (fresh.has(c.uuid) || picked.has(c.uuid)) return true;
+    if (kids.some((k) => picked.has(k.uuid) || fresh.has(k.uuid))) return true;
+    return inView.has(c.uuid) && (mode !== 'unjoin' || kids.length > 0);
+  };
+  const selCards = selecting
+    ? filterCards(data.cards.filter(keep), levels, { text: '', level: [], sort })
+    : cards;
+  const kidsShown = (uuid: string) => mode !== 'join' || kidsOpen.has(uuid);
+  const rows = selecting
+    ? selCards.flatMap((c) => [
+        { id: c.uuid, parent: null as string | null },
+        ...(kidsShown(c.uuid) ? (subs.get(c.uuid) ?? []) : []).map((k) => ({
+          id: k.uuid,
+          parent: c.uuid as string | null,
+        })),
+      ])
+    : [];
+  /** the circles «All» works on: the ones in sight that make sense in this mode */
+  const boxes = rows
+    .filter((r) => (mode === 'unjoin' ? r.parent : mode === 'join' ? !r.parent : true))
+    .map((r) => r.id);
+  const allPicked = boxes.length > 0 && boxes.every((u) => picked.has(u));
+
+  const enterSelect = (uuid?: string, e?: GestureResponderEvent) => {
+    haptic.select();
+    setCompact(true);
+    setOpened(new Set(uuid ? [uuid] : []));
+    setPicked(new Set(uuid ? [uuid] : []));
+    setMode('');
+    setPicking(false);
+    setFresh(new Set());
+    setKidsOpen(new Set());
+    const y = e?.nativeEvent?.pageY;
+    // held down: everything collapses around it, but that card stays under the finger
+    if (uuid && typeof y === 'number') anchor.current = { uuid, top: Math.max(220, y - 40) };
+    setSelecting(true);
+  };
   const stopSelecting = () => {
     setSelecting(false);
     setPicked(new Set());
+    setOpened(new Set());
+    setMode('');
+    setPicking(false);
+    setKidsOpen(new Set());
+    setFresh(new Set());
     setBulk(null);
+    setDest(null);
   };
-  const repo = src;
-  const vocab = src.vocab;
+  const closeMode = () => {
+    setMode('');
+    setPicking(false);
+    setKidsOpen(new Set());
+    setPicked(new Set());
+    setFresh(new Set());
+  };
+  /** the ✕ undoes one step at a time: choosing the parent, then the mode, then the selection */
+  const cancelSelect = () => {
+    haptic.tap();
+    if (picking) setPicking(false);
+    else if (mode) closeMode();
+    else stopSelecting();
+  };
+  const togglePick = (uuid: string) => {
+    haptic.tap();
+    const next = new Set(picked);
+    if (!next.delete(uuid)) next.add(uuid);
+    setPicked(next);
+  };
+  const toggleOpen = (uuid: string) => {
+    haptic.tap();
+    const next = new Set(opened);
+    if (!next.delete(uuid)) next.add(uuid);
+    setOpened(next);
+  };
+  /** After an action: the list is new, nothing is chosen, and we stay where we were (same mode, same view). */
+  const settle = (made: string[] = [], show?: string) => {
+    setPicked(new Set());
+    setOpened(new Set());
+    setFresh(new Set(made));
+    if (show) anchor.current = { uuid: show, top: windowH / 2 - 40 };
+    changed();
+  };
+  const openMode = (m: SelectMode, keepPicked: boolean) => {
+    haptic.select();
+    setMode(m);
+    setCompact(true);
+    setFresh(new Set());
+    if (!keepPicked) setPicked(new Set());
+  };
+  const onSelectAction = (a: SelectAction) => {
+    const n = picked.size;
+    // Merge and Split with nothing chosen open their mode; with something chosen they do it
+    if ((a === 'join' || a === 'unjoin') && mode !== a && n === 0) {
+      openMode(a, false);
+      return;
+    }
+    if (n === 0) {
+      setToast(t('fc.vis_serve_carta'));
+      return;
+    }
+    if (a === 'delete') {
+      setBulk('delete');
+    } else if (a === 'move') {
+      if (!pickedCards.length) setToast(t('fc.vis_sposta_solo_figlie'));
+      else {
+        setDest(null);
+        setBulk('move');
+      }
+    } else if (a === 'unjoin') {
+      if (pickedCards.length) {
+        setToast(t('fc.vis_solo_sottocarte'));
+        return;
+      }
+      haptic.success();
+      const made = repo.unjoin(pickedKids);
+      settle(made, made[0]);
+    } else {
+      if (pickedCards.some(hasKids)) setToast(t('fc.vis_no_padre_con_figli'));
+      else if (pickedKids.length) setToast(t('fc.vis_no_figlie'));
+      else {
+        if (mode !== 'join') openMode('join', true);
+        else haptic.select();
+        setPicking(true);
+      }
+    }
+  };
+  /** the parent is chosen by touching it, and that is all */
+  const chooseParent = (uuid: string) => {
+    if (picked.has(uuid)) {
+      setToast(t('fc.vis_padre_e_scelta'));
+      return;
+    }
+    haptic.success();
+    const r = repo.join(uuid, pickedCards);
+    if (r.skipped) setToast(t('fc.app_unite_saltate', { n: r.skipped }));
+    setPicking(false);
+    // inside Merge the sub-cards are closed: this parent opens, or the result would not be seen
+    setKidsOpen(new Set([...kidsOpen, uuid]));
+    settle(r.made, uuid);
+  };
+  /** `index`: the place among its brothers in sight, without itself (as the drag says it) */
+  const reorder = (uuid: string, index: number) => {
+    const parent = parentOfKid.get(uuid);
+    const full = (parent ? (subs.get(parent) ?? []) : data.cards).map((c) => c.uuid);
+    const seen = rows
+      .filter((r) => r.parent === (parent ?? null) && r.id !== uuid)
+      .map((r) => r.id);
+    const rest = full.filter((u) => u !== uuid);
+    const next = seen[index];
+    const last = seen[seen.length - 1];
+    const at = next ? rest.indexOf(next) : last ? rest.indexOf(last) + 1 : 0;
+    rest.splice(at, 0, uuid);
+    if (rest.every((u, i) => u === full[i])) return;
+    repo.setOrder(rest, !!parent);
+    changed();
+  };
+  const moveBy = (uuid: string, by: -1 | 1) => {
+    const parent = parentOfKid.get(uuid) ?? null;
+    const seen = rows.filter((r) => r.parent === parent).map((r) => r.id);
+    const to = seen.indexOf(uuid) + by;
+    if (to < 0 || to >= seen.length) return;
+    haptic.tap();
+    reorder(uuid, to);
+  };
   const course = src.course;
   const map = deckMap(decks);
   const crumbs = deckPath(map, id);
@@ -594,6 +834,7 @@ export default function DeckScreen() {
       examples: typeof examples;
       color: string;
     },
+    grab: Grab = {},
   ) => {
     const lvMap = x?.levels ?? levels;
     const subLv = x?.subLevels ?? subLevels;
@@ -603,29 +844,79 @@ export default function DeckScreen() {
     const title = !child && 'is_father' in c && isTitleCard(c, cc.get(c.uuid) ?? 0);
     const isLearnt = learnt.has(c.uuid);
     const isFav = favorites.has(c.uuid);
-    const isPicked = !child && selecting && picked.has(c.uuid);
+    const inSelection = selecting && !x;
+    const isPicked = inSelection && picked.has(c.uuid);
     const lvl = child ? subLv.get(c.uuid) : lvMap.get(c.uuid);
+    /** the circle: not on a parent while splitting, not on a sub-card while merging, on nobody while choosing */
+    const canPick =
+      inSelection && !picking && (mode === 'unjoin' ? child : mode === 'join' ? !child : true);
+    const choose = inSelection && picking && !child ? () => chooseParent(c.uuid) : null;
+    const onMove = inSelection && canOrder && !picking ? (by: -1 | 1) => moveBy(c.uuid, by) : null;
+    const nKids = cc.get(c.uuid) ?? 0;
+    const kidsToggle =
+      inSelection && mode === 'join' && !child && nKids > 0 ? (
+        <KidsToggle
+          th={th}
+          uuid={c.uuid}
+          color={color}
+          n={nKids}
+          open={kidsOpen.has(c.uuid)}
+          onPress={() => {
+            haptic.tap();
+            const next = new Set(kidsOpen);
+            if (!next.delete(c.uuid)) next.add(c.uuid);
+            setKidsOpen(next);
+          }}
+        />
+      ) : null;
     const pressCard = () => {
-      if (child) {
-        if (!selecting) openCard(c.uuid, true, 'parent_uuid' in c ? c.parent_uuid : undefined);
-        return;
-      }
-      if (!selecting) {
-        openCard(c.uuid, false);
-        return;
-      }
-      const next = new Set(picked);
-      if (next.has(c.uuid)) next.delete(c.uuid);
-      else next.add(c.uuid);
-      setPicked(next);
+      if (choose) choose();
+      else if (inSelection) {
+        // collapsed view: a tap opens and closes the card; with the whole cards in sight it ticks it
+        if (compact) toggleOpen(c.uuid);
+        else if (canPick) togglePick(c.uuid);
+      } else openCard(c.uuid, child, 'parent_uuid' in c ? c.parent_uuid : undefined);
     };
+    if (inSelection && compact && !opened.has(c.uuid)) {
+      return (
+        <CompactCard
+          key={c.uuid}
+          th={th}
+          tone={tone}
+          uuid={c.uuid}
+          color={color}
+          question={plainText(c.question_desc)}
+          answer={plainText(c.answer_desc)}
+          child={child}
+          title={title}
+          learnt={isLearnt}
+          picked={isPicked}
+          onPick={canPick ? () => togglePick(c.uuid) : null}
+          onOpen={() => toggleOpen(c.uuid)}
+          onMove={onMove}
+          onChoose={choose}
+          kids={kidsToggle}
+          grab={grab}
+        />
+      );
+    }
+    // held down: select mode starts with this card (the results of the sub-folders cannot be selected)
+    const hold = selecting
+      ? grab
+      : x
+        ? {}
+        : {
+            delayLongPress: GRAB_MS,
+            onLongPress: (e: GestureResponderEvent) => enterSelect(c.uuid, e),
+          };
     return (
       <Pressable
         key={c.uuid}
         testID={`fcd-card-${c.uuid}`}
         accessibilityRole="button"
         onPress={pressCard}
-        accessibilityState={selecting ? { checked: picked.has(c.uuid) } : undefined}
+        {...hold}
+        accessibilityState={inSelection ? { checked: picked.has(c.uuid) } : undefined}
         style={{
           borderRadius: th.radiusCard,
           borderWidth: isPicked ? 0 : 0.5,
@@ -649,7 +940,7 @@ export default function DeckScreen() {
       >
         {child ? <DashedBar color={color} width={3} inset={8} opacity={0.75} /> : null}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 28 }}>
-          {child ? (
+          {child && !inSelection ? (
             <Text
               testID={`fcd-child-tag-${c.uuid}`}
               style={{
@@ -661,21 +952,16 @@ export default function DeckScreen() {
               ↳ {t('fc.vis_sotto_carta')}
             </Text>
           ) : null}
-          {selecting && !child ? (
-            <View
-              style={{
-                width: 24,
-                height: 24,
-                borderRadius: 12,
-                borderWidth: 2,
-                borderColor: isPicked ? color : th.hairline2,
-                backgroundColor: isPicked ? color : 'transparent',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              {isPicked ? <Glyph name="check" size={14} color="#fff" stroke={3} /> : null}
-            </View>
+          {inSelection ? (
+            canPick ? (
+              <SelectCircle
+                th={th}
+                uuid={c.uuid}
+                color={color}
+                on={isPicked}
+                onPress={() => togglePick(c.uuid)}
+              />
+            ) : null
           ) : (
             <Pressable
               testID={`fcd-learn-toggle-${c.uuid}`}
@@ -698,7 +984,7 @@ export default function DeckScreen() {
               )}
             </Pressable>
           )}
-          {!selecting ? (
+          {!inSelection ? (
             <Pressable
               testID={`fcd-fav-${c.uuid}`}
               accessibilityRole="button"
@@ -725,7 +1011,7 @@ export default function DeckScreen() {
               />
             </Pressable>
           ) : null}
-          {isLearnt ? (
+          {isLearnt && !inSelection ? (
             <Text
               testID={`fcd-learnt-${c.uuid}`}
               style={{ color: th.green, fontSize: 12, fontWeight: '800' }}
@@ -742,6 +1028,7 @@ export default function DeckScreen() {
           {lvl ? (
             <LevelPill testID={`fcd-level-${c.uuid}`} level={lvl} label={t(`fcv.liv_${lvl}`)} />
           ) : null}
+          {compact && onMove ? <MoveArrows th={th} uuid={c.uuid} onMove={onMove} /> : null}
         </View>
 
         {title && (preview(c.question_desc) || '').length > 0 ? (
@@ -789,6 +1076,7 @@ export default function DeckScreen() {
             learn={langCourse.learn_lang}
             known={langCourse.known_lang}
             onPress={pressCard}
+            {...hold}
           />
         ) : (
           <>
@@ -800,6 +1088,7 @@ export default function DeckScreen() {
               audio={c.question_audio}
               full={localPrefs.fcFullCards}
               onPress={pressCard}
+              {...hold}
               question
             />
             <DeckCardSide
@@ -810,15 +1099,18 @@ export default function DeckScreen() {
               audio={c.answer_audio}
               full={localPrefs.fcFullCards}
               onPress={pressCard}
+              {...hold}
             />
             <DeckExamples
               testID={`fcd-ex-${c.uuid}`}
               examples={ex.get(c.uuid) ?? []}
               full={localPrefs.fcFullExamples}
               onPress={pressCard}
+              {...hold}
             />
           </>
         )}
+        {kidsToggle}
       </Pressable>
     );
   };
@@ -1153,112 +1445,43 @@ export default function DeckScreen() {
           </View>
 
           {selecting ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Pressable
-                testID="fcd-select-cancel"
-                accessibilityRole="button"
-                accessibilityLabel={t('fc.vis_annulla_sel')}
-                onPress={stopSelecting}
-                style={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: 17,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: th.surface2,
-                }}
-              >
-                <Glyph name="close" size={15} color={th.text2} stroke={2.6} />
-              </Pressable>
-              <Pressable
-                testID="fcd-select-all"
-                accessibilityRole="button"
-                onPress={() =>
-                  setPicked(
-                    picked.size === cards.length ? new Set() : new Set(cards.map((c) => c.uuid)),
-                  )
+            <SelectBar
+              th={th}
+              tone={tone}
+              count={picked.size}
+              mode={mode}
+              picking={picking}
+              compact={compact}
+              allPicked={allPicked}
+              onCancel={cancelSelect}
+              onAll={() => {
+                haptic.tap();
+                const next = new Set(picked);
+                for (const u of boxes) {
+                  if (allPicked) next.delete(u);
+                  else next.add(u);
                 }
-                style={{
-                  paddingVertical: 8,
-                  paddingHorizontal: 13,
-                  borderRadius: 99,
-                  backgroundColor: th.surface2,
-                }}
-              >
-                <Text style={{ color: th.text, fontSize: 12.5, fontWeight: '800' }}>
-                  {t('vocab.vi_tutte')}
-                </Text>
-              </Pressable>
-              <View
-                style={{
-                  paddingVertical: 7,
-                  paddingHorizontal: 12,
-                  borderRadius: 99,
-                  backgroundColor: tone.color,
-                }}
-              >
-                <Text
-                  testID="fcd-picked"
-                  style={{
-                    color: '#fff',
-                    fontSize: 12.5,
-                    fontWeight: '800',
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {picked.size}
-                </Text>
-              </View>
-              {picked.size ? (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 6, alignItems: 'center' }}
-                  style={{ flex: 1 }}
-                >
-                  {(
-                    [
-                      ['move', 'fcd-bulk-move', t('vocab.cat_sposta_attr'), false],
-                      ['join', 'fcd-bulk-join', t('vocab.vi_unisci'), false],
-                      ['delete', 'fcd-bulk-delete', t('comune.elimina'), true],
-                    ] as const
-                  )
-                    // joining cards under a father exists only in study
-                    .filter(([key]) => !(vocab && key === 'join'))
-                    .map(([key, tid, label, danger]) => (
-                      <Pressable
-                        key={key}
-                        testID={tid}
-                        accessibilityRole="button"
-                        onPress={() => setBulk(bulk === key ? null : key)}
-                        style={{
-                          paddingVertical: 8,
-                          paddingHorizontal: 12,
-                          borderRadius: 99,
-                          backgroundColor:
-                            bulk === key
-                              ? danger
-                                ? th.red
-                                : tone.color
-                              : danger
-                                ? rgba(th.red, 0.14)
-                                : rgba(th.blue, 0.14),
-                        }}
-                      >
-                        <Text
-                          style={{
-                            fontSize: 12.5,
-                            fontWeight: '800',
-                            color: bulk === key ? '#fff' : danger ? th.red : th.blue,
-                          }}
-                        >
-                          {label}
-                        </Text>
-                      </Pressable>
-                    ))}
-                </ScrollView>
-              ) : null}
-            </View>
+                setPicked(next);
+              }}
+              onCompact={() => {
+                haptic.tap();
+                if (compact) setOpened(new Set());
+                setCompact(!compact);
+              }}
+              onAction={onSelectAction}
+            />
+          ) : null}
+          {selecting && mode ? (
+            <ModeBanner
+              tone={tone}
+              text={t(
+                picking
+                  ? 'fc.vis_tocca_padre'
+                  : mode === 'join'
+                    ? 'fc.vis_modo_unisci'
+                    : 'fc.vis_modo_separa',
+              )}
+            />
           ) : null}
 
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -1292,7 +1515,7 @@ export default function DeckScreen() {
                 }}
               />
             </View>
-            {perLevel.size ? (
+            {perLevel.size && !selecting ? (
               <Pressable
                 testID="fcd-level"
                 accessibilityRole="button"
@@ -1352,30 +1575,68 @@ export default function DeckScreen() {
                 </View>
               </Pressable>
             ) : null}
-            <ToolBtn
-              th={th}
-              testID="fcd-sort"
-              label={`${t('fc.vis_ordina')}: ${t(SORT_LABELS[sort])}`}
-              glyph="sort"
-              dot={sort !== 'position' ? tone.color : undefined}
-              onPress={() => setMenu('sort')}
-            />
-            <ToolBtn
-              th={th}
-              testID="fcd-select"
-              label={selecting ? t('fc.vis_annulla_sel') : t('vocab.vi_seleziona')}
-              glyph="checkbox"
-              active={selecting}
-              onPress={() => (selecting ? stopSelecting() : setSelecting(true))}
-            />
+            {selecting ? (
+              // while selecting the order is written out (the website's select): it matters for moving the cards
+              <Pressable
+                testID="fcd-sort"
+                accessibilityRole="button"
+                accessibilityLabel={`${t('fc.vis_ordina')}: ${t(SORT_LABELS[sort])}`}
+                onPress={() => setMenu('sort')}
+                style={{
+                  maxWidth: 150,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  height: 36,
+                  paddingLeft: 12,
+                  paddingRight: 11,
+                  borderRadius: 18,
+                  backgroundColor: th.surface2,
+                }}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={{ flexShrink: 1, color: th.text, fontSize: 13, fontWeight: '700' }}
+                >
+                  {t(SORT_LABELS[sort])}
+                </Text>
+                <View style={{ transform: [{ rotate: '90deg' }] }}>
+                  <Glyph name="chev" size={12} color={th.text2} stroke={2.6} />
+                </View>
+              </Pressable>
+            ) : (
+              <>
+                <ToolBtn
+                  th={th}
+                  testID="fcd-sort"
+                  label={`${t('fc.vis_ordina')}: ${t(SORT_LABELS[sort])}`}
+                  glyph="sort"
+                  dot={sort !== 'position' ? tone.color : undefined}
+                  onPress={() => setMenu('sort')}
+                />
+                <ToolBtn
+                  th={th}
+                  testID="fcd-select"
+                  label={t('vocab.vi_seleziona')}
+                  glyph="checkbox"
+                  onPress={() => enterSelect()}
+                />
+              </>
+            )}
           </View>
         </View>
 
         <ScrollView
+          ref={scroller}
+          scrollEnabled={!held}
+          scrollEventThrottle={16}
+          onScroll={(e) => {
+            scrolled.current = e.nativeEvent.contentOffset.y;
+          }}
           contentContainerStyle={{ padding: 14, paddingBottom: insets.bottom + 96, gap: 14 }}
           keyboardShouldPersistTaps="handled"
         >
-          {virtual ? null : noteOpen || hasNote ? (
+          {virtual || selecting ? null : noteOpen || hasNote ? (
             <View
               testID="fcd-note-card"
               style={{
@@ -1655,7 +1916,7 @@ export default function DeckScreen() {
               ) : null}
             </View>
           ) : null}
-          {!subOpen && !virtual ? (
+          {!subOpen && !virtual && !selecting ? (
             <Pressable
               testID="fcd-sub-new"
               accessibilityRole="button"
@@ -1678,9 +1939,10 @@ export default function DeckScreen() {
                 testID="fcd-shown"
                 style={{ flex: 1, color: th.text2, fontSize: 13, fontWeight: '700' }}
               >
-                {t(cards.length === 1 ? 'fc.vis_una_carta_mostrata' : 'fc.vis_n_carte_mostrate', {
-                  n: cards.length,
-                }).replace(/<[^>]+>/g, '')}
+                {t(
+                  selCards.length === 1 ? 'fc.vis_una_carta_mostrata' : 'fc.vis_n_carte_mostrate',
+                  { n: selCards.length },
+                ).replace(/<[^>]+>/g, '')}
               </Text>
               {filter !== 'all' && !virtual ? (
                 // the filter chosen in the settings, in sight: a tap shows every card again
@@ -1725,91 +1987,6 @@ export default function DeckScreen() {
                 </Text>
               </Pressable>
             ) : null}
-            {selecting && bulk && picked.size ? (
-              <Card style={{ padding: 12, gap: 10 }}>
-                {bulk === 'move' && picked.size ? (
-                  <DeckPicker
-                    decks={decks}
-                    value={id}
-                    exclude={new Set([id])}
-                    onCreate={(name, parent) => repo.createDeck({ name, parent })}
-                    onPick={(d) => {
-                      if (d) for (const c of picked) repo.moveCard(c, d);
-                      stopSelecting();
-                      changed();
-                    }}
-                  />
-                ) : null}
-                {bulk === 'join' && picked.size ? (
-                  <View style={{ gap: 6 }}>
-                    <Text style={{ color: th.text2, fontSize: 13 }}>{t('fc.vis_tocca_padre')}</Text>
-                    {cards
-                      .filter((c) => !picked.has(c.uuid))
-                      .map((c) => (
-                        <Pressable
-                          key={c.uuid}
-                          testID={`fcd-join-${c.uuid}`}
-                          accessibilityRole="button"
-                          onPress={() => {
-                            const r = services.flashcards.joinCards(c.uuid, [...picked]);
-                            setJoinNote(
-                              [
-                                t('fc.app_unite_n', { n: r.joined }),
-                                r.skipped ? t('fc.app_unite_saltate', { n: r.skipped }) : '',
-                              ]
-                                .filter(Boolean)
-                                .join(' · '),
-                            );
-                            stopSelecting();
-                            changed();
-                          }}
-                          style={{ paddingVertical: 8 }}
-                        >
-                          <Text style={{ color: th.text }} numberOfLines={1}>
-                            {preview(c.question_desc)}
-                          </Text>
-                        </Pressable>
-                      ))}
-                  </View>
-                ) : null}
-                {bulk === 'delete' && picked.size ? (
-                  <View style={{ gap: 8 }}>
-                    <Text style={{ color: th.text, fontWeight: '700' }}>
-                      {t('fc.vis_eliminare_carta')} ({picked.size})
-                    </Text>
-                    <Text style={{ color: th.text2, fontSize: 13 }}>
-                      {t('fc.vis_non_annullabile')}
-                    </Text>
-                    <View style={{ flexDirection: 'row', gap: 12 }}>
-                      <View style={{ flex: 1 }}>
-                        <TextButton
-                          testID="fcd-bulk-delete-cancel"
-                          label={t('comune.annulla')}
-                          onPress={() => setBulk(null)}
-                        />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <PrimaryButton
-                          testID="fcd-bulk-delete-confirm"
-                          danger
-                          label={t('comune.elimina')}
-                          onPress={() => {
-                            for (const c of picked) repo.removeCard(c);
-                            stopSelecting();
-                            changed();
-                          }}
-                        />
-                      </View>
-                    </View>
-                  </View>
-                ) : null}
-              </Card>
-            ) : null}
-            {joinNote ? (
-              <Text testID="fcd-join-note" style={{ color: th.text2, fontSize: 13 }}>
-                {joinNote}
-              </Text>
-            ) : null}
             {viewing ? (
               <CardViewer
                 testID="fcd-viewer"
@@ -1829,7 +2006,30 @@ export default function DeckScreen() {
                 }}
               />
             ) : null}
-            {cards.length ? (
+            {selecting && selCards.length ? (
+              <ScrollBridgeContext.Provider value={bridge}>
+                <SelectList
+                  rows={rows}
+                  // as on the website: collapsed, choosing cards (not inside Merge or Split), in the category's order
+                  canDrag={compact && mode === '' && canOrder}
+                  color={deck.color}
+                  fresh={fresh}
+                  onDrop={(uuid, index) => {
+                    haptic.tap();
+                    reorder(uuid, index);
+                  }}
+                  attachRow={(uuid, view) => {
+                    if (view) rowViews.current.set(uuid, view);
+                    else rowViews.current.delete(uuid);
+                  }}
+                  renderRow={(uuid, grab) => {
+                    const kid = allKids.find((k) => k.uuid === uuid);
+                    const c = kid ?? data.cards.find((x) => x.uuid === uuid);
+                    return c ? renderCard(c, !!kid, undefined, grab) : null;
+                  }}
+                />
+              </ScrollBridgeContext.Provider>
+            ) : cards.length ? (
               <View style={{ gap: 10 }}>
                 {cards.map((c) => {
                   const kids = subs.get(c.uuid) ?? [];
@@ -2191,6 +2391,139 @@ export default function DeckScreen() {
             </LinearGradient>
           </Pressable>
         ) : null}
+        {selecting && bulk ? (
+          <Sheet
+            visible
+            th={ht}
+            testID="fcd-bulk-sheet"
+            title={
+              bulk === 'delete'
+                ? picked.size === 1
+                  ? t('fc.vis_eliminare_carta')
+                  : t('fc.vis_eliminare_n_carte', { n: picked.size })
+                : dest
+                  ? pickedCards.length === 1
+                    ? t('fc.vis_sposta_c1')
+                    : t('fc.vis_sposta_cn', { n: pickedCards.length })
+                  : t('vocab.cat_sposta_attr')
+            }
+            onClose={() => setBulk(null)}
+            footer={
+              bulk === 'delete' || dest ? (
+                <>
+                  <View style={{ flex: 1 }}>
+                    <TextButton
+                      testID={`fcd-bulk-${bulk}-cancel`}
+                      label={t('comune.annulla')}
+                      onPress={() => (dest ? setDest(null) : setBulk(null))}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <PrimaryButton
+                      testID={`fcd-bulk-${bulk}-confirm`}
+                      danger={bulk === 'delete'}
+                      label={bulk === 'delete' ? t('comune.elimina') : t('fc.vis_sposta_ok')}
+                      onPress={() => {
+                        const n = bulk === 'delete' ? picked.size : pickedCards.length;
+                        if (bulk === 'delete') {
+                          for (const u of pickedCards) repo.removeCard(u);
+                          // a sub-card whose parent went away with it is already gone
+                          for (const u of pickedKids) repo.removeSubcard(u);
+                          setToast(
+                            n === 1 ? t('fc.vis_eliminata_1') : t('fc.vis_eliminate_n', { n }),
+                          );
+                        } else if (dest) {
+                          for (const u of pickedCards) repo.moveCard(u, dest);
+                          const cat = map.get(dest)?.name ?? '';
+                          setToast(
+                            n === 1
+                              ? t('fc.vis_spostate_1', { cat })
+                              : t('fc.vis_spostate_n', { n, cat }),
+                          );
+                        }
+                        setBulk(null);
+                        setDest(null);
+                        settle();
+                      }}
+                    />
+                  </View>
+                </>
+              ) : undefined
+            }
+          >
+            <View style={{ paddingHorizontal: 20, paddingBottom: 20, gap: 14 }}>
+              {bulk === 'delete' ? (
+                <Text style={{ color: th.text2, fontSize: 14 }}>{t('fc.vis_non_annullabile')}</Text>
+              ) : dest ? (
+                <>
+                  <Text style={{ color: th.text2, fontSize: 13.5, fontWeight: '500' }}>
+                    {t('fc.vis_sposta_c_sub')}
+                  </Text>
+                  <View
+                    testID="fcd-move-dest"
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 12,
+                      paddingVertical: 12,
+                      paddingHorizontal: 14,
+                      borderRadius: 16,
+                      borderWidth: 1,
+                      borderColor: rgba(map.get(dest)?.color ?? th.blue, 0.3),
+                      backgroundColor: rgba(map.get(dest)?.color ?? th.blue, 0.13),
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: 38,
+                        height: 38,
+                        borderRadius: 12,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: map.get(dest)?.color ?? th.blue,
+                      }}
+                    >
+                      <DeckIcon
+                        name={deckIcon(map.get(dest) ?? { icon: null, name: '' })}
+                        color="#fff"
+                        size={21}
+                      />
+                    </View>
+                    <Text style={{ flex: 1, color: th.text, fontSize: 17, fontWeight: '800' }}>
+                      {map.get(dest)?.name ?? ''}
+                    </Text>
+                  </View>
+                  {pickedKids.length ? (
+                    <Text
+                      style={{
+                        color: '#FF9F0A',
+                        fontSize: 12.5,
+                        fontWeight: '700',
+                        paddingVertical: 10,
+                        paddingHorizontal: 12,
+                        borderRadius: 12,
+                        backgroundColor: rgba('#FF9F0A', 0.14),
+                      }}
+                    >
+                      {t('fc.vis_sposta_c_figlie')}
+                    </Text>
+                  ) : null}
+                </>
+              ) : (
+                <DeckPicker
+                  decks={decks}
+                  value={virtual ? null : id}
+                  exclude={new Set([id])}
+                  onCreate={(name, parent) => repo.createDeck({ name, parent })}
+                  onPick={(d) => {
+                    if (d) setDest(d);
+                  }}
+                />
+              )}
+            </View>
+          </Sheet>
+        ) : null}
+        <DeckToast th={th} text={toast} bottom={insets.bottom + 24} onDone={clearToast} />
         {menu === 'level' ? (
           <OptionMenu
             testID="fcd-level-menu"

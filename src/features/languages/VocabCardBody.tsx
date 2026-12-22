@@ -1,4 +1,11 @@
-import { Pressable, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  Pressable,
+  Text,
+  View,
+  type GestureResponderEvent,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
 
@@ -104,6 +111,9 @@ export function VocabCardBody(p: {
   learn: string;
   known: string;
   onPress: () => void;
+  delayLongPress?: number;
+  onLongPress?: (e: GestureResponderEvent) => void;
+  onPressOut?: () => void;
 }) {
   const th = useTheme();
   const { t, i18n } = useTranslation();
@@ -132,7 +142,14 @@ export function VocabCardBody(p: {
   );
 
   return (
-    <Pressable testID={p.testID} onPress={p.onPress} style={{ gap: 12 }}>
+    <Pressable
+      testID={p.testID}
+      onPress={p.onPress}
+      delayLongPress={p.delayLongPress}
+      onLongPress={p.onLongPress}
+      onPressOut={p.onPressOut}
+      style={{ gap: 12 }}
+    >
       {/* the word, in the language being learnt */}
       <View style={{ gap: 6 }}>
         {label(p.learn, p.word, 'q')}

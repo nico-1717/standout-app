@@ -299,3 +299,45 @@ describe('favourites, learnt and examples', () => {
     expect(repo.courseStats().get(c)).toEqual({ words: 2, learnt: 1 });
   });
 });
+
+describe('merge and split words (as the website)', () => {
+  test('a word becomes a sub-word with its picture and example, and comes back under its parent', () => {
+    const { db, repo } = setup();
+    const course = repo.addCourse('it', 'en-GB') as string;
+    const deck = repo.createDeck(course, { name: 'Verbs', parent: null })!;
+    const give = repo.addWord(deck, { word: 'give', translation: 'dare' })!;
+    const up = repo.addWord(deck, {
+      word: 'give up',
+      translation: 'arrendersi',
+      meaning: 'to stop trying',
+      notes: 'phrasal',
+    })!;
+    repo.addWord(deck, { word: 'take', translation: 'prendere' });
+    const long = repo.addWord(deck, { word: 'long', translation: 'x'.repeat(300) })!;
+    repo.addExample(up, false, 'Never give up.');
+    db.run('UPDATE fc_vocab_cards SET image = ? WHERE uuid = ?', ['up.jpg', up]);
+    db.run('DELETE FROM outbox');
+
+    const r = repo.joinWords(give, [up, long, give]);
+    // a translation that would be cut stays a word
+    expect(r).toMatchObject({ joined: 1, skipped: 1 });
+    expect(repo.word(up)).toBeNull();
+    const kid = repo.children(give)[0]!;
+    expect(kid).toMatchObject({
+      word: 'give up',
+      translation: 'arrendersi',
+      meaning: 'to stop trying',
+      notes: 'phrasal',
+      image: 'up.jpg',
+    });
+    expect(repo.examples(kid.uuid).map((e) => e.example_text)).toEqual(['Never give up.']);
+    const create = sent(db).find((m) => m.uuid === kid.uuid)!;
+    expect(create.patch).toMatchObject({ parent_uuid: give, from_uuid: up });
+
+    const made = repo.unjoinChildren([kid.uuid]);
+    expect(repo.words(deck).map((w) => w.word)).toEqual(['give', 'give up', 'take', 'long']);
+    expect(repo.word(made[0]!)).toMatchObject({ image: 'up.jpg', notes: 'phrasal' });
+    expect(repo.examples(made[0]!).map((e) => e.example_text)).toEqual(['Never give up.']);
+    expect(repo.word(give)!.is_father).toBeFalsy();
+  });
+});

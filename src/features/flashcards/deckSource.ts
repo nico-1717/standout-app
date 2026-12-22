@@ -34,6 +34,16 @@ export interface DeckSource {
   moveDeck(id: string, parent: string | null): boolean;
   removeCard(uuid: string): void;
   moveCard(uuid: string, deck: string): boolean;
+  removeSubcard(uuid: string): void;
+  /** «Merge»: the cards become sub-cards of `parent` */
+  join(
+    parent: string,
+    uuids: readonly string[],
+  ): { joined: number; skipped: number; made: string[] };
+  /** «Split»: the sub-cards become cards again, right under their parent */
+  unjoin(uuids: readonly string[]): string[];
+  /** the cards of a category (or the sub-cards of a card) in this order */
+  setOrder(uuids: readonly string[], children: boolean): void;
   examplesFor(uuids: string[]): Map<string, Example[]>;
   learnt(): Set<string>;
   favorites(): Set<string>;
@@ -65,6 +75,11 @@ export function studySource(s: Services): DeckSource {
     moveDeck: (id, p) => r.moveDeck(id, p),
     removeCard: (u) => r.removeCard(u),
     moveCard: (u, d) => r.moveCard(u, d),
+    removeSubcard: (u) => r.removeSubcard(u),
+    join: (parent, uuids) => r.joinCards(parent, uuids),
+    unjoin: (uuids) => r.unjoinSubcards(uuids),
+    setOrder: (uuids, children) =>
+      uuids.forEach((u, i) => (children ? r.setSubcardOrder(u, i + 1) : r.setCardOrder(u, i + 1))),
     examplesFor: (uuids) => s.study.examplesFor(uuids),
     learnt: () => s.study.learnt(),
     favorites: () => s.study.favorites(),
@@ -148,6 +163,11 @@ export function vocabSource(s: Services, course: string): DeckSource {
     moveDeck: (id, p) => r.moveDeck(id, p),
     removeCard: (u) => r.removeWord(u),
     moveCard: (u, d) => r.moveWord(u, d),
+    removeSubcard: (u) => r.removeChild(u),
+    join: (parent, uuids) => r.joinWords(parent, uuids),
+    unjoin: (uuids) => r.unjoinChildren(uuids),
+    setOrder: (uuids, children) =>
+      uuids.forEach((u, i) => (children ? r.setChildOrder(u, i + 1) : r.setWordOrder(u, i + 1))),
     examplesFor: (uuids) =>
       new Map(
         uuids

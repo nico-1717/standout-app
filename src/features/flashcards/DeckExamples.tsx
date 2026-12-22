@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Pressable,
+  type GestureResponderEvent,
   ScrollView,
   Text,
   View,
@@ -33,11 +34,17 @@ export function DeckExamples({
   examples,
   full,
   onPress,
+  delayLongPress,
+  onLongPress,
+  onPressOut,
   testID,
 }: {
   examples: Example[];
   full: boolean;
   onPress: () => void;
+  delayLongPress?: number;
+  onLongPress?: (e: GestureResponderEvent) => void;
+  onPressOut?: () => void;
   testID: string;
 }) {
   const th = useTheme();
@@ -126,6 +133,9 @@ export function DeckExamples({
                 testID={`${testID}-item-${x.uuid}`}
                 accessible={false}
                 onPress={onPress}
+                delayLongPress={delayLongPress}
+                onLongPress={onLongPress}
+                onPressOut={onPressOut}
                 style={{ width: width || undefined, paddingHorizontal: 14, gap: 8 }}
               >
                 {x.example_text?.trim() ? (

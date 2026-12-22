@@ -34,6 +34,8 @@ export interface DragConfig {
   parentOf: ReadonlyMap<string, string | null>;
   /** il riordino è consentito (ordine «manuale»)? */
   canReorder: boolean;
+  /** `false`: a row only changes place among its brothers, it never goes inside another one (the cards of a deck) */
+  nest?: boolean;
   onDrop: (id: string, plan: DropPlan) => void;
 }
 
@@ -279,7 +281,7 @@ class RowDragGesture {
       screenY: this.fingerY,
       canReorder: this.cfg.canReorder,
     };
-    let next = planDrop(input);
+    let next = this.cfg.nest === false ? reorderPlan(input) : planDrop(input);
     if (next.kind === 'nest' && next.held) {
       // la fascia centrale di un fratello vale «dentro» solo se il dito ci resta un attimo
       const c = this.cand;
