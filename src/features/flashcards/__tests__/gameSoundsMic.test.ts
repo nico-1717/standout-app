@@ -1,8 +1,9 @@
 import * as audio from 'expo-audio';
 
 import { micOpen } from '@/core/speech/recognizer';
+import { isSpeaking } from '@/core/speech/speak';
 
-import { playSound } from '../gameSounds';
+import { playSound, releaseSounds } from '../gameSounds';
 
 jest.mock('expo-audio', () => {
   const players: {
@@ -36,6 +37,7 @@ jest.mock('expo-file-system', () => ({
   })),
 }));
 jest.mock('@/core/speech/recognizer', () => ({ micOpen: jest.fn(() => false) }));
+jest.mock('@/core/speech/speak', () => ({ isSpeaking: jest.fn(() => false) }));
 
 const mocked = audio as unknown as {
   __players: { play: jest.Mock; remove: jest.Mock; seekTo: jest.Mock; opts: unknown }[];
@@ -43,6 +45,7 @@ const mocked = audio as unknown as {
   createAudioPlayer: jest.Mock;
 };
 const mic = micOpen as jest.Mock;
+const reading = isSpeaking as jest.Mock;
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -76,17 +79,35 @@ describe('game sounds and the microphone of the voice game', () => {
     expect(p.play).toHaveBeenCalledTimes(2);
   });
 
-  test('with the microphone off: the silent switch is respected, and the kept players are let go', () => {
-    mic.mockReturnValue(true);
-    playSound('tap');
-    const kept = mocked.__players[0]!;
+  test('while the voice reads a card, a sound never touches the phone audio: the voice does not fade away', () => {
     mic.mockReturnValue(false);
-    playSound('tap');
-    expect(kept.remove).toHaveBeenCalled();
+    reading.mockReturnValue(true);
+    playSound('right');
+    expect(mocked.setAudioModeAsync).not.toHaveBeenCalled();
+    const p = mocked.__players[0]!;
+    // a player that just ends (or is thrown away) switches the audio off under the voice
+    expect(p.opts).toEqual({ keepAudioSessionActive: true });
+    jest.advanceTimersByTime(5000);
+    expect(p.remove).not.toHaveBeenCalled();
+  });
+
+  test('nobody speaking: the silent switch is respected', () => {
+    mic.mockReturnValue(false);
+    reading.mockReturnValue(false);
+    playSound('level');
     expect(mocked.setAudioModeAsync).toHaveBeenCalledWith({ playsInSilentMode: false });
-    const once = mocked.__players[1]!;
-    expect(once.opts).toBeUndefined();
-    jest.advanceTimersByTime(1700);
-    expect(once.remove).toHaveBeenCalled();
+  });
+
+  test('the audio is given back when the game closes, after the voice has finished', () => {
+    mic.mockReturnValue(false);
+    playSound('boss');
+    const p = mocked.__players[0]!;
+    reading.mockReturnValue(true);
+    releaseSounds();
+    jest.advanceTimersByTime(3000);
+    expect(p.remove).not.toHaveBeenCalled();
+    reading.mockReturnValue(false);
+    jest.advanceTimersByTime(3000);
+    expect(p.remove).toHaveBeenCalledTimes(1);
   });
 });

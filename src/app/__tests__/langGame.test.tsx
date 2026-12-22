@@ -29,6 +29,7 @@ const mockSpeak = jest.fn();
 jest.mock('@/core/speech/speak', () => ({
   speak: (...a: unknown[]) => mockSpeak(...a),
   stopSpeaking: jest.fn(),
+  isSpeaking: () => false,
   warmVoices: jest.fn(),
   readAloud: jest.fn(),
   stopReading: jest.fn(),

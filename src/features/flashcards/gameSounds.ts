@@ -2,6 +2,7 @@ import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-aud
 import { File, Paths } from 'expo-file-system';
 
 import { micOpen } from '@/core/speech/recognizer';
+import { isSpeaking } from '@/core/speech/speak';
 
 import { SAMPLE_RATE, wavBytes } from '@/features/habits/blip';
 
@@ -102,12 +103,28 @@ export const soundFile = (name: SoundName, streak = 0): string =>
   name === 'right' ? `fcg-right-${Math.min(Math.max(streak, 0), 12)}.wav` : `fcg-${name}.wav`;
 
 /**
- * The players used while the microphone is on: made once, kept, and played again from the start. A player that is
- * thrown away (or that just ends) switches the phone's audio off, and with it the microphone of the voice game.
+ * The players of a game: made once, kept, and played again from the start. A player that is thrown away (or that just
+ * ends) switches the phone's audio off, and with it whatever is using it: the microphone of the voice game, or the
+ * voice reading the next card, which faded away after a second or two. They go only when the game is closed.
  */
 const kept = new Map<string, AudioPlayer>();
+let closing: ReturnType<typeof setTimeout> | null = null;
 
-/** The microphone is off: the kept players are no longer needed (removing them now gives the audio back). */
+/** How long after the game is closed the audio is given back: its last sound has ended by then. */
+const CLOSE_MS = 2500;
+
+/** The game is closed: give the phone's audio back, but never under a voice or a microphone still on. */
+export function releaseSounds(): void {
+  if (closing) clearTimeout(closing);
+  closing = null;
+  if (!kept.size) return;
+  closing = setTimeout(() => {
+    closing = null;
+    if (isSpeaking() || micOpen()) releaseSounds();
+    else dropKept();
+  }, CLOSE_MS);
+}
+
 function dropKept(): void {
   for (const p of kept.values()) {
     try {
@@ -128,48 +145,28 @@ function fileFor(name: SoundName, streak: number): File {
   return file;
 }
 
-/**
- * While the voice game listens (as on the website, where the sounds never stop the microphone): the audio set-up is
- * left exactly as the microphone made it, and the player keeps the audio on when it ends.
- */
-function playBesideMic(name: SoundName, streak: number): void {
-  const file = fileFor(name, streak);
-  let player = kept.get(file.uri);
-  if (!player) {
-    player = createAudioPlayer({ uri: file.uri }, { keepAudioSessionActive: true });
-    player.volume = 1;
-    kept.set(file.uri, player);
-    player.play();
-    return;
-  }
-  const p = player;
-  void p
-    .seekTo(0)
-    .catch(() => undefined)
-    .then(() => p.play());
-}
-
 /** Suona un suono del gioco. Mai un errore: se non parte, si gioca lo stesso. */
 export function playSound(name: SoundName, streak = 0): void {
   try {
-    if (micOpen()) {
-      playBesideMic(name, streak);
+    if (closing) clearTimeout(closing);
+    closing = null;
+    // un suono di gioco rispetta il tasto silenzioso (a differenza di una registrazione). Never while the microphone
+    // listens or the voice reads: changing the audio set-up under them cuts the first and lowers the second.
+    if (!micOpen() && !isSpeaking())
+      void setAudioModeAsync({ playsInSilentMode: false }).catch(() => undefined);
+    const file = fileFor(name, streak);
+    const old = kept.get(file.uri);
+    if (old) {
+      void old
+        .seekTo(0)
+        .catch(() => undefined)
+        .then(() => old.play());
       return;
     }
-    if (kept.size) dropKept();
-    const file = fileFor(name, streak);
-    // un suono di gioco rispetta il tasto silenzioso (a differenza di una registrazione)
-    void setAudioModeAsync({ playsInSilentMode: false }).catch(() => undefined);
-    const player = createAudioPlayer({ uri: file.uri });
+    const player = createAudioPlayer({ uri: file.uri }, { keepAudioSessionActive: true });
     player.volume = 1;
+    kept.set(file.uri, player);
     player.play();
-    setTimeout(() => {
-      try {
-        player.remove();
-      } catch {
-        /* già libero */
-      }
-    }, 1600);
   } catch {
     /* niente suono: pazienza */
   }

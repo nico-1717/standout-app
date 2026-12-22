@@ -46,6 +46,7 @@ jest.mock('@/core/speech/speak', () => ({
     mockSpoken.push({ text, lang, ...o });
   }),
   stopSpeaking: jest.fn(),
+  isSpeaking: () => false,
   warmVoices: jest.fn(),
   readAloud: jest.fn(),
   stopReading: jest.fn(),

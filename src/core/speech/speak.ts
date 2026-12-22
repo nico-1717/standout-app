@@ -117,6 +117,9 @@ let busy = false;
  */
 let current = 0;
 
+/** Is the voice reading right now? While it is, nothing else may change the phone's audio or switch it off. */
+export const isSpeaking = (): boolean => busy;
+
 /** Dice `text` nella lingua `lang` (es. «en-GB»). `once` = una volta sola. `done` si chiama alla fine (o se non si può parlare). */
 export async function speak(
   text: string,

@@ -167,8 +167,9 @@ export default function GameSetupScreen() {
     const c = sample.length ? sample[shown % sample.length]! : null;
     if (!c) return null;
     if (vocab) {
-      const w = services.languages.word(c.uuid);
-      const ex = services.languages.examples(c.uuid)[0];
+      // only a sub-card is played: the preview shows it, not its card
+      const w = c.child ? services.languages.child(c.child) : services.languages.word(c.uuid);
+      const ex = services.languages.examples(c.child ?? c.uuid)[0];
       return {
         level: c.level,
         front: w?.word ?? '',
@@ -182,7 +183,7 @@ export default function GameSetupScreen() {
           : [],
       };
     }
-    const row = services.flashcards.card(c.uuid);
+    const row = c.child ? services.flashcards.subcard(c.child) : services.flashcards.card(c.uuid);
     const plain = (raw: string | null | undefined) =>
       docToPlain(parseDoc(raw ?? null))
         .replace(/\n{2,}/g, '\n')

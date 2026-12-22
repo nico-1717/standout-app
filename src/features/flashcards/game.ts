@@ -144,6 +144,8 @@ export interface GameRow {
   game_order: string | null;
   total_words_with_children: number;
   max_card_uuid: string | null;
+  /** the levels chosen for this game, comma separated: only the parts at these levels are played (null = all) */
+  part_levels: string | null;
 }
 
 export interface PlayRow {
@@ -158,7 +160,14 @@ export interface PlayRow {
 }
 
 /** Una risposta che non è un voto: un titolo (si legge e basta) o una carta già nota/da imparare che si guarda soltanto. */
-export const isNoVote = (a: string | null): boolean => a === 'Titolo' || a === 'Visione';
+export const isNoVote = (a: string | null): boolean =>
+  a === 'Titolo' || a === 'Visione' || a === SKIPPED;
+/**
+ * A part (a card or a sub-card) of a level that was not chosen for this game: its row exists, so the position knows
+ * its card, but it is never shown nor counted (fc_parti.php on the website).
+ */
+const SKIPPED = 'Fuori';
+const NOT_SKIPPED = `COALESCE(user_answer, '') <> '${SKIPPED}'`;
 export const isVote = (a: string | null): boolean => a === 'Correct' || a === 'Wrong';
 
 export interface StartInput {
@@ -265,11 +274,15 @@ export function isTitleCard(
  * «da imparare» le parti già imparate si guardano soltanto, il punteggio è giuste / date.
  */
 const GAME_COLS =
-  'uuid, kind, course_uuid, game_date, score, type, card_status, parent_uuid, total_father_words, game_order, total_words_with_children, max_card_uuid';
+  'uuid, kind, course_uuid, game_date, score, type, card_status, parent_uuid, total_father_words, game_order, total_words_with_children, max_card_uuid, part_levels';
 
 export class GameRepo {
   /** l'ultimo istante di gioco di ogni partita, in memoria: serve a non contare le pause lunghe */
   private readonly active = new Map<string, number>();
+  /** the cards' history as it was when a game on some levels began: it never changes, so it is read once */
+  private atStart: { game: string; hist: Map<string, CardHistory> } | null = null;
+  /** the last «what comes next» asked for (the screen asks at every drawing) */
+  private lastPeek: { key: string; first: { target: string; isChild: boolean } } | null = null;
 
   constructor(
     private readonly db: SqlDb,
@@ -542,6 +555,11 @@ export class GameRepo {
 
   /** Le righe di risposta di una posizione: il padre per primo, poi le sottocarte nel loro ordine. */
   plays(gameUuid: string, position: number): PlayRow[] {
+    return this.rows(gameUuid, position).filter((p) => p.user_answer !== SKIPPED);
+  }
+
+  /** The same with the parts left out of this game (`SKIPPED`). */
+  private rows(gameUuid: string, position: number): PlayRow[] {
     return this.db.all<PlayRow>(
       `SELECT p.uuid, p.game_uuid, p.card_uuid, p.child_uuid, p.correct_answer, p.user_answer, p.position, p.play_date
          FROM ${this.scope.plays} p LEFT JOIN ${this.scope.subcards} s ON s.uuid = p.child_uuid
@@ -570,7 +588,8 @@ export class GameRepo {
   allPlays(gameUuid: string): PlayRow[] {
     return this.db.all<PlayRow>(
       `SELECT uuid, game_uuid, card_uuid, child_uuid, correct_answer, user_answer, position, play_date
-         FROM ${this.scope.plays} WHERE game_uuid = ? ORDER BY position ASC, rowid ASC`,
+         FROM ${this.scope.plays} WHERE game_uuid = ? AND ${NOT_SKIPPED}
+        ORDER BY position ASC, rowid ASC`,
       [gameUuid],
     );
   }
@@ -606,8 +625,11 @@ export class GameRepo {
 
   /* ---------------- storia delle carte e livelli ---------------- */
 
-  /** Per ogni carta (chiave `p<uuid>`) e carta figlia (`c<uuid>`): giuste, sbagliate e storia recente (i ripassi in minuscolo). */
-  histories(): Map<string, CardHistory> {
+  /**
+   * Per ogni carta (chiave `p<uuid>`) e carta figlia (`c<uuid>`): giuste, sbagliate e storia recente (i ripassi in minuscolo).
+   * `at` = as they were when that game began (its own answers and the later ones don't count).
+   */
+  histories(at?: { game: string; date: string }): Map<string, CardHistory> {
     const out = new Map<string, CardHistory>();
     const rows = this.db.all<{
       card_uuid: string | null;
@@ -618,9 +640,11 @@ export class GameRepo {
     }>(
       `SELECT p.card_uuid, p.child_uuid, p.user_answer, p.play_date, ${REVIEW_DEPTH.depth} AS retry
          FROM ${this.scope.plays} p LEFT JOIN fc_games g ON g.uuid = p.game_uuid${REVIEW_DEPTH.join}
-        WHERE p.user_answer IN ('Correct', 'Wrong')${this.isVocab ? ' AND g.course_uuid = ?' : ''}
+        WHERE p.user_answer IN ('Correct', 'Wrong')${this.isVocab ? ' AND g.course_uuid = ?' : ''}${
+          at ? ' AND COALESCE(p.play_date, g.game_date) <= ? AND p.game_uuid <> ?' : ''
+        }
         ORDER BY p.play_date ASC, p.rowid ASC`,
-      this.isVocab ? [this.scope.course!] : [],
+      [...(this.isVocab ? [this.scope.course!] : []), ...(at ? [at.date, at.game] : [])],
     );
     for (const r of rows) {
       const key = r.child_uuid ? `c${r.child_uuid}` : r.card_uuid ? `p${r.card_uuid}` : null;
@@ -794,8 +818,16 @@ export class GameRepo {
       [gameUuid],
     );
     const kids = this.childrenByParent();
+    const skipped = this.skippedParts(
+      gameUuid,
+      seq.map((r) => r.card_uuid),
+      kids,
+    );
     const out: number[] = [];
-    for (const r of seq) out[r.position - 1] = 1 + (kids.get(r.card_uuid)?.length ?? 0);
+    for (const r of seq) {
+      const keys = [`p${r.card_uuid}`, ...(kids.get(r.card_uuid) ?? []).map((k) => `c${k}`)];
+      out[r.position - 1] = Math.max(1, keys.filter((k) => !skipped.has(k)).length);
+    }
     for (let i = 0; i < out.length; i++) out[i] ??= 1;
     return out;
   }
@@ -1244,6 +1276,60 @@ export class GameRepo {
     };
   }
 
+  /** «This part is played» with a card status: the learned parts are only looked at in a «to learn» game, and vice versa. */
+  private partFilter(status: GameStatus): (key: string) => boolean {
+    if (status !== '0' && status !== '1') return () => true;
+    const learnt = this.study.learnt();
+    return (key) => learnt.has(key.slice(1)) === (status === '1');
+  }
+
+  /** The parts of a card with a level: the card itself (not a title) and its sub-cards, as history keys. */
+  private partKeys(c: CardLite, kids: Map<string, string[]>): string[] {
+    const ch = kids.get(c.uuid) ?? [];
+    return [...(this.isTitle(c, ch.length) ? [] : [`p${c.uuid}`]), ...ch.map((k) => `c${k}`)];
+  }
+
+  /**
+   * The parts of these cards that this game leaves out, as history keys: a game on some levels plays only the parts at
+   * those levels (a hard card without its easy sub-cards, or only the hard sub-card of an easy card). The levels are
+   * the ones of when the game began, so a card that moves while playing does not vanish. A review leaves out what the
+   * game it comes from left out. The same rule as fc_parti.php on the website.
+   */
+  private skippedParts(
+    gameUuid: string,
+    fathers: string[],
+    kids: Map<string, string[]>,
+  ): Set<string> {
+    const game = this.game(gameUuid);
+    const out = new Set<string>();
+    if (!game) return out;
+    if (game.parent_uuid) {
+      for (const r of this.db.all<{ card_uuid: string | null; child_uuid: string | null }>(
+        `SELECT card_uuid, child_uuid FROM ${this.scope.plays} WHERE game_uuid = ? AND user_answer = ?`,
+        [game.parent_uuid, SKIPPED],
+      ))
+        out.add(r.child_uuid ? `c${r.child_uuid}` : `p${r.card_uuid}`);
+      return out;
+    }
+    const levels = (game.part_levels ?? '').split(',').filter(Boolean);
+    if (!levels.length) return out;
+    if (this.atStart?.game !== gameUuid)
+      this.atStart = {
+        game: gameUuid,
+        hist: this.histories({ game: gameUuid, date: game.game_date ?? '9999' }),
+      };
+    const hist = this.atStart.hist;
+    const want = new Set(fathers);
+    for (const c of this.cardsFor([])) {
+      if (!want.has(c.uuid)) continue;
+      const keys = this.partKeys(c, kids);
+      const away = keys.filter((k) => !levels.includes(this.levelOfKey(k, hist)));
+      // no part at a chosen level (a card added after the game began): it is played whole
+      if (away.length < keys.length) for (const k of away) out.add(k);
+    }
+    return out;
+  }
+
   /** Quante carte (padri) ci sono per ogni mazzo secondo lo stato scelto: i numeri accanto ai mazzi. */
   deckCounts(status: GameStatus): { all: number; byDeck: Map<string, number> } {
     const passes = this.statusFilter(status, this.childrenByParent());
@@ -1259,7 +1345,8 @@ export class GameRepo {
   /**
    * The numbers of the new-game screen, for the chosen decks (as fc_api_setup.php): the cards of each card status
    * (levels left out), how many cards have at least one part at each level (with the chosen status), and the cards the
-   * game will play (status + levels: the rule of `select`), each with the level to show on the preview.
+   * game will play (status + levels: the rule of `select`), each with the level to show on the preview (and `child`:
+   * the sub-card to show, when the card itself is not played).
    */
   setupSummary(
     decksIn: string[],
@@ -1268,7 +1355,7 @@ export class GameRepo {
   ): {
     status: Record<GameStatus, number>;
     levels: Record<Level, number>;
-    cards: { uuid: string; level: Level }[];
+    cards: { uuid: string; level: Level; child?: string }[];
   } {
     const perLevel = Object.fromEntries(LEVELS.map((l) => [l, 0])) as Record<Level, number>;
     const decks = this.knownDecks(decksIn);
@@ -1281,14 +1368,21 @@ export class GameRepo {
     for (const st of ['0', '1', 'all', 'fav'] as GameStatus[])
       counts[st] = cards.filter(this.statusFilter(st, kids)).length;
     const hist = this.histories();
-    const out: { uuid: string; level: Level }[] = [];
+    const played = this.partFilter(status);
+    const out: { uuid: string; level: Level; child?: string }[] = [];
     for (const c of cards.filter(this.statusFilter(status, kids))) {
-      const keys = this.isTitle(c, kids.get(c.uuid)?.length ?? 0) ? [] : [`p${c.uuid}`];
-      for (const k of kids.get(c.uuid) ?? []) keys.push(`c${k}`);
-      const mine = [...new Set(keys.map((k) => this.levelOfKey(k, hist)))];
-      for (const l of mine) perLevel[l] += 1;
-      const shown = levels.length ? mine.find((l) => levels.includes(l)) : (mine[0] ?? 'nuova');
-      if (shown) out.push({ uuid: c.uuid, level: shown });
+      const parts = this.partKeys(c, kids)
+        .filter(played)
+        .map((key) => ({ key, level: this.levelOfKey(key, hist) }));
+      for (const l of new Set(parts.map((p) => p.level))) perLevel[l] += 1;
+      if (!levels.length) {
+        out.push({ uuid: c.uuid, level: parts[0]?.level ?? 'nuova' });
+        continue;
+      }
+      const shown = parts.find((p) => levels.includes(p.level));
+      if (!shown) continue;
+      const child = shown.key.startsWith('c') ? { child: shown.key.slice(1) } : {};
+      out.push({ uuid: c.uuid, level: shown.level, ...child });
     }
     return { status: counts, levels: perLevel, cards: out };
   }
@@ -1308,13 +1402,19 @@ export class GameRepo {
   }
 
   /** Quali carte padre entrano in una partita con queste scelte, nell'ordine di gioco, e quante carte figlie portano. */
-  select(input: StartInput): { fathers: string[]; children: number; decks: string[] } {
+  select(input: StartInput): {
+    fathers: string[];
+    children: number;
+    decks: string[];
+    /** the levels played, when not all */
+    levels: Level[] | null;
+  } {
     const decks = this.knownDecks(input.decks);
     const kids = this.childrenByParent();
     const status: GameStatus = input.onlyHard ? 'all' : input.status;
     const cards = this.cardsFor(decks);
     const passes = this.statusFilter(status, kids);
-    const isTitle = (c: CardLite): boolean => this.isTitle(c, kids.get(c.uuid)?.length ?? 0);
+    let levels: Level[] | null = null;
 
     let chosen = cards.filter(passes);
     // le sottocarte di chi è padre vero
@@ -1325,14 +1425,23 @@ export class GameRepo {
 
     if (input.onlyHard || input.levels?.length) {
       const hist = this.histories();
-      const allowed = (l: Level): boolean =>
-        (!input.onlyHard || needsReview(l)) && (!input.levels?.length || input.levels.includes(l));
+      const only = LEVELS.filter(
+        (l) =>
+          (!input.onlyHard || needsReview(l)) &&
+          (!input.levels?.length || input.levels.includes(l)),
+      );
+      levels = only;
+      // the same part must have the chosen status AND a chosen level; only those parts are played
+      const played = this.partFilter(status);
+      let parts = 0;
       chosen = chosen.filter((c) => {
-        const keys = isTitle(c) ? [] : [`p${c.uuid}`];
-        for (const k of kids.get(c.uuid) ?? []) keys.push(`c${k}`);
-        return keys.some((k) => allowed(this.levelOfKey(k, hist)));
+        const n = this.partKeys(c, kids).filter(
+          (k) => played(k) && only.includes(this.levelOfKey(k, hist)),
+        ).length;
+        parts += n;
+        return n > 0;
       });
-      children = chosen.reduce((n, c) => n + (kids.get(c.uuid)?.length ?? 0), 0);
+      children = parts - chosen.length;
     }
 
     const order: GameOrder = input.onlyHard ? 'random' : input.order;
@@ -1350,7 +1459,7 @@ export class GameRepo {
             (a.uuid < b.uuid ? -1 : 1),
         );
     }
-    return { fathers: sorted.map((c) => c.uuid), children, decks };
+    return { fathers: sorted.map((c) => c.uuid), children, decks, levels };
   }
 
   private newDuration(gameUuid: string): void {
@@ -1404,6 +1513,7 @@ export class GameRepo {
       parent_uuid: string | null;
       fathers: number;
       total: number;
+      levels?: Level[] | null;
     },
     decks: string[],
     sequence: string[],
@@ -1421,6 +1531,7 @@ export class GameRepo {
       game_order: fields.game_order,
       total_words_with_children: fields.total,
       max_card_uuid: this.newestCardUuid(),
+      ...(fields.levels?.length ? { part_levels: fields.levels.join(',') } : {}),
     };
     this.db.transaction(() => {
       upsertRow(this.db, 'fc_games', { uuid, ...row });
@@ -1557,6 +1668,7 @@ export class GameRepo {
         parent_uuid: null,
         fathers: sel.fathers.length,
         total: sel.fathers.length + sel.children,
+        levels: sel.levels,
       },
       sel.decks,
       sel.fathers,
@@ -1581,8 +1693,10 @@ export class GameRepo {
     );
     const fathers = [
       ...new Set(
-        this.allPlays(parentUuid)
-          .filter((p) => p.card_uuid && wrongPositions.has(p.position))
+        // also the cards not played themselves (only their sub-cards were): their row is there
+        [...wrongPositions]
+          .flatMap((p) => this.rows(parentUuid, p))
+          .filter((p) => p.card_uuid)
           .map((p) => p.card_uuid!),
       ),
     ];
@@ -1717,7 +1831,7 @@ export class GameRepo {
 
   /** La carta di una posizione, solo letta (l'anteprima dello swipe: niente righe create). */
   peekCard(gameUuid: string, position: number): string | null {
-    const have = this.plays(gameUuid, position)[0];
+    const have = this.rows(gameUuid, position).find((p) => p.card_uuid);
     if (have) return have.card_uuid;
     return (
       this.db.all<{ card_uuid: string }>(
@@ -1725,6 +1839,22 @@ export class GameRepo {
         [gameUuid, position],
       )[0]?.card_uuid ?? null
     );
+  }
+
+  /** The first card or sub-card that will be played at a position (the swipe preview: no rows are made). */
+  peekFirst(gameUuid: string, position: number): { target: string; isChild: boolean } | null {
+    const father = this.peekCard(gameUuid, position);
+    if (!father) return null;
+    const key = `${gameUuid}:${position}:${father}`;
+    if (this.lastPeek?.key === key) return this.lastPeek.first;
+    const kids = this.childrenByParent();
+    const skipped = this.skippedParts(gameUuid, [father], kids);
+    const child = skipped.has(`p${father}`)
+      ? kids.get(father)?.find((k) => !skipped.has(`c${k}`))
+      : undefined;
+    const first = child ? { target: child, isChild: true } : { target: father, isChild: false };
+    this.lastPeek = { key, first };
+    return first;
   }
 
   /**
@@ -1746,7 +1876,8 @@ export class GameRepo {
       [seq.card_uuid],
     )[0];
     if (!card) return null;
-    const kids = card.is_father === 1 ? (this.childrenByParent().get(card.uuid) ?? []) : [];
+    const family = this.childrenByParent();
+    const kids = card.is_father === 1 ? (family.get(card.uuid) ?? []) : [];
     const title = !this.isVocab && isTitleCard(card, kids.length);
     // la risposta giusta, scritta nella riga: in lingua dipende dal verso di questa posizione
     const dir = this.isVocab ? directionAt(game.type, gameUuid, position) : 'w2t';
@@ -1772,10 +1903,14 @@ export class GameRepo {
       return status === '0' ? learnt.has(id) : !learnt.has(id);
     };
 
+    // the parts of the levels not chosen: neither shown nor played
+    const skipped = this.skippedParts(gameUuid, [card.uuid], family);
+
     this.db.transaction(() => {
       let a = title ? 'Titolo' : '';
       if (!title && prevCorrect('card_uuid', card.uuid)) a = 'Correct';
       if (a === '' && toWatch(card.uuid)) a = 'Visione';
+      if (!title && skipped.has(`p${card.uuid}`)) a = SKIPPED;
       this.insertPlay(
         gameUuid,
         position,
@@ -1797,6 +1932,7 @@ export class GameRepo {
         let ca = '';
         if (prevCorrect('child_uuid', k)) ca = 'Correct';
         if (ca === '' && toWatch(k)) ca = 'Visione';
+        if (skipped.has(`c${k}`)) ca = SKIPPED;
         this.insertPlay(
           gameUuid,
           position,
@@ -1845,7 +1981,7 @@ export class GameRepo {
   frontier(gameUuid: string): number {
     const r = this.db.all<{ p: number | null }>(
       `SELECT MAX(position) AS p FROM ${this.scope.plays}
-        WHERE game_uuid = ? AND user_answer <> '' AND user_answer NOT IN ('Titolo', 'Visione')`,
+        WHERE game_uuid = ? AND user_answer <> '' AND user_answer NOT IN ('Titolo', 'Visione', '${SKIPPED}')`,
       [gameUuid],
     )[0];
     return r?.p ? Number(r.p) : 0;
@@ -2093,13 +2229,13 @@ export class GameRepo {
     const empty = this.db
       .all<{ position: number }>(
         `SELECT position FROM ${this.scope.plays} WHERE game_uuid = ? GROUP BY position
-          HAVING SUM(CASE WHEN COALESCE(user_answer, '') <> '' THEN 1 ELSE 0 END) = 0`,
+          HAVING SUM(CASE WHEN COALESCE(user_answer, '') NOT IN ('', '${SKIPPED}') THEN 1 ELSE 0 END) = 0`,
         [gameUuid],
       )
       .map((r) => r.position);
     this.db.transaction(() => {
       for (const pos of empty) {
-        for (const p of this.plays(gameUuid, pos)) {
+        for (const p of this.rows(gameUuid, pos)) {
           // se la riga non era ancora partita, `enqueue` la fa sparire senza lasciare tracce
           deleteRow(this.db, this.scope.plays, p.uuid);
           enqueue(this.db, { table: this.scope.plays, uuid: p.uuid, op: 'delete' }, this.clock());

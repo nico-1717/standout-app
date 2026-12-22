@@ -938,7 +938,15 @@ export const MANIFEST: Record<SyncTable, TableDef> = {
   fc_games: {
     order: 220,
     readOnly: [],
-    createOnly: ['kind', 'course_uuid', 'game_date', 'type', 'card_status', 'parent_uuid'],
+    createOnly: [
+      'kind',
+      'course_uuid',
+      'game_date',
+      'type',
+      'card_status',
+      'part_levels',
+      'parent_uuid',
+    ],
     booleans: [],
     columns: [
       'uuid',
@@ -948,6 +956,7 @@ export const MANIFEST: Record<SyncTable, TableDef> = {
       'score',
       'type',
       'card_status',
+      'part_levels',
       'parent_uuid',
       'total_father_words',
       'game_order',

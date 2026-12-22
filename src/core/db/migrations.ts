@@ -930,6 +930,11 @@ CREATE TABLE tracker_blocks (
 CREATE INDEX idx_tracker_blocks_project ON tracker_blocks (project_uuid);
 `,
   },
+  {
+    version: 23,
+    // the levels chosen for a game: only the cards and sub-cards at those levels are played
+    sql: `ALTER TABLE fc_games ADD COLUMN part_levels TEXT;`,
+  },
 ];
 
 export function currentVersion(db: SqlDb): number {

@@ -39,7 +39,7 @@ import {
   type JuiceState,
 } from '@/features/flashcards/gameJuice';
 import { kitForGame, type ExampleView, type VoiceSpec } from '@/features/flashcards/gameKit';
-import { playSound, type SoundName } from '@/features/flashcards/gameSounds';
+import { playSound, releaseSounds, type SoundName } from '@/features/flashcards/gameSounds';
 import { BossSheet, type BossControl } from '@/features/flashcards/juice/BossSheet';
 import { bossCards, type BossCard } from '@/features/flashcards/juice/bossCards';
 import { CheckpointSheet, type RecordLine } from '@/features/flashcards/juice/CheckpointSheet';
@@ -269,6 +269,8 @@ export default function GameScreen() {
   const win = useWindowDimensions();
   // le voci del telefono si caricano subito: la prima lettura non aspetta
   useEffect(() => warmVoices(), []);
+  // the sounds hold the phone's audio while the game is open: given back when it closes
+  useEffect(() => releaseSounds, []);
   // il tempo già giocato quando si apre (l'orologio poi sale da solo)
   const [playedBase] = useState(() => (kit && game ? kit.games.playedSeconds(game) : 0));
 
@@ -1041,9 +1043,8 @@ export default function GameScreen() {
     const here = items.slice(i + 1).find((it) => stateOf(it.play.user_answer) === 'open');
     let v: Item | null = here ?? null;
     if (!v && pos < total) {
-      const uuid = games.peekCard(game, pos + 1);
-      if (uuid)
-        v = { ...kit.view(game, pos + 1, uuid, false), target: uuid, isChild: false } as Item;
+      const n = games.peekFirst(game, pos + 1);
+      if (n) v = { ...kit.view(game, pos + 1, n.target, n.isChild), ...n } as Item;
     }
     if (!v) return null;
     // exactly the card that will come: as tall as its own content (not as the open card in front), with the
