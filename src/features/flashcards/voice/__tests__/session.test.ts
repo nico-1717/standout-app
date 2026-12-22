@@ -215,6 +215,140 @@ describe('voice session', () => {
     s.session.stop();
   });
 
+  test('an answer that shares a word with the last one read is still the answer', async () => {
+    const s = setup({ vocab: true, phase: 'answer', expected: [] });
+    await s.session.start();
+    s.session.read([seg('stop smoking')]);
+    s.clock(900);
+    s.engine.say(['stop smoking'], false);
+    s.spoken[0]!.done!();
+    s.clock(2500);
+    s.engine.say(['stop smoking correct'], false);
+    s.view.card = 'c2';
+    s.view.phase = 'question';
+    s.view.expected = answerVariants('gave up smoking');
+    s.session.read([seg('ha smesso di fumare', 'it-IT')]);
+    s.clock(1500);
+    s.spoken[1]!.done!();
+    s.clock(3000);
+    s.engine.say(['stop smoking correct gave up smoking'], false);
+    expect(s.actions.at(-1)).toEqual({ kind: 'reveal' });
+    s.session.stop();
+  });
+
+  /* The answer said too soon: over the question, right as it ends, right after the vote. `prev` is the card before
+     (its answer shares words with this one), `echo` what the microphone makes of the Italian question. */
+  describe('the answer said early', () => {
+    const early = async (o: {
+      vote: string;
+      late?: string[];
+      reads: number;
+      ends?: boolean;
+      after?: number;
+      echo?: string;
+      boss?: boolean;
+      fresh?: boolean;
+    }) => {
+      const s = setup({ vocab: true, phase: o.boss ? 'boss-a' : 'answer', expected: [] });
+      await s.session.start();
+      s.session.read([seg('give up smoking')]);
+      s.clock(1000);
+      let line = 'give up smoking';
+      s.engine.say([line], false);
+      s.spoken[0]!.done!();
+      s.clock(700);
+      line = `${line} ${o.vote}`;
+      s.engine.say([line], !!o.fresh);
+      s.view.card = 'c2';
+      s.view.phase = o.boss ? 'boss-q' : 'question';
+      s.view.expected = answerVariants('gave up smoking');
+      s.view.answer = 'gave up smoking';
+      s.session.read([seg('ha smesso di fumare', 'it-IT')]);
+      s.clock(o.reads);
+      if (o.ends) {
+        s.spoken[1]!.done!();
+        s.clock(o.after ?? 0);
+      }
+      // what the recognizer has by now of the old words (it may have corrected them)
+      line = o.fresh ? '' : (o.late?.[0] ?? line);
+      if (o.echo) line = `${line} ${o.echo}`.trim();
+      const before = s.actions.length;
+      for (const w of ['gave', 'up', 'smoking']) {
+        line = `${line} ${w}`.trim();
+        s.engine.say([line], false);
+        s.clock(150);
+      }
+      const got = s.actions.slice(before);
+      s.session.stop();
+      return got;
+    };
+    const cases: [string, Parameters<typeof early>[0]][] = [
+      ['over the question', { vote: 'correct', reads: 600 }],
+      ['over the question, its echo in front', { vote: 'correct', reads: 900, echo: 'has me so' }],
+      ['as the question ends', { vote: 'correct', reads: 1300, ends: true }],
+      ['a moment after it', { vote: 'wrong', reads: 1300, ends: true, after: 400 }],
+      [
+        'with the echo of the question',
+        { vote: 'wrong', reads: 1300, ends: true, echo: 'smooth so the fumare' },
+      ],
+      ['at once after the vote', { vote: 'correct', reads: 100 }],
+      ['a new sentence after the vote', { vote: 'correct', reads: 500, fresh: true }],
+      [
+        'old words corrected to fewer',
+        { vote: 'cor rect', late: ['give up smoking correct'], reads: 800 },
+      ],
+      [
+        'old words corrected to more',
+        { vote: 'wrong', late: ['give it up smoking wrong'], reads: 800 },
+      ],
+      ['in the boss, over the question', { vote: 'correct', reads: 500, boss: true }],
+      ['in the boss, as it ends', { vote: 'wrong', reads: 1200, ends: true, boss: true }],
+    ];
+    test.each(cases)('%s', async (_name, o) => {
+      expect(await early(o)).toEqual([{ kind: 'reveal' }]);
+    });
+  });
+
+  test('the last words of a reading that was cut do not answer the next card', async () => {
+    const s = setup({ vocab: true, phase: 'answer', expected: [] });
+    await s.session.start();
+    s.session.read([seg('give up'), seg('do not give up now')]);
+    s.engine.say(['give'], false);
+    // a tap on «correct» while the voice is reading: the next card has the same answer
+    s.view.card = 'c2';
+    s.view.phase = 'question';
+    s.view.expected = answerVariants('give up');
+    s.session.read([seg('arrendersi', 'it-IT')]);
+    s.clock(300);
+    s.engine.say(['give up do not give up'], false);
+    expect(s.actions).toEqual([]);
+    s.session.stop();
+  });
+
+  test("the bar shows the person's words, not the phone's own voice", async () => {
+    const s = setup({
+      vocab: true,
+      phase: 'question',
+      expected: answerVariants('gave up smoking'),
+    });
+    await s.session.start();
+    s.engine.say(['Gave up smoking'], false);
+    s.view.phase = 'answer';
+    s.session.read([seg('gave up smoking')]);
+    s.clock(800);
+    s.engine.say(['Gave up smoking gave up smoking'], false);
+    expect(s.heard.at(-1)).toBe('Gave up smoking');
+    s.engine.say(['Gave up smoking gave up smoking wrong'], true);
+    expect(s.heard.at(-1)).toBe('Gave up smoking wrong');
+    // the voice still going, alone in a new sentence: nothing new to show
+    const n = s.heard.length;
+    s.session.read([seg('my uncle gave up')]);
+    s.clock(900);
+    s.engine.say(['my uncle'], false);
+    expect(s.heard).toHaveLength(n);
+    s.session.stop();
+  });
+
   test('boss: the answer said right is not turned wrong by a sound-alike either', async () => {
     const s = setup({ vocab: true, phase: 'boss-q', expected: answerVariants('to give up') });
     await s.session.start();

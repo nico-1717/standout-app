@@ -55,7 +55,7 @@ jest.mock('@/core/speech/speak', () => ({
 const engine = phoneEngine as unknown as FakeEngine;
 const wrap = (el: React.ReactElement) => <ThemeProvider>{el}</ThemeProvider>;
 
-function started() {
+function started(words?: string[]) {
   const db = memoryDb();
   migrate(db);
   const projects = new ProjectsRepo(db);
@@ -71,12 +71,15 @@ function started() {
   };
   const course = languages.addCourse('fr', 'en-GB', 'en') as string;
   const deck = languages.createDeck(course, { name: 'Home' })!;
-  languages.addWord(deck, {
-    word: 'to give up',
-    translation: 'abandonner',
-    meaning: 'to stop trying',
-  });
-  languages.addWord(deck, { word: 'run', translation: 'courir' });
+  if (words) words.forEach((word, i) => languages.addWord(deck, { word, translation: `mot ${i}` }));
+  else {
+    languages.addWord(deck, {
+      word: 'to give up',
+      translation: 'abandonner',
+      meaning: 'to stop trying',
+    });
+    languages.addWord(deck, { word: 'run', translation: 'courir' });
+  }
   const games = languages.games(course);
   const r = games.start({ decks: [deck], status: 'all', order: 'in_order', direction: 't2w' });
   if (r.kind !== 'started') throw new Error('not started');
@@ -193,6 +196,62 @@ describe('words by voice', () => {
     expect(games.tally(game)).toMatchObject({ correct: 0, wrong: 1 });
     await wait(5000);
     expect(games.tally(game)).toMatchObject({ correct: 0, wrong: 1 });
+  });
+
+  /* One long sentence, as the phone sends it: every result has all the words since the microphone opened, and the
+     ones of the phone's own voice are in it too. */
+  test('answers that share a word with the card before, in one long sentence: each counts, in the boss round too', async () => {
+    const { games, game } = started(['give up', 'gave up smoking']);
+    mockPrefs = { ...mockPrefs, fcCheckpoint: 5 };
+    await render(wrap(<GameScreen />));
+    await fireEvent.press(screen.getByTestId('fcg-voice'));
+    await fireEvent.press(screen.getByTestId('fcg-voice-start'));
+    let line = '';
+    const hear = async (words: string, ms = 2500) => {
+      await wait(ms);
+      for (const w of words.split(' ')) {
+        line = `${line} ${w}`.trim();
+        await act(async () => engine.say([line], false));
+      }
+    };
+    /** the phone reads, and its microphone hears it */
+    const read = async (echo = '') => {
+      if (echo) await hear(echo, 700);
+      await finishReading();
+      await wait(300);
+    };
+    const bar = () => String(screen.getAllByTestId('fcg-voice-heard')[0]!.props.children);
+
+    await read();
+    await hear('answer');
+    await read('give up');
+    await hear('wrong');
+    await read();
+    await hear('gave up smoking');
+    expect(screen.getByTestId('fcg-answer')).toBeTruthy();
+    // the phone says it back: the bar does not show it as if it had been said again
+    await hear('gave up smoking', 700);
+    expect(bar()).toBe('“gave up smoking”');
+    await finishReading();
+    await hear('wrong', 200);
+    expect(games.tally(game)).toMatchObject({ correct: 0, wrong: 2 });
+
+    // the checkpoint, then the boss with the same two cards
+    await read();
+    await hear('boss');
+    await read();
+    expect(screen.getByTestId('fcg-boss-show')).toBeTruthy();
+    await hear('give up');
+    expect(screen.getByTestId('fcg-boss-yes')).toBeTruthy();
+    await read('give up');
+    await wait(3000);
+    await read();
+    expect(screen.getByTestId('fcg-boss-show')).toBeTruthy();
+    await hear('gave up smoking');
+    expect(screen.getByTestId('fcg-boss-yes')).toBeTruthy();
+    await read('gave up smoking');
+    await wait(3000);
+    expect(screen.getByTestId('fcg-boss-result')).toBeTruthy();
   });
 
   test('the reading choices are saved', async () => {

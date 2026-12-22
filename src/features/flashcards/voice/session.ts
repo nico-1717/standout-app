@@ -12,7 +12,7 @@ import {
 } from '@/core/speech/recognizer';
 
 import { VoiceBrain, type VoiceAction, type VoiceView } from './brain';
-import { EchoFilter, type CommandSet } from './commands';
+import { EchoFilter, normalize, stripReading, type CommandSet } from './commands';
 import type { Segment } from './reading';
 
 /** Nelle parole, dopo che si è sentita la risposta giusta: almeno questo tempo prima di segnarla corretta. */
@@ -95,7 +95,8 @@ export class VoiceSession {
           if (!r) return;
           const first = r.alternatives[0];
           // anche le parole a metà frase: si vede subito cosa sta capendo
-          if (first) d.onHeard?.(first, r.isFinal);
+          const mine = first ? this.withoutReading(first, r.isFinal) : '';
+          if (mine) d.onHeard?.(mine, r.isFinal);
           const action = this.brain.hear(r);
           if (action) this.run(action);
         },
@@ -104,6 +105,10 @@ export class VoiceSession {
           if (s === 'listening' && this.listenerState === 'starting') {
             this.brain.newSession();
             this.sentence = { text: '', done: true, card: this.sentence.card, before: '' };
+            this.words = 0;
+            this.readings = this.echo.reading()
+              ? this.readings.slice(-1).map((x) => ({ ...x, from: 0 }))
+              : [];
           }
           this.listenerState = s;
           d.onState?.(s);
@@ -135,6 +140,9 @@ export class VoiceSession {
       s.before = s.text;
       s.card = card;
       this.brain.newCard();
+      // the words are counted again from this card: only the reading of this card can be in them
+      this.readings = this.readings.slice(-1).map((x) => ({ ...x, from: 0 }));
+      this.words = 0;
     }
     s.text = first;
     s.done = r.isFinal;
@@ -143,6 +151,45 @@ export class VoiceSession {
       .map((a) => afterWords(a, s.before))
       .filter((a): a is string => !!a);
     return alternatives.length ? { ...r, alternatives } : null;
+  }
+
+  /**
+   * The readings that began during the sentence being heard, and after how many of its words. Their words, picked up by
+   * the microphone, are the phone's voice: they are not shown as if the person had said them.
+   */
+  private readings: { from: number; text: string; used: boolean[] }[] = [];
+  private words = 0;
+
+  /** What was heard, without the words of the phone's own voice; '' when it was all the phone. */
+  private withoutReading(text: string, isFinal: boolean): string {
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    this.words = isFinal ? 0 : words.length;
+    const out = words.slice(0, this.readings[0]?.from ?? words.length);
+    this.readings.forEach((r, i) => {
+      const said = words.slice(r.from, this.readings[i + 1]?.from ?? words.length);
+      if (!said.length) return;
+      const strip = stripReading(said.join(' '), r.text, r.used);
+      // the words as they were heard (stripReading gives them without capitals and accents)
+      const left = strip.text.split(' ').filter(Boolean);
+      for (const w of said) {
+        if (!left.length) break;
+        if (normalize(w) === left[0]) {
+          out.push(w);
+          left.shift();
+        } else if (left.join(' ').startsWith(`${normalize(w)} `)) {
+          // «I'd» is two words once written plainly
+          out.push(w);
+          left.splice(0, normalize(w).split(' ').length);
+        }
+      }
+      if (isFinal) r.used = strip.used;
+    });
+    // the sentence ended: only a reading still going (or just ended) can be in the next one
+    if (isFinal)
+      this.readings = this.echo.reading()
+        ? this.readings.slice(-1).map((r) => ({ ...r, from: 0 }))
+        : [];
+    return out.join(' ');
   }
 
   /** Chiede il permesso e accende il microfono. `false` = non si può (`onFatal` ha già detto perché). */
@@ -221,6 +268,7 @@ export class VoiceSession {
     }
     // a segment that is not «once» is said twice (normal, then slower): its words come twice
     this.echo.start(voci.map((v) => (v.once === false ? `${v.text} ${v.text}` : v.text)).join(' '));
+    this.readings.push({ from: this.words, text: this.echo.reading(), used: [] });
     this.d.onSpeaking?.(true);
     this.reading = mine;
     let i = 0;
@@ -288,13 +336,21 @@ export class VoiceSession {
 
 /**
  * `text` without its first words when they are `before` (what was already heard of this sentence); '' when there is
- * nothing after them. Counted in words: the recognizer may fix a word it had already given (case, a letter).
+ * nothing after them. Counted in words: the recognizer may fix a word it had already given (case, a letter). When it
+ * joined or split the old words («cor rect» → «correct») the count moves: then the cut is after the last old word,
+ * found one or two places away, or the first word of a quick answer would go with them.
  */
 export function afterWords(text: string, before: string): string {
   const words = text.trim().split(/\s+/).filter(Boolean);
   const old = before.trim().split(/\s+/).filter(Boolean);
   if (!old.length) return text;
-  if (words.length <= old.length) return '';
-  // the same number of words: the recognizer may have fixed one of them, but they are still the old ones
-  return words.slice(old.length).join(' ');
+  const last = normalize(old[old.length - 1]!);
+  const isLast = (n: number): boolean => {
+    const w = normalize(words[n - 1] ?? '');
+    // whole, or joined with the word before it
+    return !!w && (w === last || w === normalize(old.slice(-2).join('')));
+  };
+  const n = old.length;
+  const cut = [n, n - 1, n + 1, n - 2, n + 2].find((k) => k > 0 && isLast(k)) ?? n;
+  return words.slice(cut).join(' ');
 }

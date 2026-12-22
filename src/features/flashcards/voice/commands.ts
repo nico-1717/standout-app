@@ -182,8 +182,13 @@ export class EchoFilter {
 
   constructor(private readonly now: () => number = () => Date.now()) {}
 
+  /** the reading that was cut (or had just ended) when this one began: its last words can still arrive for a moment */
+  private cut = '';
+
   /** Si inizia a leggere questo testo. */
   start(spoken: string): void {
+    const justEnded = !this.until || this.now() < this.until - ECHO_TAIL_MS + CUT_MS;
+    this.cut = justEnded ? this.text : '';
     this.text = normalize(
       String(spoken || '')
         .replace(/<[^>]+>/g, ' ')
@@ -206,7 +211,7 @@ export class EchoFilter {
 
   /** La lettura è finita: l'eco dura ancora un attimo. */
   end(): void {
-    this.until = this.now() + 1500;
+    this.until = this.now() + ECHO_TAIL_MS;
   }
 
   private live(): boolean {
@@ -218,6 +223,13 @@ export class EchoFilter {
     if (!this.live()) return false;
     const t = normalize(heard);
     return t.length > 0 && ` ${this.text} `.includes(` ${t} `);
+  }
+
+  /** Is this a piece of the reading before this one, still on its way from the recognizer? */
+  isLeftover(heard: string): boolean {
+    if (!this.cut || this.now() - this.startedAt > ECHO_TAIL_MS) return false;
+    const t = normalize(heard);
+    return t.length > 0 && ` ${this.cut} `.includes(` ${t} `);
   }
 
   /** The text being read (or just read), while its echo can still arrive; '' when there is none. */
@@ -497,6 +509,10 @@ export function stripReading(
   return { text: out.join(' '), used: took };
 }
 
+/** how long the echo of a reading can still arrive after it ended */
+const ECHO_TAIL_MS = 1500;
+/** a reading that ended less than this before the next one: its last words may not have been heard yet */
+const CUT_MS = 500;
 const ECHO_MARGIN = 2;
 
 const ECHO_WORD_SIMILARITY = 0.75;

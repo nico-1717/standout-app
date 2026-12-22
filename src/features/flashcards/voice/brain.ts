@@ -192,8 +192,15 @@ export class VoiceBrain {
       this.early = [];
     }
     const rest = this.track(raw);
-    let action: VoiceAction | null;
-    if (this.taint) {
+    // the last words of the reading cut by the new card, still on their way: they are nobody's answer
+    if (hidden && this.echo.isLeftover(this.unspent(raw)?.alternatives[0] ?? '')) {
+      this.spent = raw.alternatives.map(normalize).filter(Boolean);
+      return null;
+    }
+    let action: VoiceAction | null = this.saidOutLoud(raw, view);
+    if (action) {
+      // the answer, said by the person: nothing else to understand
+    } else if (this.taint) {
       // the phone's voice is in this sentence: only the person's own words, and only when they are exact
       const settling = this.now() < this.settledUntil;
       if (settling && !this.newSentence) return null;
@@ -220,6 +227,21 @@ export class VoiceBrain {
       this.newSentence = false;
     }
     return action;
+  }
+
+  /**
+   * The expected answer in the new words of the person. While the answer is hidden the phone reads only the question, so
+   * these words are the person's as they are: taking «the words of the reading» out of them first lost the answer when
+   * it shares a word with something read. Not when the reading says the answer itself.
+   */
+  private saidOutLoud(raw: EngineResult, view: VoiceView): VoiceAction | null {
+    if (view.phase !== 'question' && view.phase !== 'boss-q') return null;
+    const said = this.unspent(raw)?.alternatives[0] ?? '';
+    if (!said.trim()) return null;
+    if (this.taint && saidTheAnswer(this.taint, view.expected)) return null;
+    // an exact command that is also close to the answer stays the command
+    if (this.commands.exact(said, view.phase)) return null;
+    return this.said([said], view);
   }
 
   /** Only what is exactly a command, or exactly the expected answer (the first transcript, not the echo). */
@@ -332,9 +354,12 @@ export class VoiceBrain {
 
   /**
    * The card changed in the middle of a sentence: the rest of it (the session gives only the new words) is like a
-   * new sentence for the new card: an exact command counts at once, even right after a vote.
+   * new sentence for the new card: an exact command counts at once, even right after a vote. What was read for the old
+   * card is over too: a word of this answer that is also in the last one («give up» → «gave up smoking») is the person.
    */
   newCard(): void {
+    this.taint = '';
+    this.echoUsed = { reading: '', serial: 0, used: [] };
     this.spent = [];
     this.early = [];
     this.follow.clear();
