@@ -177,6 +177,8 @@ export class EchoFilter {
   /** 0 = sta leggendo adesso */
   private until = 0;
   private startedAt = 0;
+  /** one more at every reading: the same words read again are another reading */
+  serial = 0;
 
   constructor(private readonly now: () => number = () => Date.now()) {}
 
@@ -188,6 +190,7 @@ export class EchoFilter {
         .replace(/[$\\{}_^]/g, ' '),
     );
     this.until = 0;
+    this.serial++;
     this.startedAt = this.now();
   }
 
@@ -242,6 +245,13 @@ export interface CommandSet {
   exact: (text: string, phase: Phase) => Intent | null;
   /** le frasi corte della lingua, da suggerire al microfono */
   hints: (lang: string) => string[];
+  /**
+   * What the recognizer often writes instead of a command («I swear» for «answer», «bro» for «wrong»), when it is all
+   * that was said. `words`: who uses it checks that they are not in the card's answer, where they are real words.
+   */
+  misheard: (text: string) => { intent: Intent; words: string[] } | null;
+  /** at a checkpoint: the words that sound like «boss» and «continue» («bus», «both»), written as the command */
+  checkpointWords: (text: string) => string;
   fillers: string[];
 }
 
@@ -382,7 +392,44 @@ export function buildCommands(dicts: CommandDicts, siteLang: string, vocab: bool
     return null;
   };
 
-  return { match, matchLoose, looseIntents, exact, hints, fillers };
+  const heardAs = (['risposta', 'errato'] as const).map((intent) => ({
+    intent,
+    phrases: langs.flatMap((l) => list(dicts[l]?.[`cmd_sentito_${intent}`])).map(normalize),
+  }));
+  const misheard: CommandSet['misheard'] = (text) => {
+    const words = stripFillers(normalize(text)).split(' ').filter(Boolean);
+    // said twice («bro bro») is the same word
+    const half = words.length / 2;
+    const twice =
+      words.length % 2 === 0 && words.slice(0, half).join(' ') === words.slice(half).join(' ');
+    const clean = (twice ? words.slice(0, half) : words).join(' ');
+    const hit = clean ? heardAs.find((h) => h.phrases.includes(clean)) : undefined;
+    // «i» says nothing about the card: the word that matters is «swear»
+    return hit ? { intent: hit.intent, words: clean.split(' ').filter((w) => w.length > 2) } : null;
+  };
+
+  const nearCheckpoint = new Map<string, string>();
+  for (const l of langs) {
+    for (const w of list(dicts[l]?.cmd_vicini_boss)) nearCheckpoint.set(normalize(w), 'boss');
+    for (const w of list(dicts[l]?.cmd_vicini_continua))
+      nearCheckpoint.set(normalize(w), 'continue');
+  }
+  const checkpointWords: CommandSet['checkpointWords'] = (text) =>
+    normalize(text)
+      .split(' ')
+      .map((w) => nearCheckpoint.get(w) ?? w)
+      .join(' ');
+
+  return {
+    match,
+    matchLoose,
+    looseIntents,
+    exact,
+    hints,
+    misheard,
+    checkpointWords,
+    fillers,
+  };
 }
 
 /**

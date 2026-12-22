@@ -110,6 +110,12 @@ export function setReadingVolume(v: number): void {
 
 /** Si sta già parlando? Una lettura in catena non deve fermare quella prima. */
 let busy = false;
+/**
+ * Which reading is the one speaking now. A sentence that was stopped says so a moment later, when the next one has
+ * already begun: that late word must not mark the new one as finished (it could not be stopped any more, and it went
+ * on talking after a tap on «Boss» or «Continue»).
+ */
+let current = 0;
 
 /** Dice `text` nella lingua `lang` (es. «en-GB»). `once` = una volta sola. `done` si chiama alla fine (o se non si può parlare). */
 export async function speak(
@@ -122,10 +128,18 @@ export async function speak(
     opts.done?.();
     return;
   }
+  const mine = ++current;
   try {
     // fermare costa qualche decimo di secondo su iPhone: solo se c'è davvero qualcosa che sta parlando
     if (!opts.chain && busy) void Speech.stop();
-    if (!voiceList) voiceList = await loadVoices();
+    if (!voiceList) {
+      voiceList = await loadVoices();
+      // stopped, or another reading began, while the voices were loading
+      if (mine !== current) {
+        opts.done?.();
+        return;
+      }
+    }
     // after the microphone the audio may still be set up for listening (quiet): give it back to the speaker
     if (!opts.chain) readyForSpeech();
     const voice = voiceFor(lang);
@@ -133,7 +147,7 @@ export async function speak(
     const base = { language: lang, volume: readingVolume, pitch: 1, ...(voice ? { voice } : {}) };
     busy = true;
     const finish = () => {
-      busy = false;
+      if (mine === current) busy = false;
       opts.done?.();
     };
     if (opts.once) {
@@ -152,6 +166,7 @@ export async function speak(
  * the first word (it starts, stops, and starts again).
  */
 export const stopSpeaking = (): void => {
+  current++;
   if (!busy) return;
   busy = false;
   void Speech.stop();

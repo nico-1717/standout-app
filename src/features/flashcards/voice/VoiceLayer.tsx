@@ -30,6 +30,8 @@ export interface VoiceLayerProps {
   vocab: boolean;
   /** le forme accettate della risposta (parole) */
   expected: readonly string[];
+  /** the text of the card's answer: a word of it is never taken for a command that sounds like it */
+  answer?: string;
   /** sentences the answer is said in (the card's examples): told to the microphone with the answer */
   context?: readonly string[];
   /** la carta in gioco */
@@ -91,6 +93,7 @@ export function VoiceLayer(props: VoiceLayerProps) {
         phase: latest.current.phase,
         vocab: latest.current.vocab,
         expected: latest.current.expected,
+        answer: latest.current.answer,
         card: latest.current.cardKey,
       }),
       onAction: (a) => latest.current.onAction(a),

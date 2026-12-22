@@ -134,7 +134,7 @@ describe('voice session', () => {
     s.session.stop();
   });
 
-  test('words: the right answer shows the card, and 3 seconds later it is graded correct', async () => {
+  test('words: the right answer shows the card, and a moment later it is graded correct', async () => {
     const s = setup({ vocab: true, expected: answerVariants('to give up') });
     await s.session.start();
     s.engine.say(['give up']);

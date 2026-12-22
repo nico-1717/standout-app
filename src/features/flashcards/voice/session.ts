@@ -16,7 +16,7 @@ import { EchoFilter, type CommandSet } from './commands';
 import type { Segment } from './reading';
 
 /** Nelle parole, dopo che si è sentita la risposta giusta: almeno questo tempo prima di segnarla corretta. */
-export const AUTO_GRADE_MS = 3000;
+export const AUTO_GRADE_MS = 1800;
 
 export interface SessionView extends VoiceView {
   /** la carta in gioco: se cambia, la risposta «in arrivo» non vale più */

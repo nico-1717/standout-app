@@ -92,7 +92,7 @@ import {
   useSwipeState,
 } from '@/features/flashcards/game/SwipeCard';
 import { Confetti } from '@/features/habits/Confetti';
-import { readAloud, stopReading, warmVoices } from '@/core/speech/speak';
+import { readAloud, stopReading, stopSpeaking, warmVoices } from '@/core/speech/speak';
 import { NoteSlip } from '@/features/languages/VocabCardBody';
 import { langFlag, langName } from '@/features/languages/langs';
 import { gapParts, speakable } from '@/features/languages/gap';
@@ -407,9 +407,20 @@ export default function GameScreen() {
     if (acc >= 0.8 || records.length) fx.fire(acc === 1 ? 150 : 90);
   };
 
+  /** The boss round of this checkpoint, from its first card (not from where the last one ended: it was read again). */
+  const openBoss = () => {
+    if (!ck) return;
+    // the voice stops with the tap, not when the new screen is drawn
+    stopSpeaking();
+    setBossEnd(null);
+    setBossAt({ phase: 'q', index: 0, round: 0, card: ck.cards[0] });
+    setCk({ ...ck, phase: 'boss' });
+  };
+
   /** Si chiude la pausa (o il boss) e si prosegue dove si era. */
   const proceed = () => {
     if (!ck) return;
+    stopSpeaking();
     const next = ck.next;
     setCk(null);
     fx.clear();
@@ -647,6 +658,8 @@ export default function GameScreen() {
   let voiceExpected: string[] = [];
   // the sentences the answer is said in (the card's examples, the answer in place): told to the microphone too
   let voiceContext: string[] = [];
+  // the answer of the card (or of the boss's card) on screen
+  const voiceAnswer = plainSpeech(ck ? bossCard?.reveal : current?.answer);
   const sayRightWrong = () =>
     t('fc.vg_di_corretta_sbagliata', { corretta: say('corretto'), sbagliata: say('errato') });
   if (ck?.phase === 'sheet') {
@@ -726,17 +739,20 @@ export default function GameScreen() {
     if (ck) {
       if (ck.phase === 'sheet') {
         if (a.kind === 'continue') proceed();
-        else if (a.kind === 'boss' && ck.cards.length) setCk({ ...ck, phase: 'boss' });
-      } else if (a.kind === 'reveal' || a.kind === 'reveal-read') bossControl.current?.reveal();
-      else if (a.kind === 'grade') bossControl.current?.answer(a.correct);
+        else if (a.kind === 'boss' && ck.cards.length) openBoss();
+      } else if (a.kind === 'reveal') bossControl.current?.reveal();
+      else if (a.kind === 'grade') {
+        // never a vote on a card whose answer is still hidden
+        if (bossAt.phase === 'a') bossControl.current?.answer(a.correct);
+      }
       // at the end, with some missed: «boss» plays them again
       else if (a.kind === 'boss') bossControl.current?.again();
       else if (a.kind === 'continue') proceed();
       return;
     }
     if (!current) return;
-    if (a.kind === 'reveal' || a.kind === 'reveal-read') setShown(true);
-    else if (a.kind === 'grade') vote(current, a.correct ? 'correct' : 'wrong');
+    if (a.kind === 'reveal') setShown(true);
+    else if (a.kind === 'grade' && shown) vote(current, a.correct ? 'correct' : 'wrong');
   };
 
   const label = (it: Item) => t(it.isChild ? 'fc.gm_sottoconcetto' : 'fc.gm_concetto_principale');
@@ -769,6 +785,9 @@ export default function GameScreen() {
     const k = Math.max(1, Math.ceil(to / Math.max(1, everyNow)));
     setErrorsRange(null);
     sound('tap');
+    const cards = bossCards(kit, game, errorsBoss.missed);
+    setBossEnd(null);
+    setBossAt({ phase: 'q', index: 0, round: 0, card: cards[0] });
     setCk({
       due: { k, from, to, end: false },
       count: checkpointCount(total, everyNow, k),
@@ -777,7 +796,7 @@ export default function GameScreen() {
       records: [],
       next: pos,
       phase: 'boss',
-      cards: bossCards(kit, game, errorsBoss.missed),
+      cards,
     });
   };
 
@@ -1549,7 +1568,7 @@ export default function GameScreen() {
             onContinue={proceed}
             onBoss={() => {
               sound('tap');
-              setCk({ ...ck, phase: 'boss' });
+              openBoss();
             }}
           />
           <BossSheet
@@ -1595,6 +1614,7 @@ export default function GameScreen() {
         vocab={kit.vocab}
         expected={voiceExpected}
         context={voiceContext}
+        answer={voiceAnswer}
         cardKey={
           ck?.phase === 'boss'
             ? `boss:${ck.due.k}:${bossAt.round}:${bossAt.index}`

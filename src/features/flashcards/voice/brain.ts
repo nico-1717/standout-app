@@ -23,8 +23,6 @@ export type VoiceAction =
   | { kind: 'grade'; correct: boolean }
   | { kind: 'continue' }
   | { kind: 'boss' }
-  /** parole: «corretto/errato» detto prima di vedere la risposta → solo mostrarla e leggerla */
-  | { kind: 'reveal-read' }
   /** parole: ha detto la risposta giusta → mostrarla, leggerla, poi dare «corretto» */
   | { kind: 'said-answer' };
 
@@ -34,6 +32,8 @@ export interface VoiceView {
   vocab: boolean;
   /** le forme accettate della risposta (parole, domanda in corso) */
   expected: readonly string[];
+  /** the text of the card's answer: its own words («swear», «bro») are never taken for a command */
+  answer?: string;
   /** the answer was said right and an automatic «correct» is coming (on a card it is the phase 'auto-ok') */
   autoVote?: boolean;
 }
@@ -71,16 +71,15 @@ export const INTERIM_MAX_WORDS = 3;
 export function allowedIntents(phase: Phase, vocab: boolean): readonly Intent[] {
   switch (phase) {
     case 'question':
-      // nelle parole «corretto/errato» a carta chiusa non danno il voto: rivelano (vedi `toAction`)
-      return ['ripeti', 'risposta', 'corretto', 'errato'];
+    case 'boss-q':
+      // before the answer is shown «correct» and «wrong» do nothing at all, in the boss too (Nico, 22/12/2026): a card
+      // cannot be voted without having seen its answer
+      return ['ripeti', 'risposta'];
     case 'answer':
     case 'auto-ok':
       return ['ripeti', 'corretto', 'errato'];
     case 'ck':
       return ['ripeti', 'continua', 'boss'];
-    case 'boss-q':
-      // as on the website: in the boss a vote counts even before the answer is shown (it opens it and moves on)
-      return ['ripeti', 'risposta', 'corretto', 'errato'];
     case 'boss-a':
       return ['ripeti', 'corretto', 'errato'];
     default:
@@ -89,7 +88,7 @@ export function allowedIntents(phase: Phase, vocab: boolean): readonly Intent[] 
   }
 }
 
-function toAction(intent: Intent, view: VoiceView): VoiceAction | null {
+function toAction(intent: Intent): VoiceAction {
   switch (intent) {
     case 'ripeti':
       return { kind: 'repeat' };
@@ -101,8 +100,6 @@ function toAction(intent: Intent, view: VoiceView): VoiceAction | null {
       return { kind: 'boss' };
     case 'corretto':
     case 'errato':
-      if (view.vocab && view.phase === 'question') return { kind: 'reveal-read' };
-      // in the boss a vote counts even before the answer is shown
       return { kind: 'grade', correct: intent === 'corretto' };
   }
 }
@@ -134,7 +131,16 @@ export class VoiceBrain {
    */
   private taint = '';
   /** the words of the reading that the sentences before already took (each is taken once) */
-  private echoUsed: { reading: string; used: boolean[] } = { reading: '', used: [] };
+  private echoUsed: { reading: string; serial: number; used: boolean[] } = {
+    reading: '',
+    serial: 0,
+    used: [],
+  };
+  /**
+   * What was heard of this sentence while the answer was still hidden. If the answer is then opened (with a tap) the
+   * recognizer sends those words again: a «wrong» said before seeing the answer must not vote it after.
+   */
+  private early: string[] = [];
   /** the vote that started the wait: its words, said again in that time, are the recognizer repeating it */
   private settleIntent: Intent | null = null;
 
@@ -157,6 +163,7 @@ export class VoiceBrain {
       }
       // a new sentence: the old words are gone (the wait after a vote stays, but see `act`)
       this.spent = [];
+      this.early = [];
       this.follow.clear();
       this.newSentence = true;
       this.taint = '';
@@ -170,10 +177,20 @@ export class VoiceBrain {
     return this.act(raw);
   }
 
-  private act(raw: EngineResult): VoiceAction | null {
+  private act(heard: EngineResult): VoiceAction | null {
     const view = this.view();
     const allowed = allowedIntents(view.phase, view.vocab);
     if (!allowed.length) return null;
+    // over the voice that reads the checkpoint, «boss» often arrives as «bus» or «both»
+    const raw =
+      view.phase === 'ck'
+        ? { ...heard, alternatives: heard.alternatives.map(this.commands.checkpointWords) }
+        : heard;
+    const hidden = view.phase === 'question' || view.phase === 'boss-q';
+    if (!hidden && this.early.length) {
+      this.spent = this.early;
+      this.early = [];
+    }
     const rest = this.track(raw);
     let action: VoiceAction | null;
     if (this.taint) {
@@ -193,7 +210,9 @@ export class VoiceBrain {
       if (!r) return null;
       action = this.decide(r, rest, view, allowed);
     }
+    if (!action && hidden) this.early = raw.alternatives.map(normalize).filter(Boolean);
     if (!action || !this.fresh(action)) return null;
+    this.early = [];
     this.spent = raw.alternatives.map(normalize).filter(Boolean);
     if (action.kind === 'grade') {
       this.settledUntil = this.now() + GRADE_SETTLE_MS;
@@ -217,9 +236,42 @@ export class VoiceBrain {
       if (!intent) continue;
       // the vote just taken, again: the recognizer repeating it (also as «ron» for «wrong»), not a new command
       if (intent === this.settleIntent) return null;
-      if (allowed.includes(intent)) return toAction(intent, view);
+      if (allowed.includes(intent)) return toAction(intent);
     }
-    return this.said([first], view);
+    const said = this.said([first], view);
+    if (said) return said;
+    const alike = this.alike(first, view, allowed);
+    return alike && alike !== this.settleIntent ? toAction(alike) : null;
+  }
+
+  /** The words of the card's answer: said, they are the answer and not a command that sounds like them. */
+  private inAnswer(words: readonly string[], view: VoiceView): boolean {
+    const own = ` ${[view.answer ?? '', ...view.expected].map(normalize).join(' ')} `;
+    return words.some((w) => own.includes(` ${w} `));
+  }
+
+  /** «I swear» is «answer» and «bro» is «wrong», when it is all that was said and it is not in the card's answer. */
+  private alike(text: string, view: VoiceView, allowed: readonly Intent[]): Intent | null {
+    const m = this.commands.misheard(text);
+    if (!m || !allowed.includes(m.intent) || this.inAnswer(m.words, view)) return null;
+    // the answer was said right and its «correct» is coming: only a real «wrong» turns it round
+    if (m.intent === 'errato' && (view.phase === 'auto-ok' || view.autoVote)) return null;
+    return m.intent;
+  }
+
+  /** The loose match of a text, unless its sound-alike is a real word of the card's answer. */
+  private loose(
+    text: string,
+    intents: readonly Intent[],
+    view: VoiceView,
+    allowed: readonly Intent[],
+  ): Match | null {
+    const m = this.commands.misheard(text);
+    if (m && this.inAnswer(m.words, view)) return null;
+    return this.commands.matchLoose(
+      text,
+      intents.filter((i) => allowed.includes(i)),
+    );
   }
 
   /**
@@ -232,7 +284,12 @@ export class VoiceBrain {
     allowed: readonly Intent[],
     settling: boolean,
   ): VoiceAction | null {
-    const before = this.echoUsed.reading === this.taint ? this.echoUsed.used : [];
+    // (the same sentence read a second time — two boss rounds that end alike — is a new reading: nothing taken yet)
+    const live = this.echo.reading() === this.taint;
+    const before =
+      this.echoUsed.reading === this.taint && (!live || this.echoUsed.serial === this.echo.serial)
+        ? this.echoUsed.used
+        : [];
     // At a checkpoint / the end of a boss round the reading says the commands itself («say boss … or continue»).
     // When nothing of this reading has come in (the phone does not hear its own voice), a sentence that is exactly
     // «boss» or «continue» is the person, said over the voice: it counts at once, as Nico asked.
@@ -240,16 +297,17 @@ export class VoiceBrain {
       const whole = normalize(r.alternatives[0] ?? '');
       const intent = whole ? this.commands.exact(whole, view.phase) : null;
       if (intent && allowed.includes(intent) && !(settling && intent === this.settleIntent))
-        return toAction(intent, view);
+        return toAction(intent);
     }
     // the reading being read now: only the words the voice has reached; an earlier one: all of it was said
-    const spoken = this.echo.reading() === this.taint ? this.echo.spokenWords() : Infinity;
+    const spoken = live ? this.echo.spokenWords() : Infinity;
     // at a checkpoint the reading says «boss» and «continue» too: alone, those are the person's (Nico, 20/12/2026)
     const guarded =
       view.phase === 'ck' ? (w: string) => this.commands.exact(w, view.phase) !== null : undefined;
     const strip = stripReading(r.alternatives[0] ?? '', this.taint, before, spoken, guarded);
     // a sentence that ended keeps the reading's words it took: the next sentence cannot take them again
-    if (r.isFinal) this.echoUsed = { reading: this.taint, used: strip.used };
+    if (r.isFinal)
+      this.echoUsed = { reading: this.taint, serial: this.echo.serial, used: strip.used };
     const mine = strip.text;
     if (!mine) return null;
     const words = mine.split(' ');
@@ -259,7 +317,7 @@ export class VoiceBrain {
       const intent = this.commands.exact(words.slice(-k).join(' '), view.phase);
       if (!intent || !allowed.includes(intent)) continue;
       if (settling && intent === this.settleIntent) return null;
-      return toAction(intent, view);
+      return toAction(intent);
     }
     if (settling) return this.said([mine], view);
     // the last words as a sentence of their own (what the person said after the reading), then all that is left
@@ -278,6 +336,7 @@ export class VoiceBrain {
    */
   newCard(): void {
     this.spent = [];
+    this.early = [];
     this.follow.clear();
     this.newSentence = true;
   }
@@ -285,6 +344,7 @@ export class VoiceBrain {
   /** A new listening session starts: what was said before is gone from the transcript. */
   newSession(): void {
     this.spent = [];
+    this.early = [];
     this.follow.clear();
     this.settledUntil = 0;
     this.sentenceDone = false;
@@ -356,7 +416,10 @@ export class VoiceBrain {
         const piece = words.slice(-k).join(' ');
         if (this.echo.isEcho(piece)) continue;
         const intent = this.commands.exact(piece, view.phase);
-        if (intent && allowed.includes(intent)) return toAction(intent, view);
+        if (intent && allowed.includes(intent)) return toAction(intent);
+        // «… I swear» at the end is «answer»; «… bro» at the end is not a vote («correct, bro»)
+        const alike = k > 1 ? this.alike(piece, view, allowed) : null;
+        if (alike === 'risposta') return toAction(alike);
       }
     }
     return null;
@@ -403,7 +466,7 @@ export class VoiceBrain {
       (m.loose || m.score < EXACT_SCORE)
     )
       return null;
-    return toAction(m.intent, view);
+    return toAction(m.intent);
   }
 
   private said(alts: readonly string[], view: VoiceView): VoiceAction | null {
@@ -427,12 +490,14 @@ export class VoiceBrain {
     const command = this.commandOf(best, allowed, view);
     if (command) return command;
     if (said) return said;
+    const alike = this.alike(heard[0]!, view, allowed);
+    if (alike) return toAction(alike);
     // niente di netto: l'ascolto «largo» (suoni vicini), ma mai su quello che è solo la voce che legge
     const loose = this.commands.looseIntents(view.phase).filter((i) => allowed.includes(i));
     if (!loose.length) return null;
     for (const a of heard) {
       if (this.echo.isWideEcho(a)) continue;
-      const m = this.commands.matchLoose(a, loose);
+      const m = this.loose(a, loose, view, allowed);
       const action = this.commandOf(m, allowed, view);
       if (action) return action;
     }
@@ -458,9 +523,11 @@ export class VoiceBrain {
     }
     const said = this.said([first], view);
     if (said) return said;
+    const alike = this.alike(first, view, allowed);
+    if (alike) return toAction(alike);
     const loose = this.commands.looseIntents(view.phase).filter((i) => allowed.includes(i));
     if (loose.length && !this.echo.isWideEcho(first)) {
-      const m = this.commands.matchLoose(first, loose);
+      const m = this.loose(first, loose, view, allowed);
       if (m && m.score >= INTERIM_LOOSE_SCORE) return this.commandOf(m, allowed, view);
     }
     return null;

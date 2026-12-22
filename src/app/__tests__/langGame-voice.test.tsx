@@ -154,7 +154,7 @@ describe('words by voice', () => {
     expect(screen.getByText('courir')).toBeTruthy();
   });
 
-  test('a wrong word is ignored; "correct" before seeing the answer only shows it', async () => {
+  test('a wrong word is ignored; "correct" and "wrong" before seeing the answer do nothing; "I swear" shows it', async () => {
     const { games, game } = started();
     await render(wrap(<GameScreen />));
     await fireEvent.press(screen.getByTestId('fcg-voice'));
@@ -164,12 +164,18 @@ describe('words by voice', () => {
     await say('take off');
     expect(screen.queryByTestId('fcg-answer')).toBeNull();
     await say('correct');
+    await wait(5000);
+    await say('wrong');
+    expect(screen.queryByTestId('fcg-answer')).toBeNull();
+    expect(games.tally(game)).toMatchObject({ correct: 0, wrong: 0 });
+    await wait(5000);
+    await say('I swear');
     expect(screen.getByTestId('fcg-answer')).toBeTruthy();
     await finishReading();
     await wait(5000);
     expect(games.tally(game)).toMatchObject({ correct: 0, wrong: 0 }); // niente voto d'ufficio
 
-    await say('wrong');
+    await say('bro');
     expect(games.tally(game)).toMatchObject({ correct: 0, wrong: 1 });
   });
 

@@ -121,8 +121,9 @@ describe('voice game brain', () => {
     s.echo.end();
     s.wait(1000);
     expect(s.say('wrong')).toBeNull(); // ancora dentro la coda dell'eco
+    // …and with the answer still hidden the person's own «wrong» does nothing either
     s.wait(1000);
-    expect(s.say('wrong')).toEqual({ kind: 'grade', correct: false });
+    expect(s.say('wrong')).toBeNull();
   });
 
   test('loose sounds count only where they are allowed, and not as echo', () => {
@@ -312,11 +313,30 @@ describe('voice game brain: words (vocabulary)', () => {
     expect(s.say('take off')).toBeNull();
   });
 
-  test('"correct" before seeing the answer only reveals it', () => {
-    const s = setup({ vocab: true, expected });
-    expect(s.say('correct')).toEqual({ kind: 'reveal-read' });
-    const w = setup({ vocab: true, expected });
-    expect(w.say('wrong')).toEqual({ kind: 'reveal-read' });
+  test('«correct» and «wrong» before seeing the answer do nothing, on every card and in the boss', () => {
+    for (const phase of ['question', 'boss-q'] as const)
+      for (const vocab of [true, false])
+        for (const word of ['correct', 'wrong', 'sbagliato', 'bro', 'i got it', 'rong']) {
+          const at = [phase, vocab, word];
+          expect([...at, setup({ phase, vocab, expected }).say(word)]).toEqual([...at, null]);
+          expect([...at, setup({ phase, vocab, expected }).part(word)]).toEqual([...at, null]);
+        }
+  });
+
+  test('a «wrong» said before the answer is opened with a tap does not vote it after', () => {
+    const s = setup({ phase: 'boss-q', vocab: true, expected });
+    expect(s.part('wrong')).toBeNull();
+    s.state.phase = 'boss-a';
+    s.state.expected = [];
+    expect(s.part('wrong')).toBeNull();
+    // the person says it again, now that the answer is there
+    expect(s.say('wrong wrong')).toEqual({ kind: 'grade', correct: false });
+  });
+
+  test('«wrong, answer» with the answer hidden shows it', () => {
+    const s = setup({ phase: 'boss-q', vocab: true, expected });
+    expect(s.part('wrong')).toBeNull();
+    expect(s.part('wrong answer')).toEqual({ kind: 'reveal' });
   });
 
   test('once the answer is on screen the grade is a real grade', () => {
@@ -337,22 +357,65 @@ describe('voice game brain: words (vocabulary)', () => {
 });
 
 describe('voice game brain: the boss round, as on the website', () => {
-  test('a word boss: the right word shows it (and counts it), «correct» / «wrong» vote at once', () => {
+  test('a word boss: the right word shows it (and counts it), «answer» shows it', () => {
     const s = setup({
       phase: 'boss-q',
       vocab: true,
       expected: answerVariants('to look forward to'),
     });
     expect(s.say('look forward to')).toEqual({ kind: 'said-answer' });
-    const v = setup({ phase: 'boss-q', vocab: true, expected: ['apple'] });
-    expect(v.say('wrong')).toEqual({ kind: 'grade', correct: false });
     const r = setup({ phase: 'boss-q', vocab: true, expected: ['apple'] });
     expect(r.say('answer')).toEqual({ kind: 'reveal' });
   });
 
-  test('a study boss: «correct» before the answer votes too', () => {
-    const s = setup({ phase: 'boss-q', vocab: false });
+  test('the vote counts once the answer is shown', () => {
+    const s = setup({ phase: 'boss-a', vocab: true });
     expect(s.say('correct')).toEqual({ kind: 'grade', correct: true });
+  });
+});
+
+describe('voice game brain: what the microphone writes for a command', () => {
+  test('«I swear» is «answer», on every card and in the boss', () => {
+    for (const phase of ['question', 'boss-q'] as const)
+      for (const vocab of [true, false]) {
+        const s = { phase, vocab, expected: vocab ? ['apple'] : [], answer: 'apple' };
+        expect(setup(s).say('I swear')).toEqual({ kind: 'reveal' });
+        expect(setup(s).part('I swear')).toEqual({ kind: 'reveal' });
+      }
+    const long = setup({ phase: 'question', vocab: true, expected: ['apple'] });
+    expect(long.say('uhm i really do not remember I swear')).toEqual({ kind: 'reveal' });
+  });
+
+  test('«bro» is «wrong» once the answer is shown', () => {
+    for (const phase of ['answer', 'boss-a'] as const) {
+      expect(setup({ phase }).say('bro')).toEqual({ kind: 'grade', correct: false });
+      expect(setup({ phase }).say('bro bro')).toEqual({ kind: 'grade', correct: false });
+      // it is not a vote inside another sentence, and never against a «correct»
+      expect(setup({ phase }).say('correct bro')).toEqual({ kind: 'grade', correct: true });
+      expect(setup({ phase }).say('come on bro this is easy')).toBeNull();
+    }
+    // the answer said right is about to be marked correct
+    expect(setup({ phase: 'auto-ok', vocab: true }).say('bro')).toBeNull();
+  });
+
+  test('not when the word is in the answer of the card', () => {
+    const swear = {
+      vocab: true,
+      expected: answerVariants('to swear an oath'),
+      answer: 'to swear an oath',
+    };
+    expect(setup({ phase: 'question', ...swear }).say('I swear')).toBeNull();
+    expect(setup({ phase: 'question', answer: 'People swear in court' }).say('I swear')).toBeNull();
+    expect(setup({ phase: 'answer', answer: 'bro, mate' }).say('bro')).toBeNull();
+    // the right answer is still the right answer
+    const s = setup({ phase: 'question', vocab: true, expected: answerVariants('to swear') });
+    expect(s.say('I swear')).toEqual({ kind: 'said-answer' });
+  });
+
+  test('they are not suggested to the microphone', () => {
+    const hints = buildCommands(dicts, 'en', true).hints('en-US');
+    expect(hints).not.toContain('i swear');
+    expect(hints).not.toContain('bro');
   });
 });
 
@@ -455,6 +518,44 @@ describe("voice game brain: the phone's voice in the same sentence (one long lis
     );
     e.wait(2500);
     expect(e.say('checkpoint 3 78 percent 2 to review say boss to')).toBeNull();
+  });
+
+  test('over the voice «boss» heard as «bus» or «both», «continue» as «continued», count too', () => {
+    const text =
+      'Checkpoint 3. 78 percent, 2 to review. Say boss to practise them now, or continue.';
+    for (const [heard, kind] of [
+      ['bus', 'boss'],
+      ['both', 'boss'],
+      ['continued', 'continue'],
+    ] as const) {
+      const s = setup({ phase: 'ck' });
+      s.echo.start(text);
+      s.wait(1200);
+      expect([heard, s.part(`checkpoint 3 78 percent ${heard}`)]).toEqual([heard, { kind }]);
+    }
+    // the voice's own words, heard the same wrong way, are still its echo
+    const e = setup({ phase: 'ck' });
+    e.echo.start(text);
+    e.wait(6000);
+    expect(
+      e.say('checkpoint 3 78 percent 2 to review say bus to practise them now or continued'),
+    ).toBeNull();
+  });
+
+  test('two boss rounds that end with the same words: the second reading is not taken for the person', () => {
+    const s = setup({ phase: 'ck' });
+    const text = '3 out of 5. Say boss to try the missed ones again, or continue.';
+    const heard = '3 out of 5 say boss to try the missed ones again or continue';
+    s.echo.start(text);
+    s.wait(6000);
+    expect(s.say(heard)).toBeNull();
+    s.echo.end();
+    s.wait(20000);
+    s.echo.start(text);
+    s.wait(6000);
+    expect(s.say(heard)).toBeNull();
+    s.wait(300);
+    expect(s.say('boss')).toEqual({ kind: 'boss' });
   });
 
   test('«continue» while the boss result is read', () => {
