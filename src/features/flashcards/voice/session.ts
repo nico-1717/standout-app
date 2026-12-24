@@ -46,6 +46,8 @@ export interface SessionDeps {
 
 /** the longest wait for the end of a reading before the microphone takes the new card's words anyway */
 export const MAX_TUNE_WAIT_MS = 8000;
+/** the longest a new card waits to be read while the microphone reopens */
+export const MAX_OPEN_WAIT_MS = 1000;
 
 export class VoiceSession {
   private readonly echo: EchoFilter;
@@ -60,6 +62,9 @@ export class VoiceSession {
   private pendingTune = false;
   private tuneTimer: ReturnType<typeof setTimeout> | null = null;
   private last: Segment[] = [];
+  /** a new card's reading, waiting for the microphone that is reopening */
+  private gate: (() => void) | null = null;
+  private gateTimer: ReturnType<typeof setTimeout> | null = null;
   /** c'è una risposta giusta sentita e un «corretto» in arrivo */
   private auto: { card: string; since: number } | null = null;
   private autoTimer: ReturnType<typeof setTimeout> | null = null;
@@ -112,6 +117,7 @@ export class VoiceSession {
           }
           this.listenerState = s;
           d.onState?.(s);
+          if (s === 'listening') this.openGate();
         },
         onFatal: (why) => {
           this.halt();
@@ -205,6 +211,61 @@ export class VoiceSession {
    * is told the expected answer first — that is where the transcript must be precise. Otherwise the commands' language.
    */
   tune(lang: string, expected: readonly string[], context: readonly string[] = []): void {
+    this.aim(lang, expected, context);
+    if (this.stopped) return;
+    // reopening the microphone while the card is being read makes iPhone's voice stumble: wait for the end of it
+    if (this.reading === this.token && this.reading !== 0) {
+      this.pendingTune = true;
+      if (!this.tuneTimer) this.tuneTimer = setTimeout(() => this.applyTune(), MAX_TUNE_WAIT_MS);
+      return;
+    }
+    this.applyTune();
+  }
+
+  /**
+   * A new card is on screen. If the microphone has to be reopened (another language, or it is time to renew it) it is
+   * done NOW, before the card is read: the phone's voice is not cut, and when the person speaks it is listening.
+   */
+  card(o: {
+    lang: string;
+    expected: readonly string[];
+    context?: readonly string[];
+    script: readonly Segment[];
+  }): void {
+    this.aim(o.lang, o.expected, o.context ?? []);
+    if (this.stopped) return;
+    this.closeGate();
+    // the reading of the old card is over
+    const mine = ++this.token;
+    this.reading = 0;
+    this.d.stopSpeaking();
+    const reopening = this.applyTune() || this.listener.freshen();
+    if (!reopening) {
+      this.read(o.script);
+      return;
+    }
+    this.d.onSpeaking?.(false);
+    this.last = [...o.script];
+    this.gate = () => {
+      if (mine === this.token) this.read(o.script);
+    };
+    this.gateTimer = setTimeout(() => this.openGate(), MAX_OPEN_WAIT_MS);
+  }
+
+  private openGate(): void {
+    const go = this.gate;
+    this.closeGate();
+    go?.();
+  }
+
+  private closeGate(): void {
+    this.gate = null;
+    if (this.gateTimer) clearTimeout(this.gateTimer);
+    this.gateTimer = null;
+  }
+
+  /** The language and the words to listen for, from now on. */
+  private aim(lang: string, expected: readonly string[], context: readonly string[]): void {
     const answer = expected.filter((v) => v.split(' ').length <= 4).slice(0, 20);
     const commands = this.d.commands.hints(lang);
     // the card's example sentences: the answer heard inside its own sentence is written right more often
@@ -218,21 +279,14 @@ export class VoiceSession {
       .filter((h, i, a) => a.indexOf(h) === i)
       .slice(0, 100);
     this.tuned = { lang, hints };
-    if (this.stopped) return;
-    // reopening the microphone while the card is being read makes iPhone's voice stumble: wait for the end of it
-    if (this.reading === this.token && this.reading !== 0) {
-      this.pendingTune = true;
-      if (!this.tuneTimer) this.tuneTimer = setTimeout(() => this.applyTune(), MAX_TUNE_WAIT_MS);
-      return;
-    }
-    this.applyTune();
   }
 
-  private applyTune(): void {
+  /** `true` = the microphone is being reopened. */
+  private applyTune(): boolean {
     this.pendingTune = false;
     if (this.tuneTimer) clearTimeout(this.tuneTimer);
     this.tuneTimer = null;
-    if (!this.stopped) this.listener.retune(this.tuned.lang, this.tuned.hints);
+    return !this.stopped && this.listener.retune(this.tuned.lang, this.tuned.hints);
   }
 
   stop(): void {
@@ -243,6 +297,7 @@ export class VoiceSession {
 
   private halt(): void {
     this.stopped = true;
+    this.closeGate();
     if (this.tuneTimer) clearTimeout(this.tuneTimer);
     this.tuneTimer = null;
     this.token++;

@@ -30,7 +30,7 @@ const noop = () => {};
  *
  * Dictation listens to one sentence and reopens. The hands-free game uses one long («continuous») session on iPhone:
  * since iOS 18 every sentence comes back on its own, and nothing is lost while the microphone reopens; the session is
- * renewed every 50 seconds and at every new card.
+ * renewed before Apple's limit of a minute, between two cards.
  */
 
 export type FatalReason = 'permission' | 'unsupported';
@@ -262,16 +262,23 @@ export interface ListenerTiming {
   refreshMs: number;
   /** ...and after this long anyway, quiet or not */
   hardRefreshMs: number;
+  /** between two cards a session this old is renewed already: it must not come due while a card waits for an answer */
+  betweenMs: number;
+  /** the pause before reopening a session closed on purpose, or after a sentence: as short as it can be */
+  reopenMs: number;
   /** this long below `quietLevel` is a quiet moment (nobody speaking, nothing being read): a good time to renew */
   quietMs: number;
   quietLevel: number;
   /** not a sound from the microphone for this long, in a long session: the audio stopped under it */
   deafMs: number;
+  /** ...and still nothing after this: the sounds that waited while the app was busy have arrived by now */
+  deafSureMs: number;
   /** a session closed by hand that does not say it ended within this long is taken as ended */
   endWaitMs: number;
-  /** the audio stopped this many times in `deathWindowMs`: back to one sentence at a time for this game */
+  /** the audio stopped this many times in `deathWindowMs`: one sentence at a time for `fallbackMs` */
   deathsToFallback: number;
   deathWindowMs: number;
+  fallbackMs: number;
 }
 
 export const DEFAULT_TIMING: ListenerTiming = {
@@ -282,12 +289,16 @@ export const DEFAULT_TIMING: ListenerTiming = {
   stormPauseMs: 2000,
   refreshMs: 45000,
   hardRefreshMs: 57000,
+  betweenMs: 20000,
+  reopenMs: 30,
   quietMs: 600,
   quietLevel: 2,
   deafMs: 2500,
+  deafSureMs: 400,
   endWaitMs: 1000,
   deathsToFallback: 2,
   deathWindowMs: 90000,
+  fallbackMs: 120000,
 };
 
 /**
@@ -319,8 +330,12 @@ export class Listener {
   private quietSince = 0;
   /** when the audio stopped under a long session (recent ones) */
   private deaths: number[] = [];
-  /** the long session failed here: one sentence at a time until the end of this game */
-  private longOff = false;
+  /** the long session failed here: one sentence at a time until then */
+  private longOffUntil = 0;
+  /** when the session running now began */
+  private openedAt = 0;
+  /** closed on purpose: reopened at once */
+  private quick = false;
   /** a session closed by hand was taken as ended: its late «end» must not close the next one */
   private ignoreEndUntil = 0;
 
@@ -360,6 +375,7 @@ export class Listener {
     this.unsub = [
       this.engine.onStart(() => {
         this.running = true;
+        this.openedAt = this.now();
         this.set('listening');
         if (this.longSession()) {
           // renewed before Apple closes it, at a quiet moment (never in the middle of a sentence)
@@ -400,15 +416,17 @@ export class Listener {
         // a session that ended after a sentence is a healthy one: it does not count towards the «too many
         // reopenings» pause (as on the website, which reopens at once). Otherwise the voice reading the card, heard
         // sentence by sentence, used up the reopenings and the microphone paused just when the person spoke.
+        const soon = this.heardSome || this.quick;
         if (this.heardSome) this.starts.pop();
         this.heardSome = false;
+        this.quick = false;
         if (this.wanted && this.once) {
           // una frase sola: finita quella, si smette
           this.end();
           this.hooks.onEnded?.();
         } else if (this.wanted) {
           this.set('starting');
-          this.schedule(this.timing.restartMs);
+          this.schedule(soon ? this.timing.reopenMs : this.timing.restartMs);
         }
       }),
     ];
@@ -419,9 +437,9 @@ export class Listener {
 
   /**
    * Cambia la lingua o le frasi attese (a new card: its answer): they count from the next session, so this one is
-   * closed and reopened at once.
+   * closed and reopened at once. `true` = it is being reopened.
    */
-  retune(lang: string, hints: string[]): void {
+  retune(lang: string, hints: string[]): boolean {
     const langChanged = lang !== this.lang;
     const changed =
       langChanged ||
@@ -429,10 +447,10 @@ export class Listener {
       hints.some((h, i) => h !== this.hints[i]);
     this.lang = lang;
     this.hints = hints;
-    if (!changed || !this.wanted) return;
+    if (!changed || !this.wanted) return false;
     if (this.engine.update) {
       this.engine.update(lang, hints);
-      return;
+      return false;
     }
     // the phone's recognizer: a new language needs a new session at once. Not for the same language of another
     // country (the cards in en-GB, the commands in en-US): the reopen cut the first words said (the «boss» at a
@@ -440,10 +458,23 @@ export class Listener {
     const sameLanguage = lang.slice(0, 2).toLowerCase() === this.openLang.slice(0, 2).toLowerCase();
     if (langChanged && this.running && !sameLanguage) {
       this.closeAndReopen();
-      return;
+      return true;
     }
     // new words (the new card's answer) never reopen the microphone: closing it between cards made the first word
     // after the card get lost. They are used from the next session (the next sentence, or the periodic renewal).
+    return false;
+  }
+
+  /**
+   * Between two cards nobody is speaking: the moment to renew a long session that would soon have to be. Left to the
+   * first quiet moment, it closed just after a card was shown, while the person was thinking, and the first words of
+   * the answer were lost (Nico, 24/12/2026). `true` = it is being reopened.
+   */
+  freshen(): boolean {
+    if (!this.running || !this.longSession()) return false;
+    if (this.now() - this.openedAt < this.timing.betweenMs) return false;
+    this.closeAndReopen();
+    return true;
   }
 
   /** A long session on the phone's recognizer (not an engine that never ends by itself). */
@@ -473,15 +504,26 @@ export class Listener {
     if (!this.engine.onVolume) return;
     if (this.deafTimer) clearTimeout(this.deafTimer);
     this.deafTimer = setTimeout(() => {
-      this.deafTimer = null;
-      if (!this.running || !this.longSession()) return;
-      // not a sound for seconds: the audio stopped under the session. Twice in a short time: the long session does
-      // not work on this phone now, so back to one sentence at a time (it always works) until the end of the game.
-      const t = this.now();
-      this.deaths = [...this.deaths.filter((d) => t - d < this.timing.deathWindowMs), t];
-      if (this.deaths.length >= this.timing.deathsToFallback) this.longOff = true;
-      this.closeAndReopen();
+      // the app itself may have been busy: the sounds waiting in the queue get their turn before it is decided
+      this.deafTimer = setTimeout(() => this.deaf(), this.timing.deafSureMs);
     }, this.timing.deafMs);
+  }
+
+  /**
+   * Not a sound for seconds: the audio stopped under the session. Twice in a short time: the long session does not
+   * work on this phone now, so one sentence at a time (it always works, but it closes after every sentence) for a
+   * while; then the long one is tried again.
+   */
+  private deaf(): void {
+    this.deafTimer = null;
+    if (!this.running || !this.longSession()) return;
+    const t = this.now();
+    this.deaths = [...this.deaths.filter((d) => t - d < this.timing.deathWindowMs), t];
+    if (this.deaths.length >= this.timing.deathsToFallback) {
+      this.longOffUntil = t + this.timing.fallbackMs;
+      this.deaths = [];
+    }
+    this.closeAndReopen();
   }
 
   /** Close the session and open a new one; if it does not say it ended, take it as ended. */
@@ -489,6 +531,7 @@ export class Listener {
     if (!this.running) return;
     this.refreshDue = false;
     this.clearRefresh();
+    this.quick = true;
     this.engine.abort();
     if (!this.running || !this.wanted) return;
     this.endWait = setTimeout(() => {
@@ -496,9 +539,10 @@ export class Listener {
       if (!this.running || !this.wanted) return;
       this.running = false;
       this.heardSome = false;
+      this.quick = false;
       this.ignoreEndUntil = this.now() + 3000;
       this.set('starting');
-      this.schedule(this.timing.restartMs);
+      this.schedule(this.timing.reopenMs);
     }, this.timing.endWaitMs);
   }
 
@@ -509,7 +553,8 @@ export class Listener {
    * at a time. Dictation always listens one sentence at a time.
    */
   private continuous(): boolean {
-    const long = !!this.engine.keepsAlive || (!!this.engine.longSessions && !this.longOff);
+    const long =
+      !!this.engine.keepsAlive || (!!this.engine.longSessions && this.now() >= this.longOffUntil);
     return long && (this.hooks.purpose ?? 'commands') === 'commands' && !this.once;
   }
 

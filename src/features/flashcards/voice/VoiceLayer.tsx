@@ -120,13 +120,24 @@ export function VoiceLayer(props: VoiceLayerProps) {
 
   // c'è qualcosa di nuovo da leggere (altra carta, risposta mostrata, pausa…)
   const first = useRef(true);
+  const lastCard = useRef('');
   useEffect(() => {
     if (!active) return;
+    const p = latest.current;
+    const newCard = p.cardKey !== lastCard.current;
+    lastCard.current = p.cardKey;
     if (first.current) {
       first.current = false;
       return;
     }
-    session.current?.read(latest.current.script);
+    if (newCard)
+      session.current?.card({
+        lang: p.listenLang ?? p.lang,
+        expected: p.expected,
+        context: p.context,
+        script: p.script,
+      });
+    else session.current?.read(p.script);
   }, [active, scriptKey]);
   useEffect(() => {
     if (!active) first.current = true;
@@ -158,8 +169,14 @@ export function VoiceLayer(props: VoiceLayerProps) {
     ? t(problem === 'permission' ? 'app.voce_permesso' : 'app.voce_non_supportata')
     : speaking
       ? t('app.voce_leggo')
-      : t('app.voce_ascolto');
-  const color = problem ? th.red : speaking ? th.text2 : state === 'hearing' ? th.green : th.purple;
+      : t(state === 'starting' ? 'app.voce_apro' : 'app.voce_ascolto');
+  const color = problem
+    ? th.red
+    : speaking || state === 'starting'
+      ? th.text2
+      : state === 'hearing'
+        ? th.green
+        : th.purple;
   // the sheets above the game (checkpoint, boss) show a small copy of this bar
   const mirrored = active && !problem;
   useEffect(() => {

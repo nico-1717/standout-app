@@ -87,6 +87,69 @@ describe('voice session', () => {
     s.session.stop();
   });
 
+  test('a new card in another language: the microphone reopens first, then the card is read', async () => {
+    const s = setup({ vocab: true });
+    await s.session.start();
+    s.session.read([seg('the old card')]);
+    s.view.card = 'c2';
+    s.view.expected = ['maglione'];
+    s.session.card({ lang: 'it-IT', expected: ['maglione'], script: [seg('sweater')] });
+    // not read yet: the microphone is opening
+    expect(s.spoken.map((x) => x.text)).toEqual(['the old card']);
+    s.clock(50);
+    expect(s.engine.starts.at(-1)).toMatchObject({ lang: 'it-IT' });
+    expect(s.spoken.map((x) => x.text)).toEqual(['the old card', 'sweater']);
+    // and it is not touched again when the reading ends
+    const opened = s.engine.starts.length;
+    s.spoken.at(-1)!.done!();
+    s.clock(1000);
+    expect(s.engine.starts).toHaveLength(opened);
+    s.engine.say(['maglione']);
+    expect(s.actions).toEqual([{ kind: 'reveal' }]);
+    s.session.stop();
+  });
+
+  test('a long game: the microphone is renewed between cards, never while a card waits for its answer', async () => {
+    const s = setup({ vocab: true });
+    s.engine.longSessions = true;
+    s.engine.withVolume();
+    await s.session.start();
+    const quiet = (ms: number) => {
+      for (let i = 0; i < ms; i += 250) {
+        s.engine.volume(0);
+        s.clock(250);
+      }
+    };
+    for (let n = 2; n <= 12; n++) {
+      s.view.card = `c${n}`;
+      const before = s.engine.starts.length;
+      s.session.card({ lang: 'en-US', expected: [`word ${n}`], script: [seg(`card ${n}`)] });
+      s.clock(50);
+      expect(s.spoken.at(-1)!.text).toBe(`card ${n}`);
+      s.spoken.at(-1)!.done!();
+      const opened = s.engine.starts.length;
+      expect(opened - before).toBeLessThanOrEqual(1);
+      // 10 quiet seconds thinking: the microphone stays open all the time
+      quiet(10_000);
+      expect(s.engine.starts).toHaveLength(opened);
+    }
+    expect(s.engine.starts.length).toBeGreaterThan(3);
+    s.session.stop();
+  });
+
+  test('a microphone slow to open does not keep the card silent for more than a second', async () => {
+    const s = setup({ vocab: true });
+    await s.session.start();
+    s.engine.silentAbort = true;
+    s.view.card = 'c2';
+    s.session.card({ lang: 'it-IT', expected: [], script: [seg('sweater')] });
+    s.clock(900);
+    expect(s.spoken).toHaveLength(0);
+    s.clock(150);
+    expect(s.spoken.map((x) => x.text)).toEqual(['sweater']);
+    s.session.stop();
+  });
+
   test('no permission → onFatal, nothing runs', async () => {
     const s = setup();
     s.engine.granted = false;

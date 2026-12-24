@@ -296,14 +296,47 @@ describe('Listener: one long session on iPhone, watched', () => {
     const { engine, l } = long();
     await l.begin('en-GB', []);
     // not a sound from the microphone
-    jest.advanceTimersByTime(DEFAULT_TIMING.deafMs + 1);
+    jest.advanceTimersByTime(DEFAULT_TIMING.deafMs + DEFAULT_TIMING.deafSureMs + 1);
     expect(engine.aborts).toBe(1);
     jest.advanceTimersByTime(DEFAULT_TIMING.restartMs + 1);
     expect(engine.starts).toHaveLength(2);
     expect(engine.starts[1]).toMatchObject({ continuous: true });
-    jest.advanceTimersByTime(DEFAULT_TIMING.deafMs + 1);
+    jest.advanceTimersByTime(DEFAULT_TIMING.deafMs + DEFAULT_TIMING.deafSureMs + 1);
     jest.advanceTimersByTime(DEFAULT_TIMING.restartMs + 1);
     expect(engine.starts[2]).toMatchObject({ continuous: false, volume: false });
+  });
+
+  test('one sentence at a time only for a while: then the long session is tried again', async () => {
+    const { engine, l } = long();
+    await l.begin('en-GB', []);
+    const deaf = DEFAULT_TIMING.deafMs + DEFAULT_TIMING.deafSureMs + DEFAULT_TIMING.restartMs + 2;
+    jest.advanceTimersByTime(deaf * 2);
+    expect(engine.starts.at(-1)).toMatchObject({ continuous: false });
+    jest.advanceTimersByTime(DEFAULT_TIMING.fallbackMs);
+    engine.finish();
+    jest.advanceTimersByTime(DEFAULT_TIMING.restartMs + 1);
+    expect(engine.starts.at(-1)).toMatchObject({ continuous: true });
+  });
+
+  test('sounds that arrive late because the app was busy: the microphone is not taken for dead', async () => {
+    const { engine, l, sound } = long();
+    await l.begin('en-GB', []);
+    jest.advanceTimersByTime(DEFAULT_TIMING.deafMs + 50);
+    sound(0, 1000);
+    expect(engine.aborts).toBe(0);
+    expect(engine.starts).toHaveLength(1);
+  });
+
+  test('between two cards an old session is renewed at once; a young one is left alone', async () => {
+    const { engine, l, sound } = long();
+    await l.begin('en-GB', []);
+    sound(0, DEFAULT_TIMING.betweenMs - 500);
+    expect(l.freshen()).toBe(false);
+    sound(0, 1000);
+    expect(l.freshen()).toBe(true);
+    jest.advanceTimersByTime(DEFAULT_TIMING.reopenMs + 1);
+    expect(engine.starts).toHaveLength(2);
+    expect(l.freshen()).toBe(false);
   });
 
   test('a close that never says «end» is taken as ended; its late «end» does not close the new one', async () => {
