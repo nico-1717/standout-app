@@ -1,5 +1,9 @@
+import { File } from 'expo-file-system';
+import { convertFormDataAsync } from 'expo/src/winter/fetch/convertFormData';
+
 import { ApiError } from '@/core/api/httpApi';
 
+import { formFile } from '../formFile';
 import { HttpMediaApi } from '../httpMedia';
 
 const U = '0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d';
@@ -32,6 +36,19 @@ describe('HttpMediaApi', () => {
     expect(h.Authorization).toBe('Bearer TOKEN');
     expect(h['Content-Type']).toBeUndefined();
     expect(calls[0]!.init.body).toBeInstanceOf(FormData);
+  });
+
+  test('the form can really be written by the fetch the app has (Expo refuses {uri, name, type})', async () => {
+    jest.spyOn(File.prototype, 'bytes').mockResolvedValue(new TextEncoder().encode('JPEGDATA'));
+    const part = formFile('file:///a.jpg', 'upload.jpg', 'image/jpeg');
+    const form = { entries: () => [['file', part]] } as unknown as FormData;
+    const { body } = await convertFormDataAsync(form, 'B');
+    expect(new TextDecoder().decode(body)).toBe(
+      '--B\r\ncontent-disposition: form-data; name="file"; filename="upload.jpg"\r\ncontent-type: image/jpeg\r\n\r\nJPEGDATA\r\n--B--\r\n',
+    );
+    const old = { uri: 'file:///a.jpg', name: 'upload.jpg', type: 'image/jpeg' };
+    const bad = { entries: () => [['file', old]] } as unknown as FormData;
+    await expect(convertFormDataAsync(bad, 'B')).rejects.toThrow('Unsupported');
   });
 
   test('remove sends DELETE', async () => {

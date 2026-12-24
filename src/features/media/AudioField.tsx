@@ -12,6 +12,7 @@ import { useApp } from '@/core/app/AppProvider';
 import type { MediaTable } from '@/core/media/mediaQueue';
 import { keepFile } from '@/core/media/phoneFiles';
 import { useTheme } from '@/core/theme/ThemeProvider';
+import { UploadNote } from '@/features/media/UploadNote';
 import { CardAudio } from '@/features/flashcards/CardAudio';
 
 /** Una registrazione più lunga di così si ferma da sola (il sito accetta file fino a 10 MB). */
@@ -150,11 +151,7 @@ export function AudioField({
           <Text style={{ color: th.text2, fontSize: 13 }}>{t('fc.ifc_audio_pronto')}</Text>
         </View>
       ) : null}
-      {pending ? (
-        <Text testID={`${testID}-waiting`} style={{ color: th.text3, fontSize: 12 }}>
-          {t('comune.app_foto_in_invio')}
-        </Text>
-      ) : null}
+      {pending ? <UploadNote testID={`${testID}-waiting`} failed={pending.failed} /> : null}
       {failed ? (
         <Text testID={`${testID}-error`} style={{ color: th.red, fontSize: 13 }}>
           {t('fc.ifc_no_microfono')}

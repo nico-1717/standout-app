@@ -340,7 +340,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
             const r = await engine.syncOnce();
             try {
               // i file vanno dopo le righe: il sito deve conoscere la carta prima di riceverne l'immagine
-              await media.run();
+              // the screens read the new file's name at once, without waiting for the rest
+              if ((await media.run()).done) setVersion((x) => x + 1);
             } catch (e) {
               // un file che non parte non ferma il resto: resta in coda. Sessione chiusa e rete assente invece sì.
               if (e instanceof ApiError && (e.status === 401 || e.code === 'upgrade_required'))

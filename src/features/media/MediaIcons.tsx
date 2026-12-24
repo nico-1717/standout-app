@@ -7,6 +7,7 @@ import type { MediaTable } from '@/core/media/mediaQueue';
 import { keepFile } from '@/core/media/phoneFiles';
 import { pickImage } from '@/core/media/pickImage';
 import { useTheme } from '@/core/theme/ThemeProvider';
+import { UploadNote } from '@/features/media/UploadNote';
 import { CardAudio } from '@/features/flashcards/CardAudio';
 import { CardImage } from '@/features/flashcards/CardImage';
 import { ZoomImage } from '@/features/flashcards/ImageZoom';
@@ -196,11 +197,7 @@ export function PhotoPreview(p: Slot & { testID: string; folder?: 'card' | 'exam
           <Glyph name="close" size={14} color="#fff" stroke={2.8} />
         </Pressable>
       </View>
-      {pending ? (
-        <Text testID={`${p.testID}-waiting`} style={{ color: th.text3, fontSize: 12 }}>
-          {t('comune.app_foto_in_invio')}
-        </Text>
-      ) : null}
+      {pending ? <UploadNote testID={`${p.testID}-waiting`} failed={pending.failed} /> : null}
     </View>
   );
 }
@@ -283,11 +280,7 @@ export function AudioPreview(p: Slot & { testID: string; failed: boolean }) {
           </Pressable>
         </View>
       ) : null}
-      {pending ? (
-        <Text testID={`${p.testID}-waiting`} style={{ color: th.text3, fontSize: 12 }}>
-          {t('comune.app_foto_in_invio')}
-        </Text>
-      ) : null}
+      {pending ? <UploadNote testID={`${p.testID}-waiting`} failed={pending.failed} /> : null}
       {p.failed ? (
         <Text testID={`${p.testID}-error`} style={{ color: th.red, fontSize: 13 }}>
           {t('fc.ifc_no_microfono')}

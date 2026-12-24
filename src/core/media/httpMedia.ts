@@ -1,5 +1,6 @@
 import { ApiError } from '../api/httpApi';
 import type { TokenSupplier } from '../api/httpApi';
+import { formFile } from './formFile';
 import { isMediaSlot, type MediaApi, type MediaTable } from './mediaQueue';
 
 const EXT: Record<string, string> = {
@@ -67,12 +68,7 @@ export class HttpMediaApi implements MediaApi {
   ): Promise<{ name: string }> {
     const url = this.url(table, uuid, slot);
     const form = new FormData();
-    // in React Native un file si manda come {uri, name, type}
-    form.append('file', {
-      uri: file.uri,
-      name: `upload.${EXT[file.mime] ?? 'bin'}`,
-      type: file.mime,
-    } as unknown as Blob);
+    form.append('file', formFile(file.uri, `upload.${EXT[file.mime] ?? 'bin'}`, file.mime));
     const r = await this.send<{ name?: unknown }>('POST', url, form);
     if (typeof r.name !== 'string' || !r.name)
       throw new ApiError(500, 'bad_response', 'No file name');

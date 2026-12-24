@@ -1,3 +1,4 @@
+import { formFile } from '@/core/media/formFile';
 import { ApiError } from '@/core/api/httpApi';
 
 /**
@@ -370,8 +371,7 @@ export class MarketApi {
     const fd = new FormData();
     for (const [k, v] of Object.entries(fields)) fd.append(k, v);
     for (const [k, f] of Object.entries(files)) {
-      // React Native: un file si manda come { uri, name, type }
-      if (f) fd.append(k, f as unknown as Blob);
+      if (f) fd.append(k, formFile(f.uri, f.name, f.type));
     }
     return fd;
   }

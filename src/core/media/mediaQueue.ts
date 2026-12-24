@@ -1,5 +1,6 @@
 import type { SqlDb } from '../db/sqldb';
 import { ApiError } from '../api/httpApi';
+import { logSync } from '../sync/log';
 import type { SyncTable } from '../sync/manifest';
 import { rowExists } from '../sync/rows';
 
@@ -44,6 +45,8 @@ export interface MediaApi {
 /** Cosa fa la coda con i file sul telefono (separato per poter provare senza telefono). */
 export interface MediaFiles {
   delete(uri: string): void;
+  /** where a kept file is now (an update of the app can move its folder); null = not there any more */
+  current?(uri: string): string | null;
 }
 
 interface QueueRow {
@@ -55,6 +58,7 @@ interface QueueRow {
   file: string | null;
   mime: string | null;
   attempts: number;
+  last_error: string | null;
 }
 
 /** Quante volte si riprova quando il server dice che la riga non c'è ancora (non è arrivata): poi si lascia perdere. */
@@ -138,9 +142,14 @@ export class MediaQueue {
     table: string,
     uuid: string,
     slot: string,
-  ): { op: 'put' | 'delete'; uri: string | null } | null {
+  ): { op: 'put' | 'delete'; uri: string | null; failed: boolean } | null {
     const r = this.find(table, uuid, slot);
-    return r ? { op: r.op, uri: r.file } : null;
+    return r ? { op: r.op, uri: r.file && this.where(r.file), failed: !!r.last_error } : null;
+  }
+
+  /** Where the file is now: an update of the app can move its folder. null = it is not there any more. */
+  private where(uri: string): string | null {
+    return this.files.current ? this.files.current(uri) : uri;
   }
 
   count(): number {
@@ -176,6 +185,8 @@ export class MediaQueue {
   private async drain(): Promise<MediaReport> {
     const report: MediaReport = { done: 0, waiting: 0, dropped: 0 };
     const entries = this.db.all<QueueRow>('SELECT * FROM media_queue ORDER BY id');
+    // a file that does not leave must not keep the ones after it waiting
+    let failure: unknown = null;
     for (const e of entries) {
       const gone = (): void => {
         if (e.file) this.files.delete(e.file);
@@ -198,13 +209,13 @@ export class MediaQueue {
       try {
         let value: string | null = null;
         if (e.op === 'put') {
-          if (!e.file || !e.mime) {
+          const uri = e.file && this.where(e.file);
+          if (!uri || !e.mime) {
             gone();
             report.dropped++;
             continue;
           }
-          value = (await this.api.put(e.tbl, e.row_uuid, e.slot, { uri: e.file, mime: e.mime }))
-            .name;
+          value = (await this.api.put(e.tbl, e.row_uuid, e.slot, { uri, mime: e.mime })).name;
         } else {
           await this.api.remove(e.tbl, e.row_uuid, e.slot);
         }
@@ -237,14 +248,23 @@ export class MediaQueue {
           report.dropped++;
           continue;
         }
-        // rete assente, sessione scaduta, troppe richieste, errore del server: si ferma e si riprova al prossimo giro
         this.db.run('UPDATE media_queue SET attempts = attempts + 1, last_error = ? WHERE id = ?', [
           String((err as Error)?.message ?? err).slice(0, 200),
           e.id,
         ]);
-        throw err;
+        logSync(`file ${e.tbl}.${e.slot} NOT sent: ${String((err as Error)?.message ?? err)}`);
+        // rete assente, sessione scaduta, troppe richieste: ci si ferma e si riprova al prossimo giro
+        const all =
+          err instanceof TypeError ||
+          (err instanceof ApiError &&
+            (err.status === 401 || err.status === 429 || err.code === 'upgrade_required'));
+        if (all) throw err;
+        failure ??= err;
+        report.waiting++;
       }
     }
+    // the next sync tries again
+    if (failure) throw failure;
     return report;
   }
 }

@@ -20,6 +20,15 @@ export function keepFile(sourceUri: string, ext: string): string {
 
 /** Cancella solo file della nostra cartella: un indirizzo che sta altrove non si tocca mai. */
 export const phoneFiles: MediaFiles = {
+  current(uri) {
+    if (!uri.includes(`/${FOLDER}/`)) return uri;
+    try {
+      const f = new File(new Directory(Paths.document, FOLDER), uri.split('/').pop() ?? '');
+      return f.exists ? f.uri : null;
+    } catch {
+      return uri;
+    }
+  },
   delete(uri) {
     if (!uri.includes(`/${FOLDER}/`)) return;
     try {

@@ -65,6 +65,7 @@ describe('MediaQueue', () => {
     expect(q.pending('fc_study_cards', 'c1', 'question_image')).toEqual({
       op: 'put',
       uri: 'file:///a.jpg',
+      failed: false,
     });
     expect(await q.run()).toEqual({ done: 1, waiting: 0, dropped: 0 });
     expect(calls).toEqual(['put fc_study_cards c1 question_image file:///a.jpg image/jpeg']);
@@ -86,6 +87,7 @@ describe('MediaQueue', () => {
     expect(q.pending('fc_study_cards', 'c1', 'question_image')).toEqual({
       op: 'delete',
       uri: null,
+      failed: false,
     });
     await q.run();
     expect(calls).toEqual(['remove fc_study_cards c1 question_image']);
@@ -149,6 +151,43 @@ describe('MediaQueue', () => {
     expect(imageOf(db)).toBeNull();
     failWith(null);
     expect((await q.run()).done).toBe(1);
+  });
+
+  test('one file that cannot leave does not keep the others waiting, and says so', async () => {
+    const { q, db, failWith, calls } = setup();
+    db.run(
+      `INSERT INTO fc_study_cards (uuid, category_uuid, question_desc, is_father, custom_order) VALUES ('c2', 'd1', 'q2', 0, 2)`,
+    );
+    db.run('DELETE FROM outbox');
+    q.putFile('fc_study_cards', 'c1', 'question_image', 'file:///a.jpg', 'image/jpeg');
+    q.putFile('fc_study_cards', 'c2', 'question_image', 'file:///b.jpg', 'image/jpeg');
+    expect(q.pending('fc_study_cards', 'c1', 'question_image')).toMatchObject({ failed: false });
+    failWith(new Error('Unsupported FormDataPart implementation'));
+    await expect(q.run()).rejects.toThrow('Unsupported');
+    expect(calls).toHaveLength(2);
+    expect(q.pending('fc_study_cards', 'c1', 'question_image')).toMatchObject({ failed: true });
+    failWith(null);
+    expect((await q.run()).done).toBe(2);
+  });
+
+  test('a kept file is found where the app has it now; one that is gone leaves the queue', async () => {
+    const { db, calls } = setup();
+    const where: Record<string, string | null> = { 'file:///old/a.jpg': 'file:///new/a.jpg' };
+    const q = new MediaQueue(
+      db,
+      {
+        put: async (_t, _u, _s, f) => {
+          calls.push(f.uri);
+          return { name: 'srv.jpg' };
+        },
+        remove: async () => undefined,
+      },
+      { delete: () => undefined, current: (u) => where[u] ?? null },
+    );
+    q.putFile('fc_study_cards', 'c1', 'question_image', 'file:///old/a.jpg', 'image/jpeg');
+    q.putFile('fc_study_cards', 'c1', 'answer_image', 'file:///old/gone.jpg', 'image/jpeg');
+    expect(await q.run()).toEqual({ done: 1, waiting: 0, dropped: 1 });
+    expect(calls).toEqual(['file:///new/a.jpg']);
   });
 
   test('two runs at once are one run', async () => {

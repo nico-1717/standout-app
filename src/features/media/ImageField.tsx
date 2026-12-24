@@ -8,6 +8,7 @@ import { useApp } from '@/core/app/AppProvider';
 import type { MediaTable } from '@/core/media/mediaQueue';
 import { pickImage } from '@/core/media/pickImage';
 import { useTheme } from '@/core/theme/ThemeProvider';
+import { UploadNote } from '@/features/media/UploadNote';
 import { CardImage } from '@/features/flashcards/CardImage';
 import { useAfterClose } from '@/ui/useAfterClose';
 
@@ -156,11 +157,7 @@ export function ImageField({
           <Text style={{ color: th.text, fontSize: 15, fontWeight: '600' }}>{label}</Text>
         </Pressable>
       )}
-      {pending ? (
-        <Text testID={`${testID}-waiting`} style={{ color: th.text3, fontSize: 12 }}>
-          {t('comune.app_foto_in_invio')}
-        </Text>
-      ) : null}
+      {pending ? <UploadNote testID={`${testID}-waiting`} failed={pending.failed} /> : null}
       {/* the choices: a floating card with an icon on every row, delete in red (as on Instagram) */}
       <Modal
         visible={menu}
