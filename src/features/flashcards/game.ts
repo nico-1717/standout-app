@@ -20,7 +20,7 @@ import {
   reviewDepthSql,
 } from './levels';
 import { dayOf, isDue } from './due';
-import { cardPoints, daysSince } from './knowledge';
+import { cardPoints, daysSince, isLate, KNOWLEDGE_POINTS } from './knowledge';
 import { localToday } from '@/features/tasks/groups';
 import { stamp } from './study';
 
@@ -199,6 +199,9 @@ export interface DeckStat {
   last: string | null;
   /** the knowledge view (knowledge.ts): the cards' points, how many answers they have, the last game's score */
   points: number;
+  /** the same points with no late review, and how many cards have a late one */
+  worth: number;
+  late: number;
   answers: number;
   lastScore: number | null;
 }
@@ -870,6 +873,8 @@ export class GameRepo {
         known: number;
         tried: number;
         points: number;
+        worth: number;
+        late: number;
         answers: number;
       }
     >();
@@ -878,6 +883,8 @@ export class GameRepo {
       known: 0,
       tried: 0,
       points: 0,
+      worth: 0,
+      late: 0,
       answers: 0,
     });
     const today = localToday();
@@ -891,7 +898,10 @@ export class GameRepo {
       const h = hist.get(key);
       const level = this.levelOfKey(key, hist);
       o.levels[level] = (o.levels[level] ?? 0) + 1;
-      o.points += cardPoints(level, daysSince(h?.d, today));
+      const days = daysSince(h?.d, today);
+      o.points += cardPoints(level, days);
+      o.worth += KNOWLEDGE_POINTS[level] ?? 0;
+      if (isLate(level, days)) o.late += 1;
       o.answers += (h?.c ?? 0) + (h?.w ?? 0);
       if (isKnown(level, (h?.c ?? 0) + (h?.w ?? 0)) || tap.has(uuid)) o.known += 1;
       else if (level !== 'nuova') o.tried += 1;
@@ -950,6 +960,8 @@ export class GameRepo {
         games: 0,
         last: null,
         points: 0,
+        worth: 0,
+        late: 0,
         answers: 0,
         lastScore: null,
       });
@@ -969,6 +981,8 @@ export class GameRepo {
         t.known += o.known;
         t.tried += o.tried;
         t.points += o.points;
+        t.worth += o.worth;
+        t.late += o.late;
         t.answers += o.answers;
         if (g) {
           for (const id of g.ids) gameSets.get(up)!.add(id);

@@ -626,6 +626,7 @@ function GridCard({
   onCard,
   onOpen,
   onHard,
+  onKnowledge,
 }: {
   item: GridItem;
   prefix: string;
@@ -636,6 +637,7 @@ function GridCard({
   onCard: () => void;
   onOpen: () => void;
   onHard?: () => void;
+  onKnowledge?: (kind: 'levels' | 'score') => void;
 }) {
   const th = useTheme();
   const ho = hoTheme(th);
@@ -724,7 +726,13 @@ function GridCard({
         </View>
         {kv ? (
           <View style={{ marginLeft: 'auto', marginRight: selecting ? 8 : 4, marginTop: -4 }}>
-            <KnowledgeScore k={kv} testID={`${prefix}-gscore-${item.id}`} size={40} label={false} />
+            <KnowledgeScore
+              k={kv}
+              testID={`${prefix}-gscore-${item.id}`}
+              size={40}
+              label={false}
+              onPress={onKnowledge ? () => onKnowledge('score') : undefined}
+            />
           </View>
         ) : null}
         {selecting ? (
@@ -777,7 +785,14 @@ function GridCard({
         {item.name}
       </Text>
       {item.exam}
-      {kv ? <KnowledgeLine k={kv} testID={`${prefix}-gkv-${item.id}`} compact /> : null}
+      {kv ? (
+        <KnowledgeLine
+          k={kv}
+          testID={`${prefix}-gkv-${item.id}`}
+          compact
+          onPress={onKnowledge ? () => onKnowledge('levels') : undefined}
+        />
+      ) : null}
       {kv ? null : (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -850,6 +865,7 @@ export function DeckGrid({
   onCard,
   onOpen,
   onHard,
+  onKnowledge,
 }: {
   items: GridItem[];
   /** il percorso già percorso: i nomi delle cartelle in cui si è scesi */
@@ -866,6 +882,8 @@ export function DeckGrid({
   onCard: (id: string) => void;
   onOpen: (id: string) => void;
   onHard?: (id: string) => void;
+  /** a tap on the score or on the bar of the knowledge view */
+  onKnowledge?: (id: string, kind: 'levels' | 'score') => void;
 }) {
   const th = useTheme();
   const ho = hoTheme(th);
@@ -918,6 +936,9 @@ export function DeckGrid({
               onCard={() => onCard(it.id)}
               onOpen={() => onOpen(it.id)}
               onHard={onHard ? () => onHard(it.id) : undefined}
+              onKnowledge={
+                onKnowledge && !selecting ? (kind) => onKnowledge(it.id, kind) : undefined
+              }
             />
           ))}
         </View>

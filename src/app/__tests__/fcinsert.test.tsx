@@ -722,7 +722,9 @@ describe('Big Insert in a language deck (as the website)', () => {
     mockParams = { deck, mode: 'edit' };
     await render(wrap(<InsertScreen />));
     expect(screen.getByTestId('fci-example-1-0').props.value).toBe('I gave up smoking.');
-    await fireEvent.press(screen.getByTestId('fci-row-1-join'));
+    // the buttons in the foot of the row: no swipe needed
+    await fireEvent.press(screen.getByTestId('fci-row-1-link'));
+    expect(screen.queryByTestId('fci-row-0-link')).toBeNull();
     await fireEvent.press(screen.getByTestId('fci-row-0-pick'));
     await fireEvent.press(screen.getByTestId('fci-save'));
     const [kid] = languages.children(give);
@@ -737,7 +739,7 @@ describe('Big Insert in a language deck (as the website)', () => {
       db.all(`SELECT card_uuid AS c, child_uuid AS k FROM fc_vocab_plays WHERE uuid = 'p1'`)[0];
     expect(play()).toEqual({ c: null, k: kid.uuid });
     expect(screen.getByTestId('fci-example-1-0').props.value).toBe('I gave up smoking.');
-    await fireEvent.press(screen.getByTestId('fci-row-1-unjoin'));
+    await fireEvent.press(screen.getByTestId('fci-row-1-detach'));
     await fireEvent.press(screen.getByTestId('fci-save'));
     const back = languages.words(deck).find((w: { word: string }) => w.word === 'give up')!;
     expect(text(back.uuid)).toEqual([[ex, 'I gave up smoking.']]);

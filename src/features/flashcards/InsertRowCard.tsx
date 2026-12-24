@@ -332,6 +332,31 @@ export function InsertRowCard(p: {
     </View>
   );
 
+  /** Linking and detaching without finding the swipe: the same dashed pills as «Add child». */
+  const footPill = (key: string, label: string, icon: readonly string[], onPress: () => void) => (
+    <Pressable
+      testID={`${id}-${key}`}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingVertical: 6,
+        paddingLeft: 10,
+        paddingRight: 12,
+        borderRadius: 99,
+        borderWidth: 1.5,
+        borderStyle: 'dashed',
+        borderColor: pressed ? th.blue : th.hairline2,
+        backgroundColor: pressed ? th.blueSoft : 'transparent',
+      })}
+    >
+      <Icon d={[...icon]} size={15} color={th.text2} />
+      <Text style={{ color: th.text2, fontSize: 13, fontWeight: '700' }}>{label}</Text>
+    </Pressable>
+  );
+
   const foot = p.compact ? null : (
     <View
       style={{
@@ -365,6 +390,12 @@ export function InsertRowCard(p: {
           {p.kid ? t('fc.ifc_aggiungi_fratello') : t('fc.ifc_aggiungi_figlio')}
         </Text>
       </Pressable>
+      {p.canJoin && p.picking === 'none'
+        ? footPill('link', t('fc.ibf_rendi_figlio'), ROW_ICONS.link, p.onJoin)
+        : null}
+      {p.canUnjoin && p.picking === 'none'
+        ? footPill('detach', t('fc.ibf_sgancia'), ROW_ICONS.unlink, p.onUnjoin)
+        : null}
       {p.ai ? (
         <Pressable
           testID={`${id}-ai`}

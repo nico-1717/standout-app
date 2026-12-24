@@ -33,6 +33,7 @@ import {
   type DeckScope,
 } from '@/features/flashcards/logic';
 import { knowledgeOf } from '@/features/flashcards/knowledge';
+import { KnowledgeSheet, type KnowledgePopup } from '@/features/flashcards/KnowledgeSheets';
 import {
   KnowledgeLine,
   KnowledgeScore,
@@ -66,6 +67,7 @@ export default function LangCourseScreen() {
   const [folder, setFolder] = useState<string[]>([]);
   const [addingUnder, setAddingUnder] = useState<string | null>(null);
   const [subDraft, setSubDraft] = useState('');
+  const [popup, setPopup] = useState<KnowledgePopup | null>(null);
 
   const data = useMemo(() => {
     void version;
@@ -120,6 +122,7 @@ export default function LangCourseScreen() {
     const st = stats.get(deckId);
     return kvOn && st ? knowledgeOf(st, today) : null;
   };
+  const popupOf = popup ? knowledge(popup.id) : null;
 
   const add = (parent: string | null, name: string) => {
     const deck = repo.createDeck(id, { name, parent });
@@ -173,7 +176,13 @@ export default function LangCourseScreen() {
         hideBadge={!!kv}
         beforeBadge={
           kv ? (
-            <KnowledgeScore k={kv} testID={`lcourse-score-${deckId}`} size={root ? 52 : 44} />
+            <KnowledgeScore
+              k={kv}
+              testID={`lcourse-score-${deckId}`}
+              size={root ? 52 : 44}
+              count
+              onPress={() => setPopup({ id: deckId, kind: 'score' })}
+            />
           ) : undefined
         }
         color={d.color}
@@ -204,7 +213,13 @@ export default function LangCourseScreen() {
         below={
           <>
             {examChip(d.exam_date)}
-            {kv ? <KnowledgeLine k={kv} testID={`lcourse-kv-${deckId}`} /> : null}
+            {kv ? (
+              <KnowledgeLine
+                k={kv}
+                testID={`lcourse-kv-${deckId}`}
+                onPress={() => setPopup({ id: deckId, kind: 'levels' })}
+              />
+            ) : null}
           </>
         }
         footer={
@@ -410,6 +425,7 @@ export default function LangCourseScreen() {
                   }
                 }}
                 onOpen={openDeck}
+                onKnowledge={(deckId, kind) => setPopup({ id: deckId, kind })}
               />
             ) : rows.length ? (
               <View style={{ gap: 14 }}>
@@ -445,6 +461,14 @@ export default function LangCourseScreen() {
           </>
         )}
       </ScrollView>
+      {popupOf ? (
+        <KnowledgeSheet
+          kind={popup!.kind}
+          name={decks.find((d) => d.uuid === popup!.id)?.name ?? ''}
+          k={popupOf}
+          onClose={() => setPopup(null)}
+        />
+      ) : null}
     </View>
   );
 }

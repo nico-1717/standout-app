@@ -80,6 +80,11 @@ export function cardPoints(level: Level, days: number | null): number {
   return points * Math.max(0.25, 0.5 ** (late / (3 * due)));
 }
 
+/** Its review is late (its points are dropping). */
+export function isLate(level: Level, days: number | null): boolean {
+  return (KNOWLEDGE_POINTS[level] ?? 0) > 0 && days !== null && days > (DUE_DAYS[level] ?? 1);
+}
+
 export function band(score: number): Band {
   return BANDS.find(([min]) => score >= min)?.[1] ?? 'weak';
 }
@@ -108,6 +113,11 @@ export interface Knowledge {
   /** fewer than one answer per card */
   pale: boolean;
   groups: Record<KnowledgeGroup, number>;
+  levels: Record<Level, number>;
+  /** what the score would be with no late review; null like `score` */
+  worth: number | null;
+  /** the cards whose review is late */
+  late: number;
   /** days since the last game, or null if never played */
   days: number | null;
   lastScore: number | null;
@@ -121,6 +131,8 @@ export function knowledgeOf(
     levels: Record<Level, number>;
     total: number;
     points: number;
+    worth: number;
+    late: number;
     answers: number;
     games: number;
     last: string | null;
@@ -135,9 +147,19 @@ export function knowledgeOf(
     band: score === null ? 'none' : band(score),
     pale: played && st.answers < st.total,
     groups: groupCounts(st.levels),
+    levels: st.levels,
+    worth: played ? Math.round(st.worth / st.total) : null,
+    late: played ? st.late : 0,
     days: daysSince(st.last, today),
     lastScore: st.lastScore === null ? null : Math.round(st.lastScore),
     cards: st.total,
     games: st.games,
   };
+}
+
+/** The sentence on top of the score's popup (kvFrase in fc_decks.php): the delay first, when it weighs, then the band. */
+export function knowledgeHeadline(k: Knowledge): Band | 'ripassa' | 'ritardo' {
+  if (k.score === null || k.worth === null) return 'none';
+  if (k.worth - k.score >= 10) return k.worth >= 50 ? 'ripassa' : 'ritardo';
+  return k.band;
 }

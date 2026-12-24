@@ -1,5 +1,13 @@
 import { LEVELS, type Level } from '../levels';
-import { band, cardPoints, daysSince, groupCounts, knowledgeOf } from '../knowledge';
+import {
+  band,
+  cardPoints,
+  daysSince,
+  groupCounts,
+  isLate,
+  knowledgeHeadline,
+  knowledgeOf,
+} from '../knowledge';
 
 const levels = (m: Partial<Record<Level, number>>) =>
   Object.fromEntries(LEVELS.map((l) => [l, m[l] ?? 0])) as Record<Level, number>;
@@ -35,6 +43,8 @@ describe('knowledge view (fc_conoscenza.php)', () => {
       games: 3,
       last: '2026-12-19',
       lastScore: 77.6,
+      worth: 230,
+      late: 1,
     };
     const k = knowledgeOf({ ...base, points: 200, answers: 6 }, '2026-12-21');
     expect(k).toMatchObject({
@@ -44,12 +54,22 @@ describe('knowledge view (fc_conoscenza.php)', () => {
       days: 2,
       lastScore: 78,
       cards: 4,
+      worth: 58,
+      late: 1,
     });
     expect(knowledgeOf({ ...base, points: 200, answers: 2 }, '2026-12-21').pale).toBe(true);
     const never = knowledgeOf(
       { ...base, games: 0, last: null, lastScore: null, points: 0, answers: 0 },
       '2026-12-21',
     );
-    expect(never).toMatchObject({ score: null, band: 'none', days: null });
+    expect(never).toMatchObject({ score: null, band: 'none', days: null, worth: null, late: 0 });
+    expect(knowledgeHeadline(never)).toBe('none');
+    // the delay is said first only when it weighs
+    expect(knowledgeHeadline(k)).toBe('getting');
+    expect(knowledgeHeadline({ ...k, worth: 70 })).toBe('ripassa');
+    expect(knowledgeHeadline({ ...k, score: 10, worth: 40 })).toBe('ritardo');
+    expect(isLate('la_sai', 14)).toBe(false);
+    expect(isLate('la_sai', 15)).toBe(true);
+    expect(isLate('nuova', 100)).toBe(false);
   });
 });

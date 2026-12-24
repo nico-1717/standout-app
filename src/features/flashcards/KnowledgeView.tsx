@@ -1,4 +1,5 @@
-import { Pressable, Text, View } from 'react-native';
+import type { ReactNode } from 'react';
+import { Pressable, Text, View, type ViewStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
@@ -49,7 +50,13 @@ export function KnowledgeToggle(p: { on: boolean; onToggle: () => void; testID: 
 }
 
 /** Games · last score · days without playing, then the bar and the four groups. */
-export function KnowledgeLine(p: { k: Knowledge; testID: string; compact?: boolean }) {
+export function KnowledgeLine(p: {
+  k: Knowledge;
+  testID: string;
+  compact?: boolean;
+  /** a tap on the bar and its groups: the cards per level (without it the tap is the row's) */
+  onPress?: () => void;
+}) {
   const th = useTheme();
   const { t } = useTranslation();
   const { k } = p;
@@ -67,71 +74,111 @@ export function KnowledgeLine(p: { k: Knowledge; testID: string; compact?: boole
               ]
             : []),
         ]
-      : [
-          t('fc.dk_mai_giocato'),
-          t(k.cards === 1 ? 'fc.kv_carte_1' : 'fc.kv_carte', { n: k.cards }),
-        ];
+      : [t('fc.dk_mai_giocato')];
+  // in the grid there is no room for the count under the score: this line has it
+  if (p.compact)
+    parts.splice(
+      0,
+      parts.length,
+      t(k.cards === 1 ? 'fc.kv_carte_1' : 'fc.kv_carte', { n: k.cards }),
+    );
   const shown = ORDER.filter((g) => k.groups[g] > 0);
   return (
     <View testID={p.testID} style={{ gap: 6, marginTop: 4 }}>
-      {p.compact ? null : (
-        <Text
-          testID={`${p.testID}-line`}
-          style={{
-            color: th.text2,
-            fontSize: 12,
-            fontWeight: '600',
-            fontVariant: ['tabular-nums'],
-          }}
-        >
-          {parts.join(' · ')}
-        </Text>
-      )}
-      <View
+      <Text
+        testID={`${p.testID}-line`}
         style={{
-          flexDirection: 'row',
-          gap: 2,
-          height: 6,
-          borderRadius: 99,
-          overflow: 'hidden',
-          backgroundColor: th.surface2,
+          color: th.text2,
+          fontSize: 12,
+          fontWeight: '600',
+          fontVariant: ['tabular-nums'],
         }}
       >
-        {shown.map((g) => (
-          <View key={g} style={{ flex: k.groups[g], backgroundColor: GROUP_COLORS[g] }} />
-        ))}
-      </View>
-      <View
-        style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: p.compact ? 8 : 10, rowGap: 3 }}
+        {parts.join(' · ')}
+      </Text>
+      <Tappable
+        testID={`${p.testID}-bar`}
+        label={t('fc.kv_livelli_apri')}
+        onPress={p.onPress}
+        style={{ gap: 6 }}
       >
-        {shown.map((g) => (
-          <View key={g} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-            <View
-              style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: GROUP_COLORS[g] }}
-            />
-            <Text
-              style={{
-                color: th.text2,
-                fontSize: p.compact ? 10.5 : 11,
-                fontWeight: '700',
-                fontVariant: ['tabular-nums'],
-              }}
-            >
-              {t(`fc.kv_g_${g}`)} {Math.round((k.groups[g] / k.cards) * 100)}%
-            </Text>
-          </View>
-        ))}
-      </View>
+        <View
+          style={{
+            flexDirection: 'row',
+            gap: 2,
+            height: 6,
+            borderRadius: 99,
+            overflow: 'hidden',
+            backgroundColor: th.surface2,
+          }}
+        >
+          {shown.map((g) => (
+            <View key={g} style={{ flex: k.groups[g], backgroundColor: GROUP_COLORS[g] }} />
+          ))}
+        </View>
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            columnGap: p.compact ? 8 : 10,
+            rowGap: 3,
+          }}
+        >
+          {shown.map((g) => (
+            <View key={g} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <View
+                style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: GROUP_COLORS[g] }}
+              />
+              <Text
+                style={{
+                  color: th.text2,
+                  fontSize: p.compact ? 10.5 : 11,
+                  fontWeight: '700',
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {t(`fc.kv_g_${g}`)} {Math.round((k.groups[g] / k.cards) * 100)}%
+              </Text>
+            </View>
+          ))}
+        </View>
+      </Tappable>
     </View>
   );
 }
 
-/** The score square ("—" when never played). */
+/** A button when there is something to open, otherwise a plain view: the tap goes to the row. */
+function Tappable(p: {
+  testID: string;
+  label: string;
+  onPress?: () => void;
+  style?: ViewStyle;
+  children: ReactNode;
+}) {
+  if (!p.onPress) return <View style={p.style}>{p.children}</View>;
+  return (
+    <Pressable
+      testID={p.testID}
+      accessibilityRole="button"
+      accessibilityLabel={p.label}
+      hitSlop={8}
+      onPress={p.onPress}
+      style={({ pressed }) => [p.style, { opacity: pressed ? 0.6 : 1 }]}
+    >
+      {p.children}
+    </Pressable>
+  );
+}
+
+/** The score square ("—" when never played), with how many cards the category has under it (`count`). */
 export function KnowledgeScore(p: {
   k: Knowledge;
   testID: string;
   size?: number;
   label?: boolean;
+  count?: boolean;
+  /** a tap: what the score means */
+  onPress?: () => void;
 }) {
   const th = useTheme();
   const { t } = useTranslation();
@@ -139,10 +186,10 @@ export function KnowledgeScore(p: {
   const size = p.size ?? 52;
   const band = BAND_COLORS[k.band];
   const ink = k.band === 'none' ? th.text2 : th.scheme === 'dark' ? band.dark : band.light;
-  return (
+  const square = (
     <View
       testID={p.testID}
-      accessible
+      accessible={!p.onPress}
       accessibilityLabel={`${t('fc.kv_punteggio')} ${k.score ?? '—'}`}
       style={{
         width: size,
@@ -176,6 +223,30 @@ export function KnowledgeScore(p: {
           }}
         >
           {t('fc.kv_punteggio')}
+        </Text>
+      ) : null}
+    </View>
+  );
+  return (
+    <View style={{ alignItems: 'center', gap: 4 }}>
+      <Tappable
+        testID={`${p.testID}-open`}
+        label={`${t('fc.kv_punteggio')} ${k.score ?? '—'}. ${t('fc.kv_spiega_apri')}`}
+        onPress={p.onPress}
+      >
+        {square}
+      </Tappable>
+      {p.count ? (
+        <Text
+          testID={`${p.testID}-count`}
+          style={{
+            color: th.text2,
+            fontSize: 11,
+            fontWeight: '700',
+            fontVariant: ['tabular-nums'],
+          }}
+        >
+          {t(k.cards === 1 ? 'fc.kv_carte_1' : 'fc.kv_carte', { n: k.cards })}
         </Text>
       ) : null}
     </View>

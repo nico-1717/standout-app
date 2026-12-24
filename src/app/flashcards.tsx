@@ -39,6 +39,7 @@ import {
   type DeckScope,
 } from '@/features/flashcards/logic';
 import { knowledgeOf } from '@/features/flashcards/knowledge';
+import { KnowledgeSheet, type KnowledgePopup } from '@/features/flashcards/KnowledgeSheets';
 import {
   KnowledgeLine,
   KnowledgeScore,
@@ -71,6 +72,7 @@ export default function FlashcardsScreen() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   // la griglia: le cartelle in cui si è scesi (come le briciole di pane del sito)
   const [folder, setFolder] = useState<string[]>([]);
+  const [popup, setPopup] = useState<KnowledgePopup | null>(null);
   const [addingUnder, setAddingUnder] = useState<string | null>(null);
   const [subDraft, setSubDraft] = useState('');
 
@@ -143,6 +145,7 @@ export default function FlashcardsScreen() {
     const st = stats.get(id);
     return kvOn && st ? knowledgeOf(st, today) : null;
   };
+  const popupOf = popup ? knowledge(popup.id) : null;
 
   const statsLine = (id: string) => {
     const st = stats.get(id);
@@ -281,12 +284,26 @@ export default function FlashcardsScreen() {
               </Text>
             ) : null}
             {examChip(d.exam_date)}
-            {kv ? <KnowledgeLine k={kv} testID={`fc-kv-${id}`} /> : statsLine(id)}
+            {kv ? (
+              <KnowledgeLine
+                k={kv}
+                testID={`fc-kv-${id}`}
+                onPress={selecting ? undefined : () => setPopup({ id, kind: 'levels' })}
+              />
+            ) : (
+              statsLine(id)
+            )}
           </>
         }
         beforeBadge={
           kv ? (
-            <KnowledgeScore k={kv} testID={`fc-score-${id}`} size={root ? 52 : 44} />
+            <KnowledgeScore
+              k={kv}
+              testID={`fc-score-${id}`}
+              size={root ? 52 : 44}
+              count
+              onPress={selecting ? undefined : () => setPopup({ id, kind: 'score' })}
+            />
           ) : hard >= 2 ? (
             <Pressable
               testID={`fc-hard-${id}`}
@@ -712,6 +729,7 @@ export default function FlashcardsScreen() {
             }}
             onOpen={open}
             onHard={playHard}
+            onKnowledge={(id, kind) => setPopup({ id, kind })}
           />
         ) : rows.length ? (
           <View style={{ gap: 14 }}>
@@ -750,6 +768,14 @@ export default function FlashcardsScreen() {
           onAdd={() => add(view === 'grid' && !found ? gridParent : null, draft) && setDraft('')}
         />
       </ScrollView>
+      {popupOf ? (
+        <KnowledgeSheet
+          kind={popup!.kind}
+          name={decks.find((d) => d.uuid === popup!.id)?.name ?? ''}
+          k={popupOf}
+          onClose={() => setPopup(null)}
+        />
+      ) : null}
     </View>
   );
 }

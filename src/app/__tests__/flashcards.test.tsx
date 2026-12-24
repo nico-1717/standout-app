@@ -10,6 +10,9 @@ import '@/core/i18n';
 import { ThemeProvider } from '@/core/theme/ThemeProvider';
 import { stringifyDoc } from '@/features/flashcards/doc';
 import { GameRepo } from '@/features/flashcards/game';
+import { knowledgeOf } from '@/features/flashcards/knowledge';
+import { KnowledgeSheet } from '@/features/flashcards/KnowledgeSheets';
+import { LEVELS, type Level } from '@/features/flashcards/levels';
 import { FlashcardsRepo } from '@/features/flashcards/repo';
 import { StatsRepo } from '@/features/flashcards/stats';
 import { StudyRepo } from '@/features/flashcards/study';
@@ -147,9 +150,48 @@ describe('categories list', () => {
     await view.rerender(wrap(<FlashcardsScreen />));
     // never played: no score yet, the cards are all new
     expect(screen.getByTestId(`fc-score-${d}`)).toHaveTextContent(/—/);
-    expect(screen.getByTestId(`fc-kv-${d}-line`)).toHaveTextContent('Never played · 2 cards');
+    expect(screen.getByTestId(`fc-kv-${d}-line`)).toHaveTextContent('Never played');
+    expect(screen.getByTestId(`fc-score-${d}-count`)).toHaveTextContent('2 cards');
     expect(screen.getByText('New 100%')).toBeTruthy();
     expect(screen.queryByTestId(`fc-stats-${d}`)).toBeNull();
+    // the bar opens the cards per level, the score its explanation; the deck itself does not open
+    mockPush.mockClear();
+    await fireEvent.press(screen.getByTestId(`fc-kv-${d}-bar`));
+    expect(screen.getByTestId('fc-kv-level-nuova')).toHaveTextContent('New2');
+    expect(screen.getByTestId('fc-kv-level-difficile')).toHaveTextContent('Hard0');
+    await fireEvent.press(screen.getByTestId(`fc-score-${d}-open`));
+    expect(screen.getByTestId('fc-kv-headline')).toHaveTextContent(
+      "You haven't answered any of these cards yet",
+    );
+    expect(screen.queryByTestId('fc-kv-worth')).toBeNull();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  test('the score explained: what the levels are worth, what the late reviews took away', async () => {
+    const levels = Object.fromEntries(LEVELS.map((l) => [l, 0])) as Record<Level, number>;
+    const k = knowledgeOf(
+      {
+        levels: { ...levels, facile: 2 },
+        total: 2,
+        points: 37.5,
+        worth: 150,
+        late: 2,
+        answers: 6,
+        games: 8,
+        last: '2026-10-21',
+        lastScore: 100,
+      },
+      '2026-12-24',
+    );
+    await render(wrap(<KnowledgeSheet kind="score" name="Clothes" k={k} onClose={() => {}} />));
+    expect(screen.getByTestId('fc-kv-headline')).toHaveTextContent(
+      "You know these cards, but it's time to review",
+    );
+    expect(screen.getByTestId('fc-kv-worth')).toHaveTextContent(/75$/);
+    expect(screen.getByTestId('fc-kv-lost')).toHaveTextContent(/−56$/);
+    expect(screen.getByTestId('fc-kv-total')).toHaveTextContent(/19$/);
+    expect(screen.getByTestId('fc-kv-stat-late')).toHaveTextContent(/^2 of 2/);
+    expect(screen.getByTestId('fc-kv-stat-days')).toHaveTextContent(/^64 days/);
   });
 
   test('empty message, then adds a subject; a sub-category opens its branch', async () => {
