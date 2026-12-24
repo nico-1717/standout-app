@@ -9,6 +9,7 @@ import type { MediaTable } from '@/core/media/mediaQueue';
 import { pickImage } from '@/core/media/pickImage';
 import { useTheme } from '@/core/theme/ThemeProvider';
 import { CardImage } from '@/features/flashcards/CardImage';
+import { useAfterClose } from '@/ui/useAfterClose';
 
 import { PrivateImage } from './PrivateImage';
 
@@ -40,6 +41,7 @@ export function ImageField({
   const { services, changed } = useApp();
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
+  const afterMenu = useAfterClose();
   if (!services) return null;
 
   const pending = services.media.pending(table, uuid, slot);
@@ -160,7 +162,13 @@ export function ImageField({
         </Text>
       ) : null}
       {/* the choices: a floating card with an icon on every row, delete in red (as on Instagram) */}
-      <Modal visible={menu} transparent animationType="fade" onRequestClose={() => setMenu(false)}>
+      <Modal
+        visible={menu}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenu(false)}
+        onDismiss={afterMenu.onDismiss}
+      >
         <Pressable
           testID={`${testID}-menu-close`}
           accessibilityRole="button"
@@ -194,9 +202,11 @@ export function ImageField({
               'library',
               hasImage ? t('vocab.mi_sostituisci') : t('comune.app_foto_libreria'),
               ICON_LIBRARY,
-              () => void pick('library'),
+              () => afterMenu.run(() => void pick('library')),
             )}
-            {item('camera', t('comune.app_foto_scatta'), ICON_CAMERA, () => void pick('camera'))}
+            {item('camera', t('comune.app_foto_scatta'), ICON_CAMERA, () =>
+              afterMenu.run(() => void pick('camera')),
+            )}
             {hasImage
               ? item('remove', t('vocab.mi_rimuovi_immagine'), ICON_TRASH, remove, th.red)
               : null}

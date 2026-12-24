@@ -580,12 +580,21 @@ describe('Word page', () => {
       uri: 'file:///docs/bread.jpg',
       mime: 'image/jpeg',
     });
+    db.run(`UPDATE fc_vocab_cards SET image = 'old.jpg' WHERE uuid = ?`, [w]);
     await render(wrap(<LangWordScreen />));
     await fireEvent.press(screen.getByTestId('lw-imgfield-open'));
+    expect(screen.getByTestId('lw-imgfield-library')).toHaveTextContent('Replace image');
+    (pickImage as jest.Mock).mockClear();
     await fireEvent.press(screen.getByTestId('lw-imgfield-library'));
-    expect(db.all('SELECT tbl, row_uuid, slot, op FROM media_queue')).toEqual([
-      { tbl: 'fc_vocab_cards', row_uuid: w, slot: 'image', op: 'put' },
-    ]);
+    // on the iPhone the library must wait for the menu to be gone, or it never opens
+    expect(screen.queryByTestId('lw-imgfield-menu')).toBeNull();
+    expect(pickImage).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(db.all('SELECT tbl, row_uuid, slot, op FROM media_queue')).toEqual([
+        { tbl: 'fc_vocab_cards', row_uuid: w, slot: 'image', op: 'put' },
+      ]),
+    );
+    expect(pickImage).toHaveBeenCalledTimes(1);
   });
 
   test('learnt and favourite switches', async () => {

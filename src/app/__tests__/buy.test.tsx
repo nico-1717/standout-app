@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { memoryDb } from '@/core/db/__tests__/testDb';
 import { migrate } from '@/core/db/migrations';
@@ -171,9 +171,12 @@ describe.each(['standard', 'paper'] as const)('To buy screen (%s)', (style) => {
     const milk = tasks.list('buy').find((x) => x.title === 'Oat milk')!;
     await fireEvent.press(screen.getByTestId(`buy-img-${milk.uuid}-open`));
     await fireEvent.press(screen.getByTestId(`buy-img-${milk.uuid}-library`));
-    expect(db.all('SELECT tbl, row_uuid, slot, op FROM media_queue')).toEqual([
-      { tbl: 'todos', row_uuid: milk.uuid, slot: 'buy_image', op: 'put' },
-    ]);
+    // the library opens once the menu is gone
+    await waitFor(() =>
+      expect(db.all('SELECT tbl, row_uuid, slot, op FROM media_queue')).toEqual([
+        { tbl: 'todos', row_uuid: milk.uuid, slot: 'buy_image', op: 'put' },
+      ]),
+    );
   });
   test('what you buy comes back as a "Buy again" chip, and a long press forgets it', async () => {
     const { tasks, categories } = setup();
