@@ -308,6 +308,17 @@ export class GameRepo {
       : { sql: `${p}kind = 'vocab' AND ${p}course_uuid = ?`, params: [this.scope.course] };
   }
 
+  /**
+   * Only the games really played. The mistakes of a boss round are kept in a row of their own (card_status 'boss', see
+   * `bossMiss`): they count for the levels of the cards, but they are not a game. Whatever lists, counts or compares
+   * games goes through here; whatever reads the answers for the levels wants them all.
+   */
+  private playedCond(alias = ''): { sql: string; params: string[] } {
+    const c = this.gameCond(alias);
+    const p = alias ? `${alias}.` : '';
+    return { sql: `${c.sql} AND COALESCE(${p}card_status, '') <> 'boss'`, params: c.params };
+  }
+
   /** Le colonne di una carta, con i nomi dello studio (in lingua: la parola davanti, la traduzione dietro). */
   private get cardCols(): string {
     return this.isVocab
@@ -537,7 +548,7 @@ export class GameRepo {
 
   /** Le partite, dalla più recente. */
   games(): GameRow[] {
-    const c = this.gameCond();
+    const c = this.playedCond();
     return this.db.all<GameRow>(
       `SELECT ${GAME_COLS} FROM fc_games WHERE ${c.sql} ORDER BY game_date DESC, rowid DESC`,
       c.params,
@@ -906,8 +917,8 @@ export class GameRepo {
               (SELECT MAX(p.play_date) FROM ${this.scope.plays} p
                 WHERE p.game_uuid = g.uuid AND p.user_answer IN ('Correct', 'Wrong')) AS done
          FROM ${this.scope.gameDecks} gd JOIN fc_games g ON g.uuid = gd.game_uuid
-        WHERE ${this.gameCond('g').sql}`,
-      this.gameCond('g').params,
+        WHERE ${this.playedCond('g').sql}`,
+      this.playedCond('g').params,
     )) {
       const e = games.get(r.deck) ?? { ids: new Set<string>(), last: null, score: null };
       if (!r.parent) e.ids.add(r.id);
@@ -1054,7 +1065,7 @@ export class GameRepo {
 
   /** Carte risposte (giuste o sbagliate) per giorno, fra `from` e `to` (AAAA-MM-GG, vuoti = senza limite). */
   answersByDay(from = '', to = ''): Map<string, number> {
-    const c = this.gameCond('g');
+    const c = this.playedCond('g');
     const params: string[] = [...c.params];
     let sql = `SELECT substr(p.play_date, 1, 10) AS d, COUNT(*) AS n
          FROM ${this.scope.plays} p JOIN fc_games g ON g.uuid = p.game_uuid
@@ -1118,7 +1129,7 @@ export class GameRepo {
       if (learnt.has(c.uuid)) r.learnt += 1;
     }
 
-    const gc = this.gameCond('g');
+    const gc = this.playedCond('g');
     const join = `FROM ${this.scope.plays} p
          JOIN fc_games g ON g.uuid = p.game_uuid
          LEFT JOIN ${this.scope.cards} c ON c.uuid = p.card_uuid
@@ -1778,8 +1789,8 @@ export class GameRepo {
   /**
    * A card missed again in the boss round: written as a wrong answer, so its level goes down (missed even in the
    * boss: it is really hard). Right answers in the boss are not written (they come easier there). The misses of one
-   * boss round go into a small game of their own (card_status 'boss', in the history as «Boss round»), created at the
-   * first miss: `bossGame` is that game, or null. Returns the boss game.
+   * boss round go into a small row of their own (card_status 'boss', never shown as a game: `playedCond`), created at
+   * the first miss: `bossGame` is that game, or null. Returns the boss game.
    */
   bossMiss(
     parentGame: string,
@@ -2187,7 +2198,7 @@ export class GameRepo {
     if (!decks.length || mine.played <= 0) return null;
     const key = (d: string[]): string => [...d].sort().join('|');
     const want = key(decks);
-    const gc = this.gameCond();
+    const gc = this.playedCond();
     const earlier = this.db.all<{ uuid: string }>(
       `SELECT uuid FROM fc_games WHERE parent_uuid IS NULL AND uuid <> ? AND game_date < ? AND ${gc.sql}
         ORDER BY game_date DESC, rowid DESC LIMIT 200`,
@@ -2298,7 +2309,7 @@ export class GameRepo {
     label: string;
   } | null {
     const limit = stamp(new Date(today.getTime() - 30 * 86_400_000));
-    const gc = this.gameCond();
+    const gc = this.playedCond();
     const candidates = this.db.all<GameRow>(
       `SELECT ${GAME_COLS} FROM fc_games WHERE game_date >= ? AND ${gc.sql} ORDER BY game_date DESC, rowid DESC LIMIT 12`,
       [limit, ...gc.params],

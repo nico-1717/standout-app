@@ -6,6 +6,7 @@ import '@/core/i18n';
 import { ThemeProvider } from '@/core/theme/ThemeProvider';
 import { formatDuration } from '@/features/flashcards/format';
 import { GameRepo } from '@/features/flashcards/game';
+import { historyEntries } from '@/features/flashcards/history';
 import { FlashcardsRepo } from '@/features/flashcards/repo';
 import { StatsRepo } from '@/features/flashcards/stats';
 import { StudyRepo } from '@/features/flashcards/study';
@@ -340,6 +341,12 @@ describe('playing', () => {
     expect(db.all(`SELECT 1 FROM fc_games WHERE card_status = 'boss'`)).toHaveLength(1);
     // the game itself is untouched
     expect(games.tally(game)).toMatchObject({ correct: 0, wrong: 1 });
+    // the boss round is not a game: neither in the history, nor in the games and the score of the deck
+    expect(games.games().map((g) => g.uuid)).toEqual([game]);
+    expect(historyEntries(games)).toHaveLength(1);
+    expect([...games.answersByDay().values()]).toEqual([1]);
+    expect(games.unfinished()?.game.uuid).toBe(game);
+    for (const st of games.deckStats().values()) expect(st.games).toBeLessThanOrEqual(1);
   });
 
   test('the errors of a stretch offer its boss round again; closing it goes back to the same card', async () => {
