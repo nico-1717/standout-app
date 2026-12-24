@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useState } from 'react';
-import { Modal, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
 
@@ -12,6 +12,7 @@ import { UploadNote } from '@/features/media/UploadNote';
 import { CardImage } from '@/features/flashcards/CardImage';
 import { useAfterClose } from '@/ui/useAfterClose';
 
+import { ICON_CAMERA, ICON_LIBRARY, ICON_TRASH, PhotoMenu } from './PhotoMenu';
 import { PrivateImage } from './PrivateImage';
 
 /**
@@ -69,30 +70,6 @@ export function ImageField({
     services.scheduler.trigger(0);
     changed();
   };
-
-  const item = (id: string, text: string, icon: string, onPress: () => void, color = th.text) => (
-    <Pressable
-      key={id}
-      testID={`${testID}-${id}`}
-      accessibilityRole="button"
-      disabled={busy}
-      onPress={() => {
-        setMenu(false);
-        onPress();
-      }}
-      style={({ pressed }) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 16,
-        paddingVertical: 15,
-        paddingHorizontal: 20,
-        backgroundColor: pressed ? th.surface2 : 'transparent',
-      })}
-    >
-      <SvgXml xml={icon.replace(/COLOR/g, color)} width={24} height={24} />
-      <Text style={{ color, fontSize: 17 }}>{text}</Text>
-    </Pressable>
-  );
 
   return (
     <View testID={testID} style={{ gap: 8 }}>
@@ -158,67 +135,40 @@ export function ImageField({
         </Pressable>
       )}
       {pending ? <UploadNote testID={`${testID}-waiting`} failed={pending.failed} /> : null}
-      {/* the choices: a floating card with an icon on every row, delete in red (as on Instagram) */}
-      <Modal
+      <PhotoMenu
+        testID={testID}
         visible={menu}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setMenu(false)}
+        onClose={() => setMenu(false)}
         onDismiss={afterMenu.onDismiss}
-      >
-        <Pressable
-          testID={`${testID}-menu-close`}
-          accessibilityRole="button"
-          accessibilityLabel={t('comune.chiudi')}
-          onPress={() => setMenu(false)}
-          style={{
-            flex: 1,
-            backgroundColor: 'rgba(0,0,0,0.5)',
-            justifyContent: 'flex-end',
-            alignItems: 'center',
-            paddingBottom: 60,
-            paddingHorizontal: 24,
-          }}
-        >
-          <View
-            testID={`${testID}-menu`}
-            style={{
-              width: '100%',
-              maxWidth: 340,
-              borderRadius: 22,
-              overflow: 'hidden',
-              paddingVertical: 6,
-              backgroundColor: th.scheme === 'dark' ? '#3A3A3C' : '#FFFFFF',
-              shadowColor: '#000',
-              shadowOpacity: 0.3,
-              shadowRadius: 20,
-              shadowOffset: { width: 0, height: 8 },
-            }}
-          >
-            {item(
-              'library',
-              hasImage ? t('vocab.mi_sostituisci') : t('comune.app_foto_libreria'),
-              ICON_LIBRARY,
-              () => afterMenu.run(() => void pick('library')),
-            )}
-            {item('camera', t('comune.app_foto_scatta'), ICON_CAMERA, () =>
-              afterMenu.run(() => void pick('camera')),
-            )}
-            {hasImage
-              ? item('remove', t('vocab.mi_rimuovi_immagine'), ICON_TRASH, remove, th.red)
-              : null}
-          </View>
-        </Pressable>
-      </Modal>
+        items={[
+          {
+            id: 'library',
+            label: hasImage ? t('vocab.mi_sostituisci') : t('comune.app_foto_libreria'),
+            icon: ICON_LIBRARY,
+            onPress: () => afterMenu.run(() => void pick('library')),
+          },
+          {
+            id: 'camera',
+            label: t('comune.app_foto_scatta'),
+            icon: ICON_CAMERA,
+            onPress: () => afterMenu.run(() => void pick('camera')),
+          },
+          ...(hasImage
+            ? [
+                {
+                  id: 'remove',
+                  label: t('vocab.mi_rimuovi_immagine'),
+                  icon: ICON_TRASH,
+                  onPress: remove,
+                  color: th.red,
+                },
+              ]
+            : []),
+        ]}
+      />
     </View>
   );
 }
 
-const ICON_LIBRARY =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="COLOR" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="8.5" cy="8.5" r="1.6"/><path d="m21 15-4.5-4.5L5 21"/></svg>';
-const ICON_CAMERA =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="COLOR" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.8l1.4-2h4.6l1.4 2h1.8A2.5 2.5 0 0 1 20 8.5v9A2.5 2.5 0 0 1 17.5 20h-11A2.5 2.5 0 0 1 4 17.5Z"/><circle cx="12" cy="13" r="3.6"/></svg>';
-const ICON_TRASH =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="COLOR" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2m2 0-1 13a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L6 7"/></svg>';
 const PENCIL =
   '<svg viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>';

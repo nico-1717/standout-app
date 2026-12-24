@@ -25,15 +25,17 @@ export function SpeakButton({
   once?: boolean;
   testID?: string;
   size?: number;
-  /** plain = solo l'icona; square = il tasto quadrato del gioco (fcv-speak); round = il tondino degli esempi */
-  look?: 'plain' | 'square' | 'round' | 'circle';
+  /** plain = solo l'icona; square = il tasto quadrato del gioco (fcv-speak); round = il tondino degli esempi;
+   *  title = quello accanto al titolo nella modifica di una parola */
+  look?: 'plain' | 'square' | 'round' | 'circle' | 'title';
   /** il colore del tasto (square/round) */
   accent?: string;
 }) {
   const th = useTheme();
   const { t } = useTranslation();
   const [on, setOn] = useState(false);
-  if (!text.trim()) return null;
+  // next to a title it is always there, as on the website, also before the word is written
+  if (!text.trim() && look !== 'title') return null;
   const ac = accent ?? th.blue;
   const boxed = look !== 'plain';
   const color = boxed ? (on ? '#fff' : ac) : on ? th.brand : th.text2;
@@ -44,7 +46,10 @@ export function SpeakButton({
         ? { width: 26, height: 26, borderRadius: 13 }
         : look === 'circle'
           ? { width: 30, height: 30, borderRadius: 15 }
-          : null;
+          : look === 'title'
+            ? { width: 34, height: 34, borderRadius: 17 }
+            : null;
+  const icon = { plain: size, square: 21, round: 14, circle: 16, title: 17 }[look];
   return (
     <Pressable
       testID={testID}
@@ -52,6 +57,7 @@ export function SpeakButton({
       accessibilityLabel={t('fcv.ascolta')}
       accessibilityState={{ selected: on }}
       hitSlop={10}
+      disabled={!text.trim()}
       onPress={() => {
         if (on) {
           stopSpeaking();
@@ -74,8 +80,8 @@ export function SpeakButton({
       }
     >
       <Svg
-        width={look === 'square' ? 21 : look === 'round' ? 14 : look === 'circle' ? 16 : size}
-        height={look === 'square' ? 21 : look === 'round' ? 14 : look === 'circle' ? 16 : size}
+        width={icon}
+        height={icon}
         viewBox="0 0 24 24"
         fill="none"
         stroke={color}

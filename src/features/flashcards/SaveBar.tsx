@@ -171,17 +171,17 @@ export function SaveBox({
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 6,
+        gap: 8,
         height: 42,
         paddingLeft: 10,
         paddingRight: 3,
         borderRadius: 21,
-        backgroundColor: th.surface,
+        backgroundColor: th.surface2,
         borderWidth: 0.5,
         borderColor: th.hairline,
       }}
     >
-      <View style={{ alignItems: 'center', gap: 3 }}>
+      <View style={{ alignItems: 'center', gap: 2 }}>
         <Pressable
           testID={`${prefix}-autosave`}
           accessibilityRole="switch"
@@ -190,19 +190,21 @@ export function SaveBox({
           hitSlop={8}
           onPress={onToggleAuto}
           style={{
-            width: 34,
-            height: 20,
+            width: 32,
+            height: 19,
             borderRadius: 10,
-            padding: 2,
+            padding: autosave ? 2 : 1.5,
             justifyContent: 'center',
-            backgroundColor: autosave ? th.green : th.surface2,
+            backgroundColor: autosave ? th.green : 'rgba(142,142,147,.14)',
+            borderWidth: autosave ? 0 : 0.5,
+            borderColor: th.hairline2,
           }}
         >
           <View
             style={{
-              width: 16,
-              height: 16,
-              borderRadius: 8,
+              width: 15,
+              height: 15,
+              borderRadius: 7.5,
               backgroundColor: '#fff',
               alignSelf: autosave ? 'flex-end' : 'flex-start',
             }}
@@ -215,7 +217,7 @@ export function SaveBox({
         >
           {savedAt
             ? t('fc.exm_salvato_alle', { ora: new Date(savedAt).toTimeString().slice(0, 5) })
-            : t('comune.salvataggio_auto')}
+            : t('fc.exm_autosave_breve')}
         </Text>
       </View>
       <Pressable
@@ -248,7 +250,7 @@ export function SaveBox({
               borderRadius: 5,
               backgroundColor: '#FF9500',
               borderWidth: 1.5,
-              borderColor: th.surface,
+              borderColor: th.surface2,
             }}
           />
         ) : null}

@@ -33,6 +33,12 @@ const Icon = ({ xml, color, size = 17 }: { xml: string; color: string; size?: nu
   <SvgXml xml={xml.replace(/COLOR/g, color)} width={size} height={size} />
 );
 
+/** Where the examples are kept: the database, or the page while the word does not exist yet. */
+export type ExampleStore = Pick<
+  LanguagesRepo,
+  'examples' | 'addExample' | 'updateExample' | 'setExampleGap' | 'removeExample'
+>;
+
 /**
  * The examples of a word (or of one of its forms), as on the website (fc_vocab_examples.js): one card per sentence,
  * with the part the game hides marked in purple — found by itself (the word, also conjugated or in pieces) or chosen
@@ -48,8 +54,10 @@ export function ExamplesBlock({
   tag,
   onChange,
   hideTitle,
+  draft,
+  onDraft,
 }: {
-  repo: LanguagesRepo;
+  repo: ExampleStore;
   target: string;
   /** la parola della carta: le sue forme sono quelle che il gioco nasconde da sole */
   word: string;
@@ -61,10 +69,15 @@ export function ExamplesBlock({
   onChange: () => void;
   /** the section around it already has the title */
   hideTitle?: boolean;
+  /** the sentence being written, not added yet: the page keeps it, so that it is not lost on leaving */
+  draft?: string;
+  onDraft?: (v: string) => void;
 }) {
   const th = useTheme();
   const { t } = useTranslation();
-  const [draft, setDraft] = useState('');
+  const [ownDraft, setOwnDraft] = useState('');
+  const typed = draft ?? ownDraft;
+  const setDraft = onDraft ?? setOwnDraft;
   /** one example at a time is open: choosing what to hide, being edited, or asking before it goes */
   const [open, setOpen] = useState<{ uuid: string; mode: 'pick' | 'edit' | 'delete' } | null>(null);
   const [editText, setEditText] = useState('');
@@ -72,7 +85,7 @@ export function ExamplesBlock({
   const purple = th.purple;
 
   const add = () => {
-    if (repo.addExample(target, isChild, draft)) {
+    if (repo.addExample(target, isChild, typed)) {
       setDraft('');
       onChange();
     }
@@ -448,7 +461,7 @@ export function ExamplesBlock({
       >
         <TextInput
           testID={`${tag}-ex-new`}
-          value={draft}
+          value={typed}
           onChangeText={setDraft}
           placeholder={t('fcv.es_ph_nuovo')}
           placeholderTextColor={th.text3}
@@ -469,7 +482,7 @@ export function ExamplesBlock({
         <Pressable
           testID={`${tag}-ex-add`}
           accessibilityRole="button"
-          disabled={!draft.trim()}
+          disabled={!typed.trim()}
           onPress={add}
           style={({ pressed }) => ({
             flexDirection: 'row',
@@ -480,7 +493,7 @@ export function ExamplesBlock({
             paddingRight: 14,
             borderRadius: 18,
             backgroundColor: purple,
-            opacity: draft.trim() ? 1 : 0.35,
+            opacity: typed.trim() ? 1 : 0.35,
             transform: [{ scale: pressed ? 0.95 : 1 }],
           })}
         >

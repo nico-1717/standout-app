@@ -159,7 +159,6 @@ export function PhotoButton(p: Slot & { testID: string; color: string }) {
 /** La foto di un lato, sotto al testo, con la sua crocetta per toglierla. */
 export function PhotoPreview(p: Slot & { testID: string; folder?: 'card' | 'example' | 'vocab' }) {
   const { t } = useTranslation();
-  const th = useTheme();
   const { services, changed } = useApp();
   const { pending, removed, localUri, has } = useSlot(p);
   if (!services || !has) return null;

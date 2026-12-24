@@ -163,7 +163,17 @@ export function WordAiBox({
       ) : (
         <SvgXml xml={icon.replace(/COLOR/g, purple)} width={17} height={17} />
       )}
-      <Text style={{ color: purple, fontSize: 14.5, fontWeight: '700' }}>{label}</Text>
+      <Text
+        style={{
+          flexShrink: 1,
+          color: purple,
+          fontSize: 14.5,
+          fontWeight: '700',
+          textAlign: 'center',
+        }}
+      >
+        {label}
+      </Text>
     </Pressable>
   );
 
@@ -178,13 +188,13 @@ export function WordAiBox({
     >
       <View
         style={{
-          width: 18,
-          height: 18,
-          borderRadius: 5,
+          width: 16,
+          height: 16,
+          borderRadius: 4,
           alignItems: 'center',
           justifyContent: 'center',
           backgroundColor: on ? purple : 'transparent',
-          borderWidth: on ? 0 : 1.5,
+          borderWidth: on ? 0 : 1.2,
           borderColor: th.text3,
         }}
       >
@@ -198,15 +208,7 @@ export function WordAiBox({
     <View testID={testID} style={{ gap: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
         <SvgXml xml={SPARKLE.replace(/COLOR/g, purple)} width={16} height={16} />
-        <Text
-          style={{
-            color: purple,
-            fontSize: 11,
-            fontWeight: '800',
-            letterSpacing: 1.1,
-            textTransform: 'uppercase',
-          }}
-        >
+        <Text style={{ color: purple, fontSize: 15.5, fontWeight: '800', letterSpacing: -0.15 }}>
           {t('vocab.ins_assistente')}
         </Text>
       </View>

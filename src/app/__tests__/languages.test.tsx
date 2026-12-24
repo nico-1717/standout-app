@@ -410,8 +410,9 @@ describe('New word page (insert mode, as the website)', () => {
     expect(screen.getByTestId('lw-savebar')).toHaveTextContent(/New word/);
     expect(screen.getByTestId('lw-bulk')).toBeTruthy();
     expect(screen.getByTestId('lw-category')).toHaveTextContent('Food');
-    // no picture, learnt or forms yet; no delete
-    expect(screen.queryByTestId('lw-learnt')).toBeNull();
+    // no sub-cards, no «another card», no delete until it exists
+    expect(screen.queryByTestId('lw-kids')).toBeNull();
+    expect(screen.queryByTestId('lw-add-sibling')).toBeNull();
     expect(screen.queryByTestId('lw-delete')).toBeNull();
 
     await fireEvent.changeText(screen.getByTestId('lw-word'), 'Brot');
@@ -419,18 +420,19 @@ describe('New word page (insert mode, as the website)', () => {
     await fireEvent.changeText(screen.getByTestId('lw-translation'), 'pane');
     await fireEvent(screen.getByTestId('lw-translation'), 'blur');
     await fireEvent.changeText(screen.getByTestId('lw-notes'), 'das Brot');
-    await fireEvent.changeText(screen.getByTestId('lw-draft-ex'), 'Ich esse Brot.');
-    await fireEvent.press(screen.getByTestId('lw-draft-ex-add'));
-    expect(screen.getByTestId('lw-draft-ex-0')).toHaveTextContent(/Ich esse Brot\./);
+    await fireEvent.changeText(screen.getByTestId('lw-ex-new'), 'Ich esse Brot.');
+    await fireEvent.press(screen.getByTestId('lw-ex-add'));
+    expect(screen.getByText(/Ich esse/)).toBeTruthy();
     expect(languages.words(deck)).toHaveLength(0);
 
     await fireEvent.press(screen.getByTestId('lw-save'));
     const [w] = languages.words(deck);
     expect(w).toMatchObject({ word: 'Brot', translation: 'pane', notes: 'das Brot' });
     expect(languages.examples(w!.uuid).map((e) => e.example_text)).toEqual(['Ich esse Brot.']);
-    // now it is the word's editor: learnt, delete, and saving again changes the same word
+    // now it is the word's editor: sub-cards, delete, and saving again changes the same word
     expect(screen.getByTestId('lw-savebar')).toHaveTextContent(/Edit word/);
-    expect(screen.getByTestId('lw-learnt')).toBeTruthy();
+    expect(screen.getByTestId('lw-kid-add')).toBeTruthy();
+    expect(screen.getByTestId('lw-delete')).toBeTruthy();
     await fireEvent.changeText(screen.getByTestId('lw-meaning'), 'baked food');
     await fireEvent.press(screen.getByTestId('lw-save'));
     expect(languages.words(deck)).toHaveLength(1);
@@ -541,6 +543,16 @@ describe('New word page (insert mode, as the website)', () => {
   });
 });
 
+/** The bin asks first, as on the website; here the answer is yes. */
+async function confirmDelete() {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  await fireEvent.press(screen.getByTestId('lw-delete'));
+  expect(alert).toHaveBeenCalledWith('Delete permanently?', undefined, expect.anything());
+  const buttons = alert.mock.calls[0]![2]!;
+  alert.mockRestore();
+  await act(async () => buttons[1]!.onPress!());
+}
+
 describe('Word page', () => {
   function word() {
     const s = setup();
@@ -583,7 +595,7 @@ describe('Word page', () => {
     db.run(`UPDATE fc_vocab_cards SET image = 'old.jpg' WHERE uuid = ?`, [w]);
     await render(wrap(<LangWordScreen />));
     await fireEvent.press(screen.getByTestId('lw-imgfield-open'));
-    expect(screen.getByTestId('lw-imgfield-library')).toHaveTextContent('Replace image');
+    expect(screen.getByTestId('lw-imgfield-current')).toHaveTextContent(/Current/);
     (pickImage as jest.Mock).mockClear();
     await fireEvent.press(screen.getByTestId('lw-imgfield-library'));
     // on the iPhone the library must wait for the menu to be gone, or it never opens
@@ -597,13 +609,48 @@ describe('Word page', () => {
     expect(pickImage).toHaveBeenCalledTimes(1);
   });
 
-  test('learnt and favourite switches', async () => {
+  test('the picture counts from the save: chosen shows in «New», «Remove image» marks the current one', async () => {
+    const { db, w } = word();
+    db.run(`UPDATE fc_vocab_cards SET image = 'old.jpg' WHERE uuid = ?`, [w]);
+    const queue = () => db.all('SELECT slot, op FROM media_queue');
+    await render(wrap(<LangWordScreen />));
+    await fireEvent.press(screen.getByTestId('lw-autosave'));
+
+    await fireEvent.press(screen.getByTestId('lw-imgfield-remove'));
+    expect(screen.getByTestId('lw-imgfield-remove').props.accessibilityState.checked).toBe(true);
+    expect(queue()).toEqual([]);
+
+    // choosing another one takes the mark away: the new one replaces it
+    (pickImage as jest.Mock).mockResolvedValueOnce({ uri: 'file:///new.jpg', mime: 'image/jpeg' });
+    await fireEvent.press(screen.getByTestId('lw-imgfield-open'));
+    await fireEvent.press(screen.getByTestId('lw-imgfield-library'));
+    await waitFor(() => expect(screen.getByTestId('lw-imgfield-picked')).toBeTruthy());
+    expect(screen.getByTestId('lw-imgfield-remove').props.accessibilityState.checked).toBe(false);
+    expect(queue()).toEqual([]);
+    await fireEvent.press(screen.getByTestId('lw-save'));
+    expect(queue()).toEqual([{ slot: 'image', op: 'put' }]);
+    expect(screen.queryByTestId('lw-imgfield-picked')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('lw-imgfield-remove'));
+    await fireEvent.press(screen.getByTestId('lw-save'));
+    expect(queue()).toEqual([{ slot: 'image', op: 'delete' }]);
+    expect(screen.queryByTestId('lw-imgfield-current')).toBeNull();
+  });
+
+  test('a sentence written and not added yet is saved by the save button, never by itself', async () => {
     const { languages, w } = word();
     await render(wrap(<LangWordScreen />));
-    await fireEvent(screen.getByTestId('lw-learnt'), 'valueChange', true);
-    await fireEvent(screen.getByTestId('lw-fav'), 'valueChange', true);
-    expect(languages.learnt().has(w)).toBe(true);
-    expect(languages.favorites().has(w)).toBe(true);
+    await fireEvent.changeText(screen.getByTestId('lw-translation'), 'bread');
+    await fireEvent.changeText(screen.getByTestId('lw-ex-new'), 'Ich esse');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1900));
+    });
+    expect(languages.word(w)!.translation).toBe('bread');
+    expect(languages.examples(w)).toHaveLength(0);
+    await fireEvent.changeText(screen.getByTestId('lw-ex-new'), 'Ich esse Brot.');
+    await fireEvent.press(screen.getByTestId('lw-save'));
+    expect(languages.examples(w).map((e) => e.example_text)).toEqual(['Ich esse Brot.']);
+    expect(screen.getByTestId('lw-ex-new').props.value).toBe('');
   });
 
   test('examples: add, edit, remove', async () => {
@@ -704,32 +751,69 @@ describe('Word page', () => {
     );
   });
 
-  test('child forms: add, edit, learnt, examples, delete', async () => {
+  test('sub-cards: each row opens its page, saving what was written first; «Add a sub-card» opens a new one', async () => {
     const { languages, w } = word();
-    const view = await render(wrap(<LangWordScreen />));
-    const again = () => view.rerender(wrap(<LangWordScreen />));
-    // «Add a sub-card» opens its own page, as on the website
+    const k = languages.addChild(w, { word: 'Brote', translation: 'pani' })!;
+    await render(wrap(<LangWordScreen />));
+    expect(screen.getByTestId('lw-kids')).toHaveTextContent('1 sub-card');
+    expect(screen.getByTestId(`lw-kid-${k}`)).toHaveTextContent(/Brote.*pani/);
+    await fireEvent.press(screen.getByTestId('lw-autosave'));
+    await fireEvent.changeText(screen.getByTestId('lw-translation'), 'bread');
+    await fireEvent.press(screen.getByTestId(`lw-kid-${k}`));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/lang-word', params: { id: k } });
+    expect(languages.word(w)!.translation).toBe('bread');
     await fireEvent.press(screen.getByTestId('lw-kid-add'));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/lang-word', params: { parent: w } });
-    languages.addChild(w, { word: 'Brote', translation: 'pani' });
-    const [k] = languages.children(w);
-    expect(k).toMatchObject({ word: 'Brote', translation: 'pani' });
-    bump();
-    await again();
-    await fireEvent.changeText(screen.getByTestId(`lw-kid-translation-${k!.uuid}`), 'pani!');
-    await fireEvent(screen.getByTestId(`lw-kid-translation-${k!.uuid}`), 'blur');
-    expect(languages.child(k!.uuid)!.translation).toBe('pani!');
-    await fireEvent.press(screen.getByTestId(`lw-kid-learnt-${k!.uuid}`));
-    expect(languages.learnt().has(k!.uuid)).toBe(true);
-    await again();
-    await fireEvent.press(screen.getByTestId(`lw-kid-more-${k!.uuid}`));
-    await fireEvent.changeText(screen.getByTestId(`lw-kid-${k!.uuid}-ex-new`), 'Zwei Brote.');
-    await fireEvent.press(screen.getByTestId(`lw-kid-${k!.uuid}-ex-add`));
-    expect(languages.examples(k!.uuid)).toHaveLength(1);
-    await again();
-    await fireEvent.press(screen.getByTestId(`lw-kid-delete-${k!.uuid}`));
-    expect(languages.child(k!.uuid)).toBeNull();
-    expect(languages.word(w)!.is_father).toBe(0);
+    // the section opens and closes
+    await fireEvent.press(screen.getByTestId('lw-kids'));
+    expect(screen.queryByTestId('lw-kid-add')).toBeNull();
+  });
+
+  test('«Sibling card»: what was written is saved, then an empty card of the same deck takes its place', async () => {
+    const { languages, w, deck } = word();
+    mockReplace.mockClear();
+    await render(wrap(<LangWordScreen />));
+    await fireEvent.press(screen.getByTestId('lw-autosave'));
+    await fireEvent.changeText(screen.getByTestId('lw-translation'), 'bread');
+    expect(screen.queryByTestId('lw-add-in-deck')).toBeNull();
+    await fireEvent.press(screen.getByTestId('lw-add-sibling'));
+    expect(languages.word(w)!.translation).toBe('bread');
+    expect(mockReplace).toHaveBeenCalledWith({
+      pathname: '/lang-word',
+      params: { deck, n: expect.any(String) },
+    });
+  });
+
+  test('a sub-card shows its father and siblings, with itself marked, and the two ways to add another', async () => {
+    const { languages, w, deck } = word();
+    const a = languages.addChild(w, { word: 'Brote', translation: 'pani' })!;
+    const b = languages.addChild(w, { word: 'Brötchen', translation: 'panino' })!;
+    mockParams = { id: b };
+    mockReplace.mockClear();
+    const view = await render(wrap(<LangWordScreen />));
+    expect(screen.getByTestId('lw-family')).toHaveTextContent(/2 sub-cards/);
+    expect(screen.getByTestId('lw-family-father')).toHaveTextContent(/Brot.*pane/);
+    expect(screen.getByTestId(`lw-family-${b}`)).toHaveTextContent(/This one/);
+    expect(screen.queryByTestId('lw-kids')).toBeNull();
+    expect(screen.getByTestId('lw-category-inherited')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId(`lw-family-${a}`));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/lang-word', params: { id: a } });
+    await fireEvent.press(screen.getByTestId('lw-add-in-deck'));
+    expect(mockReplace).toHaveBeenLastCalledWith({
+      pathname: '/lang-word',
+      params: { deck, n: expect.any(String) },
+    });
+    await fireEvent.press(screen.getByTestId('lw-add-sibling'));
+    expect(mockReplace).toHaveBeenLastCalledWith({
+      pathname: '/lang-word',
+      params: { parent: w, n: expect.any(String) },
+    });
+    await view.unmount();
+
+    // a new one is the last row
+    mockParams = { parent: w };
+    await render(wrap(<LangWordScreen />));
+    expect(screen.getByTestId('lw-family-new')).toHaveTextContent(/New sub-card.*This one/);
   });
 
   test('a new sub-card: its own page with the way back to its word; saving makes it, then it is its editor', async () => {
@@ -738,15 +822,14 @@ describe('Word page', () => {
     await render(wrap(<LangWordScreen />));
     expect(screen.getByTestId('lw-savebar')).toHaveTextContent(/New sub-card/);
     expect(screen.getByTestId('lw-father')).toHaveTextContent(/Parent card/);
-    expect(screen.getByTestId('lw-father')).toHaveTextContent(/Brot/);
     // no category, no bulk entry, no forms of its own
     expect(screen.queryByTestId('lw-category')).toBeNull();
     expect(screen.queryByTestId('lw-bulk')).toBeNull();
     await fireEvent.press(screen.getByTestId('lw-autosave'));
     await fireEvent.changeText(screen.getByTestId('lw-word'), 'Brote');
     await fireEvent.changeText(screen.getByTestId('lw-translation'), 'pani');
-    await fireEvent.changeText(screen.getByTestId('lw-draft-ex'), 'Zwei Brote.');
-    await fireEvent.press(screen.getByTestId('lw-draft-ex-add'));
+    await fireEvent.changeText(screen.getByTestId('lw-ex-new'), 'Zwei Brote.');
+    await fireEvent.press(screen.getByTestId('lw-ex-add'));
     expect(languages.children(w)).toHaveLength(0);
     await fireEvent.press(screen.getByTestId('lw-save'));
     const [k] = languages.children(w);
@@ -774,8 +857,7 @@ describe('Word page', () => {
     expect(screen.getByTestId('lw-word').props.value).toBe('Brote');
     await fireEvent.press(screen.getByTestId('lw-father'));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/lang-word', params: { id: w } });
-    await fireEvent.press(screen.getByTestId('lw-delete'));
-    await fireEvent.press(screen.getByTestId('lw-delete-confirm'));
+    await confirmDelete();
     expect(languages.child(k)).toBeNull();
     expect(languages.word(w)).not.toBeNull();
   });
@@ -783,13 +865,12 @@ describe('Word page', () => {
   test('move to another deck, then delete', async () => {
     const { languages, w, other } = word();
     const view = await render(wrap(<LangWordScreen />));
-    await fireEvent.press(screen.getByTestId('lw-move'));
+    await fireEvent.press(screen.getByTestId('lw-category'));
     await fireEvent.press(screen.getByTestId(`deck-pick-${other}`));
     expect(languages.word(w)!.category_uuid).toBe(other);
     await view.rerender(wrap(<LangWordScreen />));
-    expect(screen.getByTestId('lw-path').props.children).toBe('Drinks');
-    await fireEvent.press(screen.getByTestId('lw-delete'));
-    await fireEvent.press(screen.getByTestId('lw-delete-confirm'));
+    expect(screen.getByTestId('lw-category')).toHaveTextContent('Drinks');
+    await confirmDelete();
     expect(languages.word(w)).toBeNull();
     expect(mockBack).toHaveBeenCalled();
   });
