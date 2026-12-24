@@ -981,7 +981,7 @@ export function ExampleLine({ children }: { children: ReactNode }) {
  * La casella vuota al posto della parola (.fcv-gap-vuoto): larga quanto basta a dire corta, media o lunga. Dentro ci
  * sono trattini invisibili, che le danno la larghezza e la leggono gli screen reader.
  */
-export function GapBlank({ word }: { word: string }) {
+export function GapBlank({ word, size = 16 }: { word: string; size?: number }) {
   const th = useTheme();
   const n = word.length <= 4 ? 4 : word.length <= 9 ? 8 : 12;
   return (
@@ -996,7 +996,7 @@ export function GapBlank({ word }: { word: string }) {
         borderColor: `${th.purple}B3`,
       }}
     >
-      <Text style={{ color: 'transparent', fontSize: 16 }}>{'_'.repeat(n)}</Text>
+      <Text style={{ color: 'transparent', fontSize: size }}>{'_'.repeat(n)}</Text>
     </View>
   );
 }

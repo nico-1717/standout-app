@@ -335,6 +335,12 @@ export function gapParts(testo: string, parola: string, gap?: string | null): Ga
   return out;
 }
 
+/** The sentence with its hidden parts left blank («My uncle _____ last year»). */
+export const gapText = (testo: string, parola: string, gap?: string | null): string =>
+  gapParts(testo, parola, gap)
+    .map((p) => (p.hidden ? '_____' : p.text))
+    .join('');
+
 /** La frase da far sentire: senza trattini. */
 export const speakable = (testo: string, parola: string): string =>
   testo.replace(/_+/g, parola.trim());

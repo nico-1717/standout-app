@@ -1,3 +1,5 @@
+import { gapText } from '@/features/languages/gap';
+
 import type { GameKit } from '../gameKit';
 import type { Target } from '../gameJuice';
 
@@ -18,6 +20,8 @@ export interface BossCard {
   reveal: string;
   /** il significato che accompagna la parola (solo lingue) */
   meaning: string | null;
+  /** what the voice reads as the question, when it is not `prompt` (a completion: the example with its blank) */
+  promptSpoken?: string;
   promptImage: string | null;
   revealImage: string | null;
   /** la lingua con cui la voce legge `prompt` e `reveal` («en-GB»); `null` = non si legge */
@@ -55,7 +59,9 @@ export function bossCards(kit: GameKit, game: string, missed: readonly Target[])
     }
     // la parola è un lato solo della carta: l'altro è la traduzione, qualunque sia il verso di questa posizione
     const word = v.word || (v.answer ?? '');
-    const translation = v.question === word ? (v.answer ?? '') : (v.question ?? '');
+    const first = v.completion ? v.examples[0] : undefined;
+    // no translation: the example with its blank is the question (it is shown under, `prompt` stays empty)
+    const translation = first ? '' : v.question === word ? (v.answer ?? '') : (v.question ?? '');
     return {
       key,
       ...who,
@@ -64,6 +70,7 @@ export function bossCards(kit: GameKit, game: string, missed: readonly Target[])
       exampleGap: v.examples[0]?.gap ?? null,
       reveal: word,
       meaning: v.meaning,
+      ...(first ? { promptSpoken: gapText(first.text, word, first.gap) } : {}),
       promptImage: null,
       revealImage: null,
       // la parola si legge nella lingua che si impara, la traduzione nell'altra

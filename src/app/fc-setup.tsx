@@ -328,11 +328,16 @@ export default function GameSetupScreen() {
         </Text>
       );
     const wordSide = vocab && (direction === 'w2t' || (direction === 'mix' && shown % 2 === 1));
-    const front = vocab
-      ? wordSide
-        ? card.front
-        : card.back || card.front
-      : card.front || card.back;
+    // no translation: the card asks to complete its example, in either direction
+    const blank = (w: string) => '_'.repeat(Math.max(3, Math.min(10, w.length)));
+    const completion = vocab && !card.back.trim() && card.example.length > 0;
+    const front = completion
+      ? card.example.map((p) => (p.hidden ? blank(p.text) : p.text)).join('')
+      : vocab
+        ? wordSide
+          ? card.front
+          : card.back || card.front
+        : card.front || card.back;
     const bar = (w: string) => (
       <View
         style={{
@@ -367,7 +372,7 @@ export default function GameSetupScreen() {
             bar('62%')
           )
         ) : null}
-        {vocab && card.example.length ? (
+        {vocab && card.example.length && !completion ? (
           hintsOpen ? (
             <Text
               testID="fcs-card-example"
@@ -388,7 +393,7 @@ export default function GameSetupScreen() {
                     {p.text}
                   </Text>
                 ) : (
-                  '_'.repeat(Math.max(3, Math.min(10, p.text.length)))
+                  blank(p.text)
                 ),
               )}
               ”

@@ -17,6 +17,7 @@ import { kitForGame } from '@/features/flashcards/gameKit';
 import { plainLine, ResultLevels } from '@/features/flashcards/ResultLevels';
 import { langFlag, langName } from '@/features/languages/langs';
 import { Header, TextButton } from '@/ui/kit';
+import { speakable } from '@/features/languages/gap';
 import { SpeakButton } from '@/ui/SpeakButton';
 
 /** Quante carte della revisione si mostrano per volta (come il sito: «Carica altre»). */
@@ -1039,7 +1040,11 @@ export default function ResultScreen() {
                       {kit.vocab && v.questionVoice ? (
                         <SpeakButton
                           testID={`fcr-speak-q-${p.uuid}`}
-                          text={v.question ?? ''}
+                          text={
+                            v.completion
+                              ? speakable(v.examples[0]?.text ?? '', v.word)
+                              : (v.question ?? '')
+                          }
                           lang={v.questionVoice.lang}
                           once={v.questionVoice.once}
                           look="round"

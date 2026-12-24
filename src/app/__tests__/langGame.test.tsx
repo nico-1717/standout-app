@@ -130,6 +130,38 @@ describe('language game screens', () => {
     expect(screen.getByTestId('fcs-card-example')).toHaveTextContent('“The house is big”');
   });
 
+  test('no translation: the example with its blank is the question, in both directions; the blank fills with the answer', async () => {
+    for (const dir of ['w2t', 't2w'] as const) {
+      const { languages, course, deck } = setup();
+      for (const w of languages.words(deck)) languages.removeWord(w.uuid);
+      const die = languages.addWord(deck, { word: 'die', translation: '' })!;
+      languages.addExample(die, false, 'My uncle died last year');
+      languages.addExample(die, false, 'She will die one day');
+      mockParams = { course };
+      const setupScreen = await render(wrap(<SetupScreen />));
+      expect(screen.getByTestId('fcs-card-front')).toHaveTextContent('My uncle ____ last year');
+      expect(screen.queryByTestId('fcs-card-example')).toBeNull();
+      await setupScreen.unmount();
+      const r = languages
+        .games(course)
+        .start({ decks: [deck], direction: dir, status: 'all', order: 'in_order' });
+      if (r.kind !== 'started') throw new Error('not started');
+      mockParams = { game: r.game, position: '1' };
+      mockSpeak.mockClear();
+      const gameScreen = await render(wrap(<GameScreen />));
+      expect(screen.getByTestId('fcg-question')).toHaveTextContent('My uncle ____ last year');
+      // not said twice: only the second example is a hint
+      expect(screen.queryByTestId('fcg-example-0')).toBeNull();
+      await fireEvent.press(screen.getByTestId('fcg-speak-question'));
+      expect(mockSpeak.mock.calls[0]![0]).toBe('My uncle … last year');
+      await fireEvent.press(screen.getByTestId('fcg-reveal'));
+      expect(screen.getByTestId('fcg-question')).toHaveTextContent('My uncle died last year');
+      expect(screen.getByTestId('fcg-answer')).toHaveTextContent('die');
+      expect(screen.getByTestId('fcg-example-1')).toHaveTextContent('She will die one day');
+      await gameScreen.unmount();
+    }
+  });
+
   test('setup: «meaning and examples already visible» is a saved choice, on by default', async () => {
     const { course } = setup();
     mockParams = { course };

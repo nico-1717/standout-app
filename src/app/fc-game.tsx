@@ -38,7 +38,12 @@ import {
   type Due,
   type JuiceState,
 } from '@/features/flashcards/gameJuice';
-import { kitForGame, type ExampleView, type VoiceSpec } from '@/features/flashcards/gameKit';
+import {
+  kitForGame,
+  type ExampleView,
+  type PlayView,
+  type VoiceSpec,
+} from '@/features/flashcards/gameKit';
 import { playSound, releaseSounds, type SoundName } from '@/features/flashcards/gameSounds';
 import { BossSheet, type BossControl } from '@/features/flashcards/juice/BossSheet';
 import { bossCards, type BossCard } from '@/features/flashcards/juice/bossCards';
@@ -115,6 +120,7 @@ interface Item {
   meaning: string | null;
   examples: ExampleView[];
   word: string;
+  completion?: boolean;
   questionVoice: VoiceSpec | null;
   answerVoice: VoiceSpec | null;
   exampleVoice: string | null;
@@ -343,6 +349,9 @@ export default function GameScreen() {
     const isChild = !!p.child_uuid;
     const target = (isChild ? p.child_uuid : p.card_uuid) ?? '';
     const v = kit.view(game, pos, target, isChild);
+    // a title is not asked: its word, not its example to complete
+    if (p.user_answer === 'Titolo' && v.completion)
+      Object.assign(v, { completion: false, question: v.word });
     return { play: p, target, isChild, ...v };
   });
   const isOpen = (i: Item) => stateOf(i.play.user_answer) === 'open';
@@ -556,6 +565,44 @@ export default function GameScreen() {
     else done();
   };
 
+  /** The question. A completion (a word with no translation) is its example, with the blank that fills with the answer. */
+  const questionText = (it: PlayView, open: boolean, testID?: string) => {
+    const e = it.completion ? it.examples[0] : undefined;
+    if (!e)
+      return (
+        <DocView
+          testID={testID}
+          raw={it.question}
+          size={kit.vocab ? 28 : 19}
+          weight={kit.vocab ? '700' : undefined}
+        />
+      );
+    return (
+      <Text
+        testID={testID}
+        style={{ color: th.text, fontSize: 22, lineHeight: 32, fontWeight: '700' }}
+      >
+        {gapParts(e.text, it.word, e.gap).map((part, k) =>
+          !part.hidden ? (
+            part.text
+          ) : open ? (
+            <Text key={k} style={{ color: th.purple, fontWeight: '800' }}>
+              {part.text}
+            </Text>
+          ) : (
+            <GapBlank key={k} word={part.text} size={22} />
+          ),
+        )}
+      </Text>
+    );
+  };
+  /** What the speaker button of the question says: never the hidden word before the answer. */
+  const questionSpeech = (it: PlayView, open: boolean): string => {
+    const e = it.completion ? it.examples[0] : undefined;
+    if (!e) return it.question ?? '';
+    return open ? speakable(e.text, it.word) : plainSpeech(it.question);
+  };
+
   /** Significato ed esempi (.fcv-hints): sempre («aperto»), a un tocco, o solo dopo la risposta; vista la risposta, tutti. */
   /**
    * The hints (meaning, examples). `next`: the card waiting behind the one being answered, drawn as it will be when
@@ -593,7 +640,9 @@ export default function GameScreen() {
         </HintBox>,
       );
     }
-    if (it.examples.length && isOpen('examples') !== 'hidden') {
+    // the first example of a completion is the question itself
+    const examples = it.examples.map((e, n) => ({ e, n })).slice(it.completion ? 1 : 0);
+    if (examples.length && isOpen('examples') !== 'hidden') {
       blocks.push(
         <HintBox
           key="e"
@@ -603,7 +652,7 @@ export default function GameScreen() {
           onOpen={opener('examples')}
         >
           <View style={{ gap: 9, marginTop: 2 }}>
-            {it.examples.map((e, n) => (
+            {examples.map(({ e, n }) => (
               <ExampleLine key={n}>
                 <Text
                   testID={tid(`fcg-example-${n}`)}
@@ -698,7 +747,10 @@ export default function GameScreen() {
     } else if (bossAt.phase === 'q') {
       voicePhase = 'boss-q';
       voiceKey = `boss:${bossAt.round}:${bossAt.index}:q`;
-      voiceScript = segment(bossCard.prompt, bossCard.promptLang ?? (kit.vocab ? null : voiceLang));
+      voiceScript = segment(
+        bossCard.promptSpoken ?? bossCard.prompt,
+        bossCard.promptLang ?? (kit.vocab ? null : voiceLang),
+      );
       voiceHint = t('fc.vg_di_risposta', { risposta: say('risposta') });
       if (kit.vocab && bossCard.revealLang) voiceListen = bossCard.revealLang;
       // as on the website: the right word said in front of the boss shows it and counts it as taken
@@ -882,17 +934,12 @@ export default function GameScreen() {
         <CardAudio testID={tid('fcg-question-audio')} name={it.questionAudio} />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <DocView
-              testID={tid('fcg-question')}
-              raw={it.question}
-              size={big(it) ? 28 : 19}
-              weight={big(it) ? '700' : undefined}
-            />
+            {questionText(it, open, tid('fcg-question'))}
           </View>
           {it.questionVoice && localPrefs.fcReadMode !== 'no' ? (
             <SpeakButton
               testID={tid('fcg-speak-question')}
-              text={it.question ?? ''}
+              text={questionSpeech(it, open)}
               lang={it.questionVoice.lang}
               once={it.questionVoice.once}
               look="square"
@@ -1076,12 +1123,10 @@ export default function GameScreen() {
         {items.length > 1 || v.isChild ? <CardTitle label={label(v)} child={v.isChild} /> : null}
         <SectionTitle {...sideTag(v, 'q')} />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <DocView raw={v.question} size={big(v) ? 28 : 19} weight={big(v) ? '700' : undefined} />
-          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>{questionText(v, false)}</View>
           {v.questionVoice && localPrefs.fcReadMode !== 'no' ? (
             <SpeakButton
-              text={v.question ?? ''}
+              text={questionSpeech(v, false)}
               lang={v.questionVoice.lang}
               once={v.questionVoice.once}
               look="square"
@@ -1145,16 +1190,11 @@ export default function GameScreen() {
         <CardImage name={it.questionImage} folder={imgFolder} zoom />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <DocView
-              testID={`fcg-prev-question-${it.play.uuid}`}
-              raw={it.question}
-              size={big(it) ? 28 : 19}
-              weight={big(it) ? '700' : undefined}
-            />
+            {questionText(it, true, `fcg-prev-question-${it.play.uuid}`)}
           </View>
           {it.questionVoice && localPrefs.fcReadMode !== 'no' ? (
             <SpeakButton
-              text={it.question ?? ''}
+              text={questionSpeech(it, true)}
               lang={it.questionVoice.lang}
               once={it.questionVoice.once}
               look="square"

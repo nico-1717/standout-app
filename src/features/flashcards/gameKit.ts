@@ -1,4 +1,5 @@
 import type { Services } from '@/core/app/AppProvider';
+import { gapText } from '@/features/languages/gap';
 import { langVoice } from '@/features/languages/langs';
 
 import { docToPlain, parseDoc } from './doc';
@@ -27,6 +28,11 @@ export interface PlayView {
   answerVoice: VoiceSpec | null;
   /** gli esempi sono nella lingua che si studia */
   exampleVoice: string | null;
+  /**
+   * A word with no translation is a completion challenge: the question is its first example with the word left blank
+   * (`question` has it with «_____»), the answer is the word, in either direction of the game.
+   */
+  completion?: boolean;
   /** the word's notes (only languages): shown with the answer, as on the website (.fcv-nota) */
   notes?: string | null;
 }
@@ -145,6 +151,22 @@ export function languageKit(s: Services, course: string): GameKit {
     const [q, a] = dir === 'w2t' ? [row.word, row.translation] : [row.translation ?? '', row.word];
     const learnCode = c?.learn_lang ?? 'en-GB';
     const knownCode = c?.known_lang ?? 'it';
+    const examples = lang
+      .examples(target)
+      .map((e) => ({ text: e.example_text ?? '', gap: e.gap_text }))
+      .filter((e) => e.text.trim());
+    const first = row.translation?.trim() ? undefined : examples[0];
+    const completion: Partial<PlayView> = first
+      ? {
+          completion: true,
+          question: gapText(first.text, row.word, first.gap),
+          answer: row.word,
+          questionLang: learnCode,
+          answerLang: learnCode,
+          ...voices('t2w'),
+          questionVoice: { lang: learn, once: true },
+        }
+      : {};
     return {
       question: q,
       answer: a,
@@ -153,15 +175,13 @@ export function languageKit(s: Services, course: string): GameKit {
       questionAudio: null,
       answerAudio: null,
       meaning: row.meaning?.trim() ? row.meaning : null,
-      examples: lang
-        .examples(target)
-        .map((e) => ({ text: e.example_text ?? '', gap: e.gap_text }))
-        .filter((e) => e.text.trim()),
+      examples,
       word: row.word,
       notes: row.notes?.trim() ? row.notes.trim() : null,
       questionLang: dir === 'w2t' ? learnCode : knownCode,
       answerLang: dir === 'w2t' ? knownCode : learnCode,
       ...voices(dir),
+      ...completion,
     };
   };
   const st = s.study.settings();

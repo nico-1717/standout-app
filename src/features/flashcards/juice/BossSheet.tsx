@@ -368,7 +368,7 @@ function BossRound({
               {t(vocab ? 'fcv.boss_domanda' : 'fcv.boss_domanda_studio')}
             </Text>
             {!vocab ? <CardImage testID="fcg-boss-prompt-image" name={card.promptImage} /> : null}
-            {vocab ? (
+            {vocab && !card.prompt && card.example ? null : vocab ? (
               <Text
                 testID="fcg-boss-prompt"
                 style={{
@@ -392,9 +392,10 @@ function BossRound({
                 testID="fcg-boss-example"
                 style={{
                   marginTop: 14,
-                  color: ht.text2,
-                  fontSize: 16,
-                  lineHeight: 25,
+                  // no translation: the sentence to complete is the question
+                  ...(card.prompt
+                    ? { color: ht.text2, fontSize: 16, lineHeight: 25 }
+                    : { color: ht.text, fontSize: 21, lineHeight: 31, fontWeight: '700' as const }),
                   textAlign: 'center',
                 }}
               >
@@ -407,7 +408,7 @@ function BossRound({
                       {part.text}
                     </Text>
                   ) : (
-                    <GapBlank key={k} word={part.text} />
+                    <GapBlank key={k} word={part.text} size={card.prompt ? 16 : 21} />
                   ),
                 )}
               </Text>

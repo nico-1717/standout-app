@@ -48,11 +48,12 @@ export interface ReadableCard {
   exampleVoice: string | null;
 }
 
-/** Il testo da dire: senza marcatori, formule e trattini bassi (nessuna voce sa leggerli). */
+/** Il testo da dire: senza marcatori, formule e trattini bassi (nessuna voce sa leggerli: a blank is a pause). */
 export function plainSpeech(raw: string | null | undefined): string {
   return String(raw ?? '')
     .replace(/<[^>]+>/g, ' ')
     .replace(/[$\\{}^]/g, ' ')
+    .replace(/_+/g, '…')
     .replace(/\s+/g, ' ')
     .trim();
 }
