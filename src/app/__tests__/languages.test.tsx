@@ -838,12 +838,11 @@ describe('Word page', () => {
     expect(screen.getByTestId('lw-savebar')).toHaveTextContent(/Edit word/);
     expect(screen.queryByTestId('lw-kid-add')).toBeNull();
     expect(screen.queryByTestId('lw-move')).toBeNull();
-    // edited and marked like a word
+    // edited like a word, and marked among its siblings
     await fireEvent.changeText(screen.getByTestId('lw-meaning'), 'more than one');
     await fireEvent.press(screen.getByTestId('lw-save'));
     expect(languages.child(k!.uuid)!.meaning).toBe('more than one');
-    await fireEvent(screen.getByTestId('lw-learnt'), 'valueChange', true);
-    expect(languages.learnt().has(k!.uuid)).toBe(true);
+    expect(screen.getByTestId(`lw-family-${k!.uuid}`)).toHaveTextContent(/This one/);
     // the way back: the word it came from
     await fireEvent.press(screen.getByTestId('lw-father'));
     expect(mockBack).toHaveBeenCalled();
