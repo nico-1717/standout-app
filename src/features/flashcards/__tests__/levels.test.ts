@@ -23,6 +23,9 @@ describe('level helpers', () => {
     expect(levelRank('difficilissima')).toBe(0);
     expect(levelRank('la_sai')).toBe(9);
     expect(levelRank('boh')).toBe(4);
+    // «to learn» = never right, «tricky» = right at least once: a step up
+    expect(levelRank('insidiosa')).toBeGreaterThan(levelRank('da_imparare'));
+    expect(levelRank('da_imparare')).toBeGreaterThan(levelRank('difficile'));
     expect(needsReview('difficile')).toBe(true);
     expect(needsReview('facile')).toBe(false);
     expect(answerLetter(true, false)).toBe('C');

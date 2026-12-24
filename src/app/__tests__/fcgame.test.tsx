@@ -870,6 +870,66 @@ describe('result and history', () => {
     });
   });
 
+  test('levels in this game: to learn → tricky is a step up; right is never «down», missed never «up»', async () => {
+    const { flashcards, games } = setup();
+    const deck = flashcards.createDeck({ name: 'Levels' })!;
+    const cards = ['Alpha', 'Beta', 'Gamma'].map((q) => flashcards.addCard(deck, q, 'x')!);
+    const answer = (game: string, answers: string[]) => {
+      answers.forEach((a, i) => {
+        const p = games.ensurePosition(game, i + 1)!;
+        const ok = a === 'all wrong' ? false : a[cards.indexOf(p[0]!.card_uuid!)] === 'C';
+        games.grade(game, i + 1, p[0]!.card_uuid!, false, ok ? 'correct' : 'wrong');
+      });
+      games.conclude(game);
+      return game;
+    };
+    const start = () => {
+      const r = games.start({ decks: [deck], status: 'all', order: 'in_order' });
+      if (r.kind !== 'started') throw new Error('empty');
+      return r.game;
+    };
+    const review = (g: string) => {
+      const r = games.retry(g);
+      if (r.kind !== 'started') throw new Error('empty');
+      return r.game;
+    };
+    answer(start(), Array(3).fill('all wrong'));
+    // to learn → tricky, by a right answer: up
+    const first = answer(start(), Array(3).fill('CWW'));
+    expect(games.levelChanges(first)).toEqual([
+      expect.objectContaining({
+        target: cards[0],
+        before: 'da_imparare',
+        after: 'insidiosa',
+        up: true,
+      }),
+    ]);
+    mockParams = { game: first };
+    await render(wrap(<ResultScreen />));
+    expect(screen.getByTestId('fcr-levels-up')).toHaveTextContent(/Moved up\s*1/);
+    expect(screen.getByTestId('fcr-levels-down')).toHaveTextContent(/Moved down\s*0/);
+    expect(screen.queryByTestId('fcr-levels-play')).toBeNull();
+    // two mistakes, then right: the level goes to «hard», but a right answer is not a step down
+    const second = answer(start(), Array(3).fill('CCC'));
+    expect(games.levelOfCard(cards[1]!, false)).toBe('difficile');
+    expect(games.levelChanges(second).filter((c) => !c.up)).toEqual([]);
+
+    // one mistake in a game and two in its reviews: the third mistake is not a step up
+    const other = flashcards.addCard(deck, 'Delta', 'x')!;
+    const only = games.start({
+      decks: [deck],
+      status: 'all',
+      order: 'in_order',
+      levels: ['nuova'],
+    });
+    if (only.kind !== 'started') throw new Error('empty');
+    const g1 = answer(only.game, ['all wrong']);
+    const g2 = answer(review(g1), ['all wrong']);
+    const g3 = answer(review(g2), ['all wrong']);
+    expect(games.levelOfCard(other, false)).toBe('insidiosa');
+    expect(games.levelChanges(g3)).toEqual([]);
+  });
+
   test('a long review shows 20 cards and loads more on request', async () => {
     const { flashcards, games } = setup();
     const deck = flashcards.createDeck({ name: 'Big' })!;

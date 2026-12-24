@@ -455,7 +455,9 @@ export class GameRepo {
   /**
    * How the levels moved in a game (as `fcv_livelli_partita` on the website): for each card answered in it, its level
    * before the game and after it (later games, reviews included, don't count). New cards stay out (a first answer is
-   * neither up nor down), and so do the titles. Only the cards whose level changed.
+   * neither up nor down), and so do the titles. Only the cards whose level changed. A card answered right here never
+   * «went down» and a missed one never «went up»: the few changes that would say so (two mistakes, then right: to learn
+   * → hard) stay out.
    */
   levelChanges(gameUuid: string): LevelChange[] {
     const here = new Map<
@@ -492,6 +494,7 @@ export class GameRepo {
     const state = new Map<string, LevelStep>();
     const before = new Map<string, Level>();
     const after = new Map<string, Level>();
+    const right = new Map<string, boolean>();
     const closed = new Set<string>();
     for (const r of this.db.all<{
       game_uuid: string;
@@ -517,7 +520,10 @@ export class GameRepo {
       }
       const next = advance(st, answerLetter(r.user_answer === 'Correct', r.retry));
       state.set(key, next);
-      if (thisGame) after.set(key, next.liv);
+      if (thisGame) {
+        after.set(key, next.liv);
+        right.set(key, r.user_answer === 'Correct');
+      }
     }
     const out: LevelChange[] = [];
     for (const [key, h] of here) {
@@ -530,7 +536,9 @@ export class GameRepo {
         ])[0];
         if (card && this.isTitle(card, kids.get(h.target)?.length ?? 0)) continue;
       }
-      out.push({ ...h, before: a, after: b, up: levelRank(b) > levelRank(a) });
+      const up = levelRank(b) > levelRank(a);
+      if (up !== right.get(key)) continue;
+      out.push({ ...h, before: a, after: b, up });
     }
     // the ones that went down first (they are the ones to fix), then the game's order
     return out.sort((x, y) => Number(x.up) - Number(y.up) || x.position - y.position);

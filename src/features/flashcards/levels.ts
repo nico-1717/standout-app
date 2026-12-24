@@ -11,6 +11,7 @@
  * 'h' dal ripasso 6). Una sbagliata pesa sempre x1: 'W' nella partita, 'w' in qualunque ripasso. Le giuste di fila in
  * fondo, sommate col peso, fanno in_ripresa (1), quasi (2) e la_sai (3).
  */
+/** Every level, in the order they are shown (bars, menus). */
 export const LEVELS = [
   'difficilissima',
   'difficile',
@@ -27,9 +28,26 @@ export type Level = (typeof LEVELS)[number];
 
 export const HISTORY_LENGTH = 30;
 
+/**
+ * From the worst to the best (FCV_RANGHI on the website). «To learn» (never answered right) is BELOW «tricky» (answered
+ * right at least once): to learn → tricky is a step up.
+ */
+const RANKS: readonly string[] = [
+  'difficilissima',
+  'difficile',
+  'da_imparare',
+  'insidiosa',
+  'nuova',
+  'in_ripresa',
+  'sembra_facile',
+  'facile',
+  'quasi',
+  'la_sai',
+] satisfies Level[];
+
 /** Dal peggiore (0) al migliore (9): per ordinare e per dire se si sale o si scende. */
 export const levelRank = (l: string): number => {
-  const i = (LEVELS as readonly string[]).indexOf(l);
+  const i = RANKS.indexOf(l);
   return i === -1 ? 4 : i;
 };
 
