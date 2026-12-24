@@ -23,6 +23,13 @@ export type Row = {
   m?: string;
   n?: string;
   ex?: string[];
+  /**
+   * The examples of a word stay in their fields once saved: `exId` is, for each of `ex`, the id of its example (''
+   * = not saved yet), `exSaved` what is saved now. An example in `exSaved` whose id is no longer in `exId` (or whose
+   * field is empty) is deleted by the next save.
+   */
+  exId?: string[];
+  exSaved?: SavedExample[];
   /** a picture link from the import: downloaded once the card exists */
   imgLink?: string;
   /** the card (or sub-card, or word) this row became when it was saved */
@@ -44,6 +51,8 @@ export type Row = {
   /** a stable key on the page (rows move); a new one redraws the editors (the AI rewrote the row) */
   rk?: number;
 };
+
+export type SavedExample = { id: string; t: string };
 
 export type NewCard = {
   q: string;
@@ -104,7 +113,7 @@ export function rowsToCreate(rows: readonly Row[]): NewCard[] {
 
 /* ------------------------------------------------------------------ state of a row */
 
-const examplesOf = (r: Row): string[] => (r.ex ?? []).filter((e) => e.trim());
+const examplesOf = (r: Row): string[] => (r.ex ?? []).map((e) => e.trim()).filter(Boolean);
 
 /** What a saved row holds (text, examples not yet sent, files): the row is «Edited» when this changes. */
 export function rowSnap(r: Row): string {
@@ -119,6 +128,52 @@ export function rowSnap(r: Row): string {
     r.qa ?? '',
     r.aa ?? '',
   ]);
+}
+
+/**
+ * Puts the examples saved on the word (`saved`, with some text) into the fields of its row: on opening the page, and when
+ * they changed elsewhere (the word's own page, the website). A field changed here and not saved yet stays as it is.
+ */
+export function syncExamples(r: Row, saved: readonly SavedExample[]): Row {
+  const now = new Map(saved.map((e) => [e.id, e.t]));
+  const was = new Map((r.exSaved ?? []).map((e) => [e.id, e.t]));
+  const list: { t: string; id: string }[] = [];
+  (r.ex ?? []).forEach((t, k) => {
+    const id = r.exId?.[k] ?? '';
+    const cur = now.get(id);
+    if (!id) list.push({ t, id });
+    else if (cur !== undefined)
+      list.push({ t: t.trim() === was.get(id) && cur !== t.trim() ? cur : t, id });
+    // deleted elsewhere: gone, unless it was being rewritten here
+    else if (t.trim() !== was.get(id)) list.push({ t, id: '' });
+  });
+  const fresh = saved.filter((e) => !was.has(e.id) && !list.some((x) => x.id === e.id));
+  if (fresh.length) {
+    const at = list.findIndex((x) => !x.id);
+    list.splice(at < 0 ? list.length : at, 0, ...fresh.map((e) => ({ t: e.t, id: e.id })));
+    // the empty first field is not needed any more
+    if (list[list.length - 1]?.id === '' && !list[list.length - 1]?.t.trim()) list.pop();
+  }
+  const ex = list.map((x) => x.t);
+  const exId = list.map((x) => x.id);
+  const same = (a: readonly unknown[] | undefined, b: readonly unknown[]) =>
+    JSON.stringify(a ?? []) === JSON.stringify(b);
+  if (same(r.ex, ex) && same(r.exId, exId) && same(r.exSaved, saved)) return r;
+  const next: Row = { ...r, ex, exId, exSaved: [...saved] };
+  if (r.snap !== undefined) {
+    // what is saved changed: the other fields keep their own difference
+    try {
+      const snap = JSON.parse(r.snap) as unknown[];
+      const order = exId.filter(Boolean);
+      snap[4] = [...saved]
+        .sort((a, b) => (order.indexOf(a.id) + 1 || 1e6) - (order.indexOf(b.id) + 1 || 1e6))
+        .map((e) => e.t);
+      next.snap = JSON.stringify(snap);
+    } catch {
+      // a draft that cannot be read: the row stays «Edited» and the save writes it whole
+    }
+  }
+  return next;
 }
 
 export type RowStatus = 'empty' | 'new' | 'edited' | 'clean' | 'deleted';
@@ -256,9 +311,8 @@ export function moveRow(rows: readonly Row[], i: number, dir: -1 | 1): { rows: R
 }
 
 /**
- * «Child» (swipe): a father goes under another father with its kids. A saved card changes kind at the next save (a new
- * sub-card takes its place), so it can only when `locked` says nothing holds it (pictures, sounds, examples) and it has
- * no kids of its own.
+ * «Child»: a father goes under another father with its kids. A saved card changes kind at the next save (a new sub-card
+ * takes its place, with its files, examples and answers), but not when it has saved kids of its own (`locked`).
  */
 export function canJoin(
   rows: readonly Row[],
@@ -285,36 +339,40 @@ export function joinRow(rows: readonly Row[], i: number, p: number): Row[] {
   return [...rest.slice(0, at), ...moving, ...rest.slice(at)];
 }
 
-/** «Detach» (swipe): a kid becomes a card of its own, where it is (a saved one only if `locked` lets it). */
-export const canUnjoin = (
-  rows: readonly Row[],
-  i: number,
-  locked: (r: Row) => boolean = () => false,
-): boolean => {
-  const r = rows[i];
-  if (!r || !r.kid || r.del || (r.id && locked(r))) return false;
-  // the kids after it go under it: the saved ones must be free to move
-  for (let e = i + 1; e < rows.length && rows[e]?.kid; e += 1) {
-    const x = rows[e]!;
-    if (x.id && locked(x)) return false;
-  }
-  return true;
-};
+/** «Detach»: a kid becomes a card of its own. */
+export const canUnjoin = (rows: readonly Row[], i: number): boolean =>
+  !!rows[i]?.kid && !rows[i]?.del;
 
-export const unjoinRow = (rows: readonly Row[], i: number): Row[] =>
-  rows[i]?.kid && !rows[i]?.del
-    ? rows.map((x, k) => (k === i ? { ...x, kid: false } : x))
-    : [...rows];
+/**
+ * The kid at `i` becomes a card where it is, and the new kids after it go under it. If one of those is saved it stays
+ * with its father instead: the detached card goes right after them.
+ */
+export function unjoinRow(rows: readonly Row[], i: number): Row[] {
+  const r = rows[i];
+  if (!r?.kid || r.del) return [...rows];
+  const end = blockEnd(rows, i);
+  const after = rows.slice(i + 1, end);
+  const out: Row = { ...r, kid: false };
+  const stay = after.some((x) => x.id);
+  return [...rows.slice(0, i), ...(stay ? [...after, out] : [out, ...after]), ...rows.slice(end)];
+}
 
 /* ------------------------------------------------------------------ saving */
 
 /** Where the rows are written: a study deck or a language deck. */
 export interface RowStore {
-  /** creates the card (a sub-card under `parent` when it is given): its id, or null when it cannot be */
-  create(r: Row, parent: string | null): string | null;
+  /**
+   * creates the card (a sub-card under `parent` when it is given): its id, or null when it cannot be. `from`: the card
+   * (or sub-card) that changes kind and is deleted right after: its files, examples and answers go to the new one
+   */
+  create(r: Row, parent: string | null, from?: string): string | null;
   update(id: string, r: Row, kid: boolean): void;
   remove(id: string, kid: boolean): void;
-  addExample(id: string, kid: boolean, text: string): void;
+  /** the id of the example, when the rows keep the examples in their fields (words) */
+  addExample(id: string, kid: boolean, text: string): string | null | void;
+  /** with these two the examples stay in the fields of the row after the save */
+  updateExample?(id: string, text: string): void;
+  removeExample?(id: string): void;
   /** a file of the row: put (uri) or take away (null) */
   media(id: string, kid: boolean, key: MediaKey, uri: string | null): void;
   /** a picture link from the import, downloaded after */
@@ -343,9 +401,9 @@ export function saveRows(
   let father: string | null = null;
   const done = (r: Row, id: string): Row => {
     // the files went to the media queue: from now on they live on the card (and are changed there)
-    const { imgLink: _l, ex: _e, qi: _qi, ai: _ai, qa: _qa, aa: _aa, ...rest } = r;
-    void [_l, _e, _qi, _ai, _qa, _aa];
-    const next: Row = { ...rest, id };
+    const { imgLink: _l, ex, qi: _qi, ai: _ai, qa: _qa, aa: _aa, ...rest } = r;
+    void [_l, _qi, _ai, _qa, _aa];
+    const next: Row = { ...rest, id, ...(keeps && ex ? { ex } : {}) };
     delete next.wasKid;
     delete next.under;
     if (r.kid) {
@@ -354,8 +412,30 @@ export function saveRows(
     }
     return { ...next, snap: rowSnap(next) };
   };
-  const sendExamples = (id: string, r: Row) => {
-    for (const e of examplesOf(r)) store.addExample(id, !!r.kid, e);
+  const keeps = !!store.updateExample && !!store.removeExample;
+  /** Writes the examples of the row on its card. When they stay in the fields the row comes back with their ids. */
+  const sendExamples = (id: string, r: Row): Row => {
+    if (!keeps) {
+      for (const e of examplesOf(r)) store.addExample(id, !!r.kid, e);
+      return r;
+    }
+    const was = new Map((r.exSaved ?? []).map((e) => [e.id, e.t]));
+    const exSaved: SavedExample[] = [];
+    const exId = (r.ex ?? []).map((raw, k) => {
+      const t = raw.trim();
+      const old = r.exId?.[k] ?? '';
+      if (!t) return '';
+      if (old && was.has(old)) {
+        if (was.get(old) !== t) store.updateExample!(old, t);
+        exSaved.push({ id: old, t });
+        return old;
+      }
+      const made = store.addExample(id, !!r.kid, t) || '';
+      if (made) exSaved.push({ id: made, t });
+      return made;
+    });
+    for (const e of was.keys()) if (!exId.includes(e)) store.removeExample!(e);
+    return { ...r, exId, exSaved };
   };
   for (const r of rows) {
     if (r.del) {
@@ -369,17 +449,21 @@ export function saveRows(
     const kid = !!r.kid;
     if (r.id && (kid !== !!r.wasKid || (kid && r.under !== father))) {
       // it changes kind (joined under a father, or detached): a new card or sub-card takes its place
-      const nid: string | null = kid && !father ? null : store.create(r, kid ? father : null);
+      const nid: string | null =
+        kid && !father
+          ? null
+          : store.create(r, kid ? father : null, kid !== !!r.wasKid ? r.id : undefined);
       if (!nid) {
         if (!kid) father = null;
         out.push(r);
         continue;
       }
       store.remove(r.id, !!r.wasKid);
-      sendExamples(nid, r);
+      const sent = sendExamples(nid, r);
+      for (const key of MEDIA) if (r[key]) store.media(nid, kid, key, r[key]!);
       if (!kid) father = nid;
       updated += 1;
-      out.push(done(r, nid));
+      out.push(done(sent, nid));
       continue;
     }
     if (r.id) {
@@ -393,13 +477,13 @@ export function saveRows(
           }
         })();
         store.update(r.id, r, kid);
-        sendExamples(r.id, r);
+        const sent = sendExamples(r.id, r);
         MEDIA.forEach((key, k) => {
           const now = r[key] ?? '';
           if (now !== (before[5 + k] ?? '')) store.media(r.id!, kid, key, now || null);
         });
         updated += 1;
-        out.push(done(r, r.id));
+        out.push(done(sent, r.id));
       } else out.push(r);
       continue;
     }
@@ -416,13 +500,13 @@ export function saveRows(
     }
     if (!kid) father = id;
     created += 1;
-    sendExamples(id, r);
+    const sent = sendExamples(id, r);
     for (const key of MEDIA) {
       const uri = r[key];
       if (uri) store.media(id, kid, key, uri);
     }
     if (r.imgLink) store.link(id, kid, r.imgLink);
-    out.push(done(r, id));
+    out.push(done(sent, id));
   }
   if (renumber && store.order) {
     let n = renumber.base;
@@ -476,6 +560,14 @@ export function loadInsertDraft(
           if (v) out[k] = v;
         }
         if (Array.isArray(r.ex)) out.ex = r.ex.filter((e): e is string => typeof e === 'string');
+        if (Array.isArray(r.exId)) out.exId = r.exId.map((e) => (typeof e === 'string' ? e : ''));
+        if (Array.isArray(r.exSaved))
+          out.exSaved = r.exSaved.filter(
+            (e): e is SavedExample =>
+              !!e &&
+              typeof (e as SavedExample).id === 'string' &&
+              typeof (e as SavedExample).t === 'string',
+          );
         if (r.del === true) out.del = true;
         if (r.cascade === true) out.cascade = true;
         if (typeof r.concept === 'number') out.concept = r.concept;

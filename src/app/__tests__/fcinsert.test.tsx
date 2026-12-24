@@ -683,9 +683,20 @@ describe('Big Insert in a language deck (as the website)', () => {
     ).toEqual(['Give me the book.', 'Give it to me.']);
     expect(languages.children(w!.uuid)).toMatchObject([{ word: 'gave', translation: 'diede' }]);
     expect(media().pending('fc_vocab_cards', w!.uuid, 'image')).toMatchObject({ op: 'put' });
-    // the examples now belong to the word: the chip counts them and the fields go
+    // the examples now belong to the word: the chip counts them, and they stay in their fields
     expect(screen.getByTestId('fci-row-0-examples')).toHaveTextContent('Examples (2)');
-    expect(screen.queryByTestId('fci-example-0-0')).toBeNull();
+    expect(screen.getByTestId('fci-example-0-0').props.value).toBe('Give me the book.');
+    expect(screen.getByTestId('fci-example-0-1').props.value).toBe('Give it to me.');
+    // changed there, and the first one deleted: the same examples, not new ones
+    const ids = languages.examples(w!.uuid).map((e: { uuid: string }) => e.uuid);
+    await fireEvent.changeText(screen.getByTestId('fci-example-0-1'), 'Give it back.');
+    await fireEvent.press(screen.getByTestId('fci-example-del-0-0'));
+    await fireEvent.press(screen.getByTestId('fci-save'));
+    expect(
+      languages
+        .examples(w!.uuid)
+        .map((e: { uuid: string; example_text: string }) => [e.uuid, e.example_text]),
+    ).toEqual([[ids[1], 'Give it back.']]);
     await fireEvent.press(screen.getByTestId('fci-row-0-examples'));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/lang-word', params: { id: w!.uuid } });
     // edited again: updated, no new word
@@ -694,6 +705,43 @@ describe('Big Insert in a language deck (as the website)', () => {
     expect(languages.words(deck).map((x: { translation: string }) => x.translation)).toEqual([
       'consegnare',
     ]);
+  });
+
+  test('a saved word with an example and answers goes under another one, and back: nothing is lost', async () => {
+    const { languages, deck } = words();
+    const give = languages.addWord(deck, { word: 'give', translation: 'dare' })!;
+    const up = languages.addWord(deck, { word: 'give up', translation: 'smettere' })!;
+    const ex = languages.addExample(up, false, 'I gave up smoking.')!;
+    const db = (mockServices as { db: ReturnType<typeof setup>['db'] }).db;
+    db.run(
+      `INSERT INTO fc_vocab_plays (uuid, game_uuid, card_uuid, user_answer) VALUES ('p1', 'g1', ?, 'Correct')`,
+      [up],
+    );
+    // the website already knows them (a card never sent has no answers there)
+    db.run('DELETE FROM outbox');
+    mockParams = { deck, mode: 'edit' };
+    await render(wrap(<InsertScreen />));
+    expect(screen.getByTestId('fci-example-1-0').props.value).toBe('I gave up smoking.');
+    await fireEvent.press(screen.getByTestId('fci-row-1-join'));
+    await fireEvent.press(screen.getByTestId('fci-row-0-pick'));
+    await fireEvent.press(screen.getByTestId('fci-save'));
+    const [kid] = languages.children(give);
+    expect(kid).toMatchObject({ word: 'give up' });
+    expect(languages.word(up)).toBeNull();
+    const text = (id: string) =>
+      languages
+        .examples(id)
+        .map((e: { uuid: string; example_text: string }) => [e.uuid, e.example_text]);
+    expect(text(kid.uuid)).toEqual([[ex, 'I gave up smoking.']]);
+    const play = () =>
+      db.all(`SELECT card_uuid AS c, child_uuid AS k FROM fc_vocab_plays WHERE uuid = 'p1'`)[0];
+    expect(play()).toEqual({ c: null, k: kid.uuid });
+    expect(screen.getByTestId('fci-example-1-0').props.value).toBe('I gave up smoking.');
+    await fireEvent.press(screen.getByTestId('fci-row-1-unjoin'));
+    await fireEvent.press(screen.getByTestId('fci-save'));
+    const back = languages.words(deck).find((w: { word: string }) => w.word === 'give up')!;
+    expect(text(back.uuid)).toEqual([[ex, 'I gave up smoking.']]);
+    expect(languages.children(give)).toEqual([]);
   });
 
   test('paste: words with their translation become rows', async () => {

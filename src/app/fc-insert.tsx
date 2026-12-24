@@ -40,6 +40,8 @@ import {
   rowStatus,
   saveInsertDraft,
   saveRows,
+  syncExamples,
+  type SavedExample,
   unjoinRow,
 } from '@/features/flashcards/insertRows';
 import { MAX_LINK_JOBS, attachLinkImages, type LinkJob } from '@/features/flashcards/linkImages';
@@ -66,6 +68,16 @@ const STUDY_SLOT: Record<MediaKey, string> = {
   aa: 'answer_audio',
 };
 
+/** The examples of a word that have a text (one with only a picture or a sound stays on the word's page). */
+const savedExamples = (
+  services: NonNullable<ReturnType<typeof useApp>['services']>,
+  id: string,
+): SavedExample[] =>
+  services.languages
+    .examples(id)
+    .map((e) => ({ id: e.uuid, t: (e.example_text ?? '').trim() }))
+    .filter((e) => e.t);
+
 /** Every card of the deck as saved rows (Big Edit): cards and their sub-cards, in the deck's order. */
 function deckRows(
   services: NonNullable<ReturnType<typeof useApp>['services']>,
@@ -73,7 +85,10 @@ function deckRows(
   vocab: boolean,
 ): Row[] {
   const out: Row[] = [];
-  const add = (r: Row) => out.push({ ...r, snap: rowSnap(r) });
+  const add = (raw: Row) => {
+    const r = vocab && raw.id ? syncExamples(raw, savedExamples(services, raw.id)) : raw;
+    out.push({ ...r, snap: rowSnap(r) });
+  };
   const opt = (v: string | null | undefined) => (v ? v : undefined);
   if (vocab) {
     for (const w of services.languages.words(deck)) {
@@ -126,7 +141,7 @@ export default function InsertScreen() {
   const { t, i18n } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { services, changed, localPrefs, updateLocalPrefs } = useApp();
+  const { services, version, changed, localPrefs, updateLocalPrefs } = useApp();
   const params = useLocalSearchParams<{ deck?: string; mode?: string }>();
   // «Big Edit» (fc_insert.php?modo=edit): every card of the deck in the rows, saved as they are changed
   const editing = params.mode === 'edit';
@@ -143,12 +158,15 @@ export default function InsertScreen() {
   };
 
   const [deckId, setDeckId] = useState(pageDeck);
+  // the examples saved on a word are in the fields of its row
+  const withExamples = (r: Row): Row =>
+    services && vocabPage && r.id ? syncExamples(r, savedExamples(services, r.id)) : r;
   const [rows, setRows] = useState<Row[]>(() =>
     !services
       ? []
       : editing
         ? deckRows(services, pageDeck, vocabPage)
-        : (loadInsertDraft(services.db, pageDeck, exists) ?? []),
+        : (loadInsertDraft(services.db, pageDeck, exists) ?? []).map(withExamples),
   );
   const rowsRef = useRef(rows);
   const latest = useRef<Row[] | null>(null);
@@ -180,6 +198,16 @@ export default function InsertScreen() {
   useEffect(() => {
     rowsRef.current = rows;
   }, [rows]);
+  // …also when they change elsewhere (the word's own page, a sync)
+  useEffect(() => {
+    if (!vocabPage) return;
+    setRows((cur) => {
+      const next = cur.map(withExamples);
+      return next.some((r, i) => r !== cur[i]) ? next : cur;
+    });
+    // only when the data changes: `withExamples` reads it fresh
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version, vocabPage]);
   // every row gets a stable key (rows move, and a rich editor keeps its own state)
   const nextKey = useRef(1);
   useEffect(() => {
@@ -264,20 +292,22 @@ export default function InsertScreen() {
     });
     const store: RowStore = vocab
       ? {
-          create: (r, parent) =>
-            parent ? lang.addChild(parent, text(r)) : lang.addWord(deckId, text(r)),
+          create: (r, parent, from) =>
+            parent ? lang.addChild(parent, text(r), from) : lang.addWord(deckId, text(r), from),
           update: (id, r, kid) =>
             void (kid ? lang.updateChild(id, text(r)) : lang.updateWord(id, text(r))),
           remove: (id, kid) => (kid ? lang.removeChild(id) : lang.removeWord(id)),
-          addExample: (id, kid, ex) => void lang.addExample(id, kid, ex),
+          addExample: (id, kid, ex) => lang.addExample(id, kid, ex),
+          updateExample: (id, ex) => void lang.updateExample(id, ex),
+          removeExample: (id) => lang.removeExample(id),
           media: () => undefined,
           link: () => undefined,
         }
       : {
-          create: (r, parent) =>
+          create: (r, parent, from) =>
             parent
-              ? fc.addSubcard(parent, r.q || null, r.a || null)
-              : fc.addCard(deckId, r.q || null, r.a || null),
+              ? fc.addSubcard(parent, r.q || null, r.a || null, from)
+              : fc.addCard(deckId, r.q || null, r.a || null, from),
           update: (id, r, kid) =>
             void (kid
               ? fc.updateSubcard(id, { question: r.q || null, answer: r.a || null })
@@ -339,21 +369,11 @@ export default function InsertScreen() {
       : services!.flashcards.cards(deckId);
     return list.reduce((m, c) => (onPage.has(c.uuid) ? m : Math.max(m, c.custom_order)), 0);
   }
-  /** A saved card can change kind (join, detach) only with nothing that would be lost: files, examples, kids. */
-  const locked = (r: Row): boolean => {
-    if (!r.id) return false;
-    if (r.qi || r.ai || r.qa || r.aa) return true;
-    if (vocab) {
-      const w = r.wasKid ? services.languages.child(r.id) : services.languages.word(r.id);
-      if (!w || w.image) return true;
-      if (services.languages.examples(r.id).length) return true;
-      return !r.wasKid && services.languages.children(r.id).length > 0;
-    }
-    const c = r.wasKid ? services.flashcards.subcard(r.id) : services.flashcards.card(r.id);
-    if (!c || c.question_image || c.answer_image || c.question_audio || c.answer_audio) return true;
-    if (services.study.examples(r.id).length) return true;
-    return !r.wasKid && services.flashcards.subcards(r.id).length > 0;
-  };
+  /** A saved card with sub-cards of its own can't go under another one (its files, examples and answers follow it). */
+  const locked = (r: Row): boolean =>
+    !!r.id &&
+    !r.wasKid &&
+    (vocab ? services.languages.children(r.id) : services.flashcards.subcards(r.id)).length > 0;
   const restructure = (next: Row[]) => {
     setReordered(true);
     edit(next);
@@ -934,7 +954,7 @@ export default function InsertScreen() {
                 canDown={canMove(rows, i, 1)}
                 onMove={(dir) => restructure(moveRow(rows, i, dir).rows)}
                 canJoin={canJoin(rows, i, locked)}
-                canUnjoin={canUnjoin(rows, i, locked)}
+                canUnjoin={canUnjoin(rows, i)}
                 onDelete={() => edit(deleteRow(rows, i))}
                 onJoin={() => setPicking(i)}
                 onUnjoin={() => restructure(unjoinRow(rows, i))}
@@ -973,7 +993,6 @@ export default function InsertScreen() {
                     row={r}
                     learn={learn}
                     known={known}
-                    hasExamples={exN > 0}
                     onChange={(nr) => edit(rows.map((x, k) => (k === i ? nr : x)))}
                     onPhoto={(source) => void choosePhoto(i, 'qi', source)}
                     onClearPhoto={() => setMedia(i, 'qi', null)}

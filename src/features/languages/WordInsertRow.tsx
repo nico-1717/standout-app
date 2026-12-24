@@ -2,7 +2,7 @@ import type { ComponentRef } from 'react';
 /**
  * The fields of one word in a language's Big Insert, as the website's (fc_insert.php, vocabGridHTML): the word (with
  * its flag, the speak button and its picture chip), the translation, the meaning and the notes (optional), and the
- * examples (optional, more than one). Once the word has examples they are managed from the strip's chip instead.
+ * examples (optional, more than one). The examples stay in their fields once saved: changing one there updates it.
  */
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -23,8 +23,6 @@ export function WordInsertRow(p: {
   row: Row;
   learn: { code: string; name: string };
   known: { code: string };
-  /** the word already has examples (managed from the chip) */
-  hasExamples: boolean;
   onChange: (r: Row) => void;
   onPhoto: (source: 'library' | 'camera') => void;
   onClearPhoto: () => void;
@@ -40,6 +38,8 @@ export function WordInsertRow(p: {
   const { i, row } = p;
   const set = (patch: Partial<Row>) => p.onChange({ ...row, ...patch });
   const examples = row.ex && row.ex.length ? row.ex : [''];
+  const exIds = examples.map((_, k) => row.exId?.[k] ?? '');
+  const setExamples = (ex: string[], exId: string[]) => set({ ex, exId });
   const input = {
     backgroundColor: th.surface2,
     borderWidth: 1,
@@ -188,62 +188,70 @@ export function WordInsertRow(p: {
           maxLength={3000}
           style={[small, { minHeight: 56, textAlignVertical: 'top' }]}
         />
-        {p.hasExamples ? null : (
-          <View>
-            {sub(t('fcv.esempio'))}
-            {examples.map((e, k) => (
-              <View
-                key={k}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 8,
-                  marginTop: k ? 10 : 0,
-                }}
-              >
-                <TextInput
-                  testID={`fci-example-${i}-${k}`}
-                  value={e}
-                  onChangeText={(v) => set({ ex: examples.map((x, j) => (j === k ? v : x)) })}
-                  placeholder={t('fcv.esempio_ph')}
-                  placeholderTextColor={th.text3}
-                  maxLength={1000}
-                  style={[small, { flex: 1 }]}
-                />
-                {k > 0 ? (
-                  <Pressable
-                    testID={`fci-example-del-${i}-${k}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('fcv.esempio_togli')}
-                    onPress={() => set({ ex: examples.filter((_, j) => j !== k) })}
-                    hitSlop={6}
-                    style={{
-                      width: 38,
-                      height: 38,
-                      borderRadius: 10,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      backgroundColor: 'rgba(142,142,147,0.14)',
-                    }}
-                  >
-                    <Icon d={[...ROW_ICONS.trash]} size={17} color={th.text2} />
-                  </Pressable>
-                ) : null}
-              </View>
-            ))}
-            <Pressable
-              testID={`fci-example-add-${i}`}
-              accessibilityRole="button"
-              onPress={() => set({ ex: [...examples, ''] })}
-              hitSlop={6}
-              style={{ alignSelf: 'flex-start', marginTop: 8 }}
+        <View>
+          {sub(t('fcv.esempio'))}
+          {examples.map((e, k) => (
+            <View
+              key={k}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                marginTop: k ? 10 : 0,
+              }}
             >
-              <Text style={{ color: th.blue, fontSize: 13, fontWeight: '700' }}>
-                + {t('fcv.esempio_altro')}
-              </Text>
-            </Pressable>
-          </View>
-        )}
+              <TextInput
+                testID={`fci-example-${i}-${k}`}
+                value={e}
+                onChangeText={(v) =>
+                  setExamples(
+                    examples.map((x, j) => (j === k ? v : x)),
+                    exIds,
+                  )
+                }
+                placeholder={t('fcv.esempio_ph')}
+                placeholderTextColor={th.text3}
+                maxLength={1000}
+                style={[small, { flex: 1 }]}
+              />
+              {k > 0 || exIds[k] ? (
+                <Pressable
+                  testID={`fci-example-del-${i}-${k}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('fcv.esempio_togli')}
+                  onPress={() =>
+                    setExamples(
+                      examples.filter((_, j) => j !== k),
+                      exIds.filter((_, j) => j !== k),
+                    )
+                  }
+                  hitSlop={6}
+                  style={{
+                    width: 38,
+                    height: 38,
+                    borderRadius: 10,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: 'rgba(142,142,147,0.14)',
+                  }}
+                >
+                  <Icon d={[...ROW_ICONS.trash]} size={17} color={th.text2} />
+                </Pressable>
+              ) : null}
+            </View>
+          ))}
+          <Pressable
+            testID={`fci-example-add-${i}`}
+            accessibilityRole="button"
+            onPress={() => setExamples([...examples, ''], [...exIds, ''])}
+            hitSlop={6}
+            style={{ alignSelf: 'flex-start', marginTop: 8 }}
+          >
+            <Text style={{ color: th.blue, fontSize: 13, fontWeight: '700' }}>
+              + {t('fcv.esempio_altro')}
+            </Text>
+          </Pressable>
+        </View>
       </View>
     </View>
   );

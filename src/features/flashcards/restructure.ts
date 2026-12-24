@@ -1,7 +1,7 @@
 /**
  * «Merge» and «Split» (the website's fc_view.php, join / unjoin): a card that becomes a sub-card, or the other way
  * round, is a new row, and the old one is deleted. What belongs to it goes along: the pictures and audio, the files
- * still waiting to be sent, and the examples. The server does the same when it receives the new row with `from_uuid`.
+ * still waiting to be sent, the examples, the answers given (the card's level) and its star. The server does the same when it receives the new row with `from_uuid`.
  */
 import type { SqlDb } from '@/core/db/sqldb';
 import type { SyncTable } from '@/core/sync/manifest';
@@ -15,17 +15,28 @@ const TABLES = {
     card: 'fc_study_cards',
     child: 'fc_study_subcards',
     examples: 'fc_study_examples',
+    plays: 'fc_study_plays',
+    favorites: 'fc_study_favorites',
     files: ['question_image', 'answer_image', 'question_audio', 'answer_audio'],
   },
   vocab: {
     card: 'fc_vocab_cards',
     child: 'fc_vocab_subcards',
     examples: 'fc_vocab_examples',
+    plays: 'fc_vocab_plays',
+    favorites: 'fc_vocab_favorites',
     files: ['image'],
   },
 } as const satisfies Record<
   CardFamily,
-  { card: SyncTable; child: SyncTable; examples: SyncTable; files: readonly string[] }
+  {
+    card: SyncTable;
+    child: SyncTable;
+    examples: SyncTable;
+    plays: SyncTable;
+    favorites: SyncTable;
+    files: readonly string[];
+  }
 >;
 
 /** The card was made on this phone and the website has never seen it: it cannot look for it there. */
@@ -69,6 +80,13 @@ export function handOver(
     toUuid,
     fromUuid,
   ]);
+  // a card the website has never seen has no answers there to follow it
+  if (!unsent)
+    for (const table of [T.plays, T.favorites])
+      db.run(`UPDATE ${table} SET ${oldCol} = NULL, ${newCol} = ? WHERE ${oldCol} = ?`, [
+        toUuid,
+        fromUuid,
+      ]);
   if (!unsent) return;
   // the old card will never reach the website: its examples, not sent either, are sent as the new card's
   for (const e of mine) {

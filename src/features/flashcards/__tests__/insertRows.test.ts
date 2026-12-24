@@ -17,6 +17,8 @@ import {
   saveInsertDraft,
   saveRows,
   unjoinRow,
+  rowSnap,
+  syncExamples,
 } from '../insertRows';
 
 describe('insert rows', () => {
@@ -144,7 +146,7 @@ describe('the structure of the rows', () => {
       },
       update: (id, x) => log.push(`update ${id} ${x.q}`),
       remove: (id) => log.push(`remove ${id}`),
-      addExample: (id, _k, text) => log.push(`example ${id} ${text}`),
+      addExample: (id, _k, text) => void log.push(`example ${id} ${text}`),
       media: (id, _k, key, uri) => log.push(`media ${id} ${key} ${uri ?? 'none'}`),
       link: (id, _k, url) => log.push(`link ${id} ${url}`),
     };
@@ -179,9 +181,9 @@ describe('the structure of the rows', () => {
     const log: string[] = [];
     let n = 0;
     const store: RowStore = {
-      create: (x, parent) => {
+      create: (x, parent, from) => {
         n += 1;
-        log.push(`create ${x.q}${parent ? ` under ${parent}` : ''}`);
+        log.push(`create ${x.q}${parent ? ` under ${parent}` : ''}${from ? ` from ${from}` : ''}`);
         return `n${n}`;
       },
       update: (id, x) => log.push(`update ${id} ${x.q}`),
@@ -203,23 +205,81 @@ describe('the structure of the rows', () => {
     const moved = moveRow(first.rows, 1, -1).rows;
     saveRows(moved, store, { base: 10 });
     expect(log).toEqual(['order n2 11', 'order n3 (kid) 1', 'order n4 (kid) 2', 'order n1 12']);
-    // b1 detached: it becomes a card, and b2 (now under b1) moves under it
+    // b1 detached: it becomes a card taking what it had (`from`), and b2 stays with its father
     log.length = 0;
     const detached = unjoinRow(first.rows, 2);
     const after = saveRows(detached, store);
-    expect(log).toEqual(['create b1', 'remove n3 (kid)', 'create b2 under n5', 'remove n4 (kid)']);
+    expect(log).toEqual(['create b1 from n3', 'remove n3 (kid)']);
     expect(after.rows.map((x) => [x.q, x.id, !!x.kid])).toEqual([
       ['A', 'n1', false],
       ['B', 'n2', false],
+      ['b2', 'n4', true],
       ['b1', 'n5', false],
-      ['b2', 'n6', true],
     ]);
     // A joined under B: a sub-card takes its place
     log.length = 0;
     saveRows(joinRow(after.rows, 0, 1), store);
-    expect(log).toEqual(['create A under n2', 'remove n1']);
-    // a card with something that would be lost cannot change kind
+    expect(log).toEqual(['create A under n2 from n1', 'remove n1']);
+    // a card with saved sub-cards of its own cannot go under another one
     expect(canJoin(after.rows, 0, (x) => x.id === 'n1')).toBe(false);
-    expect(canUnjoin(after.rows, 3, (x) => x.id === 'n6')).toBe(false);
+    expect(canUnjoin(after.rows, 2)).toBe(true);
+    expect(canUnjoin(after.rows, 3)).toBe(false);
+  });
+
+  test('the examples of a word stay in the row: changed, added and deleted by the next save', () => {
+    const log: string[] = [];
+    let n = 0;
+    const store: RowStore = {
+      create: () => 'w1',
+      update: () => undefined,
+      remove: () => undefined,
+      addExample: (_id, _k, text) => {
+        n += 1;
+        log.push(`add ${text}`);
+        return `e${n}`;
+      },
+      updateExample: (id, text) => log.push(`update ${id} ${text}`),
+      removeExample: (id) => log.push(`remove ${id}`),
+      media: () => undefined,
+      link: () => undefined,
+    };
+    const first = saveRows([r('give', { ex: ['one ', '', 'two'] })], store).rows[0]!;
+    // the same fields, in the same places (the keyboard stays where it is)
+    expect(first).toMatchObject({ ex: ['one ', '', 'two'], exId: ['e1', '', 'e2'] });
+    expect(rowStatus(first)).toBe('clean');
+    log.length = 0;
+    const changed = { ...first, ex: ['one more', 'three', ''] };
+    expect(rowStatus(changed)).toBe('edited');
+    const second = saveRows([changed], store).rows[0]!;
+    expect(log).toEqual(['update e1 one more', 'add three', 'remove e2']);
+    expect(second).toMatchObject({ exId: ['e1', 'e3', ''] });
+    expect(rowStatus(second)).toBe('clean');
+    log.length = 0;
+    expect(saveRows([second], store).rows[0]).toBe(second);
+    expect(log).toEqual([]);
+    // taken away with the bin
+    saveRows([{ ...second, ex: ['three'], exId: ['e3'] }], store);
+    expect(log).toEqual(['remove e1']);
+  });
+
+  test('examples changed elsewhere come into the row; what is being written here stays', () => {
+    const base = r('give', { id: 'w1' });
+    const row = syncExamples({ ...base, snap: rowSnap(base) }, [
+      { id: 'a', t: 'one' },
+      { id: 'b', t: 'two' },
+    ]);
+    expect(row).toMatchObject({ ex: ['one', 'two'], exId: ['a', 'b'] });
+    expect(rowStatus(row)).toBe('clean');
+    expect(syncExamples(row, row.exSaved!)).toBe(row);
+    // «one» is being changed here, «two» was deleted and «three» added on the word's page
+    const now = syncExamples({ ...row, ex: ['one here', 'two'] }, [
+      { id: 'a', t: 'one there' },
+      { id: 'c', t: 'three' },
+    ]);
+    expect(now).toMatchObject({ ex: ['one here', 'three'], exId: ['a', 'c'] });
+    expect(rowStatus(now)).toBe('edited');
+    // a space still being typed is not taken away
+    const typing = { ...row, ex: ['one ', 'two'] };
+    expect(syncExamples(typing, [...row.exSaved!])).toBe(typing);
   });
 });
