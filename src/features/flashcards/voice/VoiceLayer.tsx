@@ -128,7 +128,7 @@ export function VoiceLayer(props: VoiceLayerProps) {
   useEffect(() => {
     if (!english || soundsReady()) return;
     // read only now: it is a big file, and most of the time nobody needs it
-     
+
     loadSounds(require('./fc_sounds.json') as { words: string });
   }, [english]);
 
