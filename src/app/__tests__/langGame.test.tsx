@@ -269,8 +269,9 @@ describe('language game screens', () => {
     if (r.kind !== 'started') throw new Error('not started');
     mockParams = { game: r.game, position: '1' };
     await render(wrap(<GameScreen />));
-    await fireEvent.press(screen.getByTestId('fcg-reveal'));
-    const img = screen.getByTestId('fcg-answer-image');
+    // with the question, before the answer is shown
+    const img = screen.getByTestId('fcg-question-image');
+    expect(screen.queryByTestId('fcg-answer')).toBeNull();
     expect(String(img.props.source?.uri ?? img.props.source?.[0]?.uri)).toContain(
       'vocab_images/run.jpg',
     );

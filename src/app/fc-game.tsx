@@ -184,6 +184,12 @@ export default function GameScreen() {
     () => (services && game ? kitForGame(services, game) : null),
     [services, game],
   );
+  const [voiceOn, setVoiceOn] = useState(false);
+  // the other words of the course, for the microphone
+  const voiceOthers = useMemo(() => {
+    const course = voiceOn && kit?.vocab ? services?.languages?.courseOfGame(game) : null;
+    return new Set(course ? services!.languages!.wordTexts(course).flatMap(answerVariants) : []);
+  }, [voiceOn, kit, services, game]);
   const [pos, setPos] = useState<number | null>(() => {
     if (!kit || !game) return null;
     const want = Math.max(1, Number(params.position) || 1);
@@ -221,7 +227,6 @@ export default function GameScreen() {
   const [hints, setHints] = useState(() => kit?.hints ?? null);
   const [errorsRange, setErrorsRange] = useState<[number, number] | null>(null);
   // la partita a voce: accesa o no, il foglio che la spiega, i comandi del boss e a che punto è il suo giro
-  const [voiceOn, setVoiceOn] = useState(false);
   const [introOpen, setIntroOpen] = useState(false);
   const bossControl = useRef<BossControl | null>(null);
   // the small game where the misses of the boss round open now are written (one per boss round)
@@ -1656,6 +1661,7 @@ export default function GameScreen() {
         expected={voiceExpected}
         context={voiceContext}
         answer={voiceAnswer}
+        others={voiceOthers}
         cardKey={
           ck?.phase === 'boss'
             ? `boss:${ck.due.k}:${bossAt.round}:${bossAt.index}`

@@ -5,10 +5,13 @@
  */
 import type { EngineResult } from '@/core/speech/recognizer';
 
+import { eLaRisposta, type Ascolto } from './sounds';
+
 import {
   EchoFilter,
   stripReading,
   NEGATIONS,
+  normAnswer,
   normalize,
   saidTheAnswer,
   type CommandSet,
@@ -34,6 +37,10 @@ export interface VoiceView {
   expected: readonly string[];
   /** the text of the card's answer: its own words («swear», «bro») are never taken for a command */
   answer?: string;
+  /** the answer is an English word: a word that sounds like it is the answer too («were» for «where») */
+  english?: boolean;
+  /** the other words of the course: said, they are themselves and not a bad «shin» («chin») */
+  others?: ReadonlySet<string>;
   /** the answer was said right and an automatic «correct» is coming (on a card it is the phase 'auto-ok') */
   autoVote?: boolean;
 }
@@ -106,6 +113,10 @@ function toAction(intent: Intent): VoiceAction {
 
 const keyOf = (a: VoiceAction): string => (a.kind === 'grade' ? `grade:${a.correct}` : a.kind);
 
+/** The words of `text` after those of `before` (counted: the recognizer may still fix a letter of the old ones). */
+const afterText = (text: string, before: string): string =>
+  normalize(text).split(' ').slice(before.split(' ').length).join(' ');
+
 export class VoiceBrain {
   private lastKey = '';
   private lastAt = 0;
@@ -141,6 +152,10 @@ export class VoiceBrain {
    * recognizer sends those words again: a «wrong» said before seeing the answer must not vote it after.
    */
   private early: string[] = [];
+  /** the words heard up to the end of the reading: what comes after them is the person's alone */
+  private upToReading = '';
+  /** what was said and not understood yet: if nothing else comes, the person has finished (see `silence`) */
+  private waiting: { said: string; spent: string[]; expected: string } | null = null;
   /** the vote that started the wait: its words, said again in that time, are the recognizer repeating it */
   private settleIntent: Intent | null = null;
 
@@ -153,6 +168,7 @@ export class VoiceBrain {
 
   /** Cosa fare con quello che ho sentito. `null` = niente (non era un comando, era l'eco, era un doppione). */
   hear(raw: EngineResult): VoiceAction | null {
+    this.waiting = null;
     const first = normalize(raw.alternatives[0] ?? '');
     if (this.sentenceDone && first) {
       this.sentenceDone = false;
@@ -167,9 +183,11 @@ export class VoiceBrain {
       this.follow.clear();
       this.newSentence = true;
       this.taint = '';
+      this.upToReading = '';
     }
     const reading = this.echo.reading();
     if (reading && first) this.taint = reading;
+    if (this.echo.sounding()) this.upToReading = first;
     if (raw.isFinal && first) {
       this.sentenceDone = true;
       this.lastFinal = { text: first, at: this.now() };
@@ -239,9 +257,77 @@ export class VoiceBrain {
     const said = this.unspent(raw)?.alternatives[0] ?? '';
     if (!said.trim()) return null;
     if (this.taint && saidTheAnswer(this.taint, view.expected)) return null;
-    // an exact command that is also close to the answer stays the command
-    if (this.commands.exact(said, view.phase)) return null;
-    return this.said([said], view);
+    // an exact command that is also close to the answer stays the command («right» and «wrong» are not one yet: they
+    // do nothing before the answer is shown, unless the answer sounds just like them, «write»)
+    const command = this.commands.exact(said, view.phase);
+    if (command && allowedIntents(view.phase, view.vocab).includes(command)) return null;
+    if (!command) {
+      const written = this.said([said], view);
+      if (written) return written;
+    }
+    return this.soundsRight(raw, said, view, !!command);
+  }
+
+  /**
+   * English has many words that sound alike, and the recognizer writes one for the other. While the sentence can still
+   * go on, only what sounds the same counts; when it is finished, also what comes close. In the words of the phone's
+   * voice (it reads the question in another language, written here as English at random) only an identical sound.
+   */
+  private soundsRight(
+    raw: EngineResult,
+    said: string,
+    view: VoiceView,
+    command: boolean,
+  ): VoiceAction | null {
+    if (!view.vocab || !view.english || !view.expected.length) return null;
+    const right = (text: string, how: Ascolto): boolean =>
+      eLaRisposta(normAnswer(text), view.expected, how, view.others);
+    if (command) return right(said, 'stretto') ? { kind: 'said-answer' } : null;
+    // what is left of the sentence of an old vote is not an answer to this card
+    if (this.now() < this.settledUntil && !this.newSentence)
+      return right(said, 'stretto') ? { kind: 'said-answer' } : null;
+    if (this.taint && right(said, 'stretto')) return { kind: 'said-answer' };
+    // after the reading: only the words that came after it
+    const own = this.taint
+      ? this.echo.sounding()
+        ? ''
+        : this.upToReading
+          ? afterText(said, this.upToReading)
+          : said
+      : said;
+    if (!own) return null;
+    if (right(own, raw.isFinal ? 'finita' : 'subito')) return { kind: 'said-answer' };
+    // a finished sentence comes with its other spellings: one of them may be the word
+    if (raw.isFinal && !this.taint && !this.spent.length)
+      for (const other of raw.alternatives.slice(1))
+        if (!this.commands.exact(other, view.phase) && right(other, 'finita'))
+          return { kind: 'said-answer' };
+    if (!raw.isFinal)
+      this.waiting = {
+        said: own,
+        spent: raw.alternatives.map(normalize).filter(Boolean),
+        expected: view.expected.join('|'),
+      };
+    return null;
+  }
+
+  /**
+   * Nothing new for a moment after some words: the person has finished, even if the recognizer has not said so yet
+   * (its final text comes late). Now what comes close to the answer counts.
+   */
+  silence(): VoiceAction | null {
+    const w = this.waiting;
+    this.waiting = null;
+    if (!w) return null;
+    const view = this.view();
+    if (view.phase !== 'question' && view.phase !== 'boss-q') return null;
+    if (view.expected.join('|') !== w.expected) return null;
+    if (!eLaRisposta(normAnswer(w.said), view.expected, 'finita', view.others)) return null;
+    const action: VoiceAction = { kind: 'said-answer' };
+    if (!this.fresh(action)) return null;
+    this.early = [];
+    this.spent = w.spent;
+    return action;
   }
 
   /** Only what is exactly a command, or exactly the expected answer (the first transcript, not the echo). */
@@ -358,6 +444,8 @@ export class VoiceBrain {
    * card is over too: a word of this answer that is also in the last one («give up» → «gave up smoking») is the person.
    */
   newCard(): void {
+    this.waiting = null;
+    this.upToReading = '';
     this.taint = '';
     this.echoUsed = { reading: '', serial: 0, used: [] };
     this.spent = [];
@@ -375,6 +463,8 @@ export class VoiceBrain {
     this.sentenceDone = false;
     this.newSentence = false;
     this.taint = '';
+    this.upToReading = '';
+    this.waiting = null;
   }
 
   /**

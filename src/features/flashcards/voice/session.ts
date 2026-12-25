@@ -46,6 +46,8 @@ export interface SessionDeps {
 
 /** the longest wait for the end of a reading before the microphone takes the new card's words anyway */
 export const MAX_TUNE_WAIT_MS = 8000;
+/** no new words for this long: the person has finished speaking */
+export const SILENCE_MS = 650;
 /** the longest a new card waits to be read while the microphone reopens */
 export const MAX_OPEN_WAIT_MS = 1000;
 
@@ -65,6 +67,7 @@ export class VoiceSession {
   /** a new card's reading, waiting for the microphone that is reopening */
   private gate: (() => void) | null = null;
   private gateTimer: ReturnType<typeof setTimeout> | null = null;
+  private silenceTimer: ReturnType<typeof setTimeout> | null = null;
   /** c'è una risposta giusta sentita e un «corretto» in arrivo */
   private auto: { card: string; since: number } | null = null;
   private autoTimer: ReturnType<typeof setTimeout> | null = null;
@@ -94,6 +97,7 @@ export class VoiceSession {
       d.engine,
       {
         onResult: (raw) => {
+          this.clearSilence();
           // in one long listening session a sentence can go on across cards: what was heard before the card changed
           // belongs to the old card (on screen and for the commands)
           const r = this.onlyThisCard(raw);
@@ -104,6 +108,11 @@ export class VoiceSession {
           if (mine) d.onHeard?.(mine, r.isFinal);
           const action = this.brain.hear(r);
           if (action) this.run(action);
+          else if (!r.isFinal)
+            this.silenceTimer = setTimeout(() => {
+              const late = this.stopped ? null : this.brain.silence();
+              if (late) this.run(late);
+            }, SILENCE_MS);
         },
         onState: (s) => {
           // a NEW session (not just the end of a sentence in a long one): the old words are gone
@@ -252,6 +261,11 @@ export class VoiceSession {
     this.gateTimer = setTimeout(() => this.openGate(), MAX_OPEN_WAIT_MS);
   }
 
+  private clearSilence(): void {
+    if (this.silenceTimer) clearTimeout(this.silenceTimer);
+    this.silenceTimer = null;
+  }
+
   private openGate(): void {
     const go = this.gate;
     this.closeGate();
@@ -298,6 +312,7 @@ export class VoiceSession {
   private halt(): void {
     this.stopped = true;
     this.closeGate();
+    this.clearSilence();
     if (this.tuneTimer) clearTimeout(this.tuneTimer);
     this.tuneTimer = null;
     this.token++;

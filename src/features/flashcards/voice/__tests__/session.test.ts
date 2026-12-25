@@ -5,7 +5,9 @@ import { FakeEngine } from '@/core/speech/__tests__/fakeEngine';
 import type { VoiceAction } from '../brain';
 import { answerVariants, buildCommands, type Phase } from '../commands';
 import type { Segment } from '../reading';
-import { AUTO_GRADE_MS, VoiceSession, type SessionView } from '../session';
+import data from '../fc_sounds.json';
+import { AUTO_GRADE_MS, SILENCE_MS, VoiceSession, type SessionView } from '../session';
+import { loadSounds } from '../sounds';
 
 const dicts = { it: it.fc as Record<string, string>, en: en.fc as Record<string, string> };
 
@@ -148,6 +150,113 @@ describe('voice session', () => {
     s.clock(150);
     expect(s.spoken.map((x) => x.text)).toEqual(['sweater']);
     s.session.stop();
+  });
+
+  describe('English words that sound alike', () => {
+    beforeAll(() => loadSounds(data));
+    const word = (w: string, over: Partial<SessionView> = {}) =>
+      setup({ vocab: true, english: true, expected: answerVariants(w), ...over });
+
+    test('one that sounds the same counts at once', async () => {
+      const s = word('where');
+      await s.session.start();
+      s.engine.say(['were'], false);
+      expect(s.actions).toEqual([{ kind: 'reveal' }]);
+      s.session.stop();
+    });
+
+    test('one that only comes close waits until the person has stopped', async () => {
+      const s = word('shin');
+      await s.session.start();
+      s.engine.say(['hi'], false);
+      expect(s.actions).toEqual([]);
+      s.clock(SILENCE_MS - 50);
+      expect(s.actions).toEqual([]);
+      s.clock(100);
+      expect(s.actions).toEqual([{ kind: 'reveal' }]);
+      // the final text of the same words does nothing more
+      s.engine.say(['hi']);
+      expect(s.actions).toHaveLength(1);
+      s.session.stop();
+    });
+
+    test('a sentence that goes on is not taken half way', async () => {
+      const s = word('shin');
+      await s.session.start();
+      s.engine.say(['hi'], false);
+      s.clock(300);
+      s.engine.say(['hi there my friend'], false);
+      s.clock(2000);
+      s.engine.say(['hi there my friend']);
+      expect(s.actions).toEqual([]);
+      s.session.stop();
+    });
+
+    test("another card's word, «right» / «wrong» and thinking aloud are not a bad answer", async () => {
+      const s = word('light', { others: new Set(['late', 'light']) });
+      await s.session.start();
+      for (const w of ['late', 'right', 'wrong', 'um', 'no']) {
+        s.engine.say([w]);
+        s.clock(2000);
+      }
+      expect(s.actions).toEqual([]);
+      s.engine.say(['lied']);
+      expect(s.actions).toEqual([{ kind: 'reveal' }]);
+      s.session.stop();
+    });
+
+    test('«answer» is still the command', async () => {
+      const s = word('dancer');
+      await s.session.start();
+      s.engine.say(['answer']);
+      expect(s.actions).toEqual([{ kind: 'reveal' }]);
+      s.clock(5000);
+      // no «correct» comes by itself: it was asked, not said
+      expect(s.actions).toHaveLength(1);
+      s.session.stop();
+    });
+
+    test("the phone's voice reading the Italian question is never the answer; the word after it is", async () => {
+      const s = word('sheep');
+      await s.session.start();
+      s.session.read([seg('pecora', 'it-IT')]);
+      s.clock(600);
+      s.engine.say(['ship'], false); // the reading, badly written in English
+      s.clock(SILENCE_MS + 50);
+      expect(s.actions).toEqual([]);
+      s.spoken[0]!.done!();
+      s.clock(1000);
+      s.engine.say(['ship cheap'], false);
+      expect(s.actions).toEqual([{ kind: 'reveal' }]);
+      s.session.stop();
+    });
+
+    test('the other spellings of a finished sentence count too', async () => {
+      const s = word('knee');
+      await s.session.start();
+      s.engine.say(['neat o', 'need']);
+      expect(s.actions).toEqual([{ kind: 'reveal' }]);
+      s.session.stop();
+    });
+
+    test('not in another language, and the vote before does not answer the next card', async () => {
+      const it = word('where', { english: false });
+      await it.session.start();
+      it.engine.say(['wear']);
+      expect(it.actions).toEqual([]);
+      it.session.stop();
+      const s = word('collar', { phase: 'answer' });
+      await s.session.start();
+      s.engine.say(['correct'], false);
+      expect(s.actions).toHaveLength(1);
+      s.view.phase = 'question';
+      s.view.card = 'c2';
+      s.view.expected = ['connect'];
+      s.engine.say(['collect'], false);
+      s.clock(SILENCE_MS + 50);
+      s.session.stop();
+      expect(s.actions).toHaveLength(1);
+    });
   });
 
   test('no permission → onFatal, nothing runs', async () => {

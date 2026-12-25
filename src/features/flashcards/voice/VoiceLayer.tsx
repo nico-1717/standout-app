@@ -21,6 +21,7 @@ import { buildCommands, type Phase } from './commands';
 import { voiceDicts } from './dicts';
 import type { Segment } from './reading';
 import { VoiceSession } from './session';
+import { loadSounds, soundsReady } from './sounds';
 import { lastWords, publishVoiceBar } from './VoiceMini';
 
 export interface VoiceLayerProps {
@@ -30,6 +31,8 @@ export interface VoiceLayerProps {
   vocab: boolean;
   /** le forme accettate della risposta (parole) */
   expected: readonly string[];
+  /** the other words of the course: said, they are never taken for a badly heard answer */
+  others?: ReadonlySet<string>;
   /** the text of the card's answer: a word of it is never taken for a command that sounds like it */
   answer?: string;
   /** sentences the answer is said in (the card's examples): told to the microphone with the answer */
@@ -94,6 +97,8 @@ export function VoiceLayer(props: VoiceLayerProps) {
         vocab: latest.current.vocab,
         expected: latest.current.expected,
         answer: latest.current.answer,
+        english: (latest.current.listenLang ?? lang).startsWith('en'),
+        others: latest.current.others,
         card: latest.current.cardKey,
       }),
       onAction: (a) => latest.current.onAction(a),
@@ -117,6 +122,15 @@ export function VoiceLayer(props: VoiceLayerProps) {
       setSpeaking(false);
     };
   }, [active, lang, vocab]);
+
+  // how English words sound, only for who needs it (the first game with the microphone on English words)
+  const english = active && vocab && (props.listenLang ?? lang).startsWith('en');
+  useEffect(() => {
+    if (!english || soundsReady()) return;
+    // read only now: it is a big file, and most of the time nobody needs it
+     
+    loadSounds(require('./fc_sounds.json') as { words: string });
+  }, [english]);
 
   // c'è qualcosa di nuovo da leggere (altra carta, risposta mostrata, pausa…)
   const first = useRef(true);

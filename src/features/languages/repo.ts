@@ -652,6 +652,18 @@ export class LanguagesRepo {
     );
   }
 
+  /** All the words of a course as they are written, sub-cards too (the voice game: another card's word is itself). */
+  wordTexts(courseUuid: string): string[] {
+    const inCourse = 'JOIN fc_vocab_decks d ON d.uuid = c.category_uuid WHERE d.course_uuid = ?';
+    return this.db
+      .all<{ word: string | null }>(
+        `SELECT c.word AS word FROM fc_vocab_cards c ${inCourse}
+         UNION SELECT s.word FROM fc_vocab_subcards s JOIN fc_vocab_cards c ON c.uuid = s.parent_uuid ${inCourse}`,
+        [courseUuid, courseUuid],
+      )
+      .flatMap((r) => (r.word ? [r.word] : []));
+  }
+
   /** Parole (padre + figlie) di ogni mazzo, solo nel mazzo stesso. */
   wordCounts(courseUuid: string): Map<string, number> {
     const out = new Map<string, number>();

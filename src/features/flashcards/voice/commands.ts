@@ -182,6 +182,11 @@ export class EchoFilter {
 
   constructor(private readonly now: () => number = () => Date.now()) {}
 
+  /** The voice is reading, or stopped so little ago that its last words are still coming. */
+  sounding(): boolean {
+    return !!this.text && (!this.until || this.now() < this.until - ECHO_TAIL_MS + LAST_WORDS_MS);
+  }
+
   /** the reading that was cut (or had just ended) when this one began: its last words can still arrive for a moment */
   private cut = '';
 
@@ -513,6 +518,8 @@ export function stripReading(
 const ECHO_TAIL_MS = 1500;
 /** a reading that ended less than this before the next one: its last words may not have been heard yet */
 const CUT_MS = 500;
+/** the recognizer writes the last words of a reading about this long after they are said */
+const LAST_WORDS_MS = 700;
 const ECHO_MARGIN = 2;
 
 const ECHO_WORD_SIMILARITY = 0.75;

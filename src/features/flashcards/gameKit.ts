@@ -170,8 +170,9 @@ export function languageKit(s: Services, course: string): GameKit {
     return {
       question: q,
       answer: a,
-      questionImage: null,
-      answerImage: row.image ?? null,
+      // with the question, as on the website (Nico, 25/12/2026)
+      questionImage: row.image ?? null,
+      answerImage: null,
       questionAudio: null,
       answerAudio: null,
       meaning: row.meaning?.trim() ? row.meaning : null,
