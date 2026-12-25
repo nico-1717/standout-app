@@ -750,3 +750,91 @@ describe('speed per deck', () => {
     expect(s.games.speedByDeck()).toHaveLength(1);
   });
 });
+
+describe('cards merged or deleted while a game is on (the gaps)', () => {
+  const five = (s: S) => {
+    const deck = s.flashcards.createDeck({ name: 'Prepositions' })!;
+    const c = ['A', 'B', 'C', 'D', 'E'].map((q) => s.flashcards.addCard(deck, q, q)!);
+    // the website knows them: their answers follow them when they are merged
+    s.db.run('DELETE FROM outbox');
+    return { deck, c, game: start(s, [deck]) };
+  };
+  const answer = (s: S, game: string, pos: number) => {
+    for (const p of s.games.plays(game, pos))
+      s.games.grade(game, pos, (p.child_uuid ?? p.card_uuid)!, !!p.child_uuid, 'correct');
+  };
+
+  test('the game goes on after a gap, it does not end there; the numbers reach the end', () => {
+    const s = setup();
+    const { c, game } = five(s);
+    expect(s.games.openPosition(game, 1)).toBe(1);
+    answer(s, game, 1);
+    // the next two cards become sub-cards of the last one
+    expect(s.flashcards.joinCards(c[4]!, [c[1]!, c[2]!]).joined).toBe(2);
+    expect(s.games.openPosition(game, 2)).toBe(4);
+    expect(s.games.previousPosition(game, 3)).toBe(1);
+    expect(s.games.closedPositions(game)).toBe(1);
+    answer(s, game, 4);
+    // the gaps passed are done
+    expect([s.games.closedPositions(game), s.games.totalPositions(game)]).toEqual([4, 5]);
+    expect(s.games.unfinished(new Date('2026-11-03T12:00:00Z'))).toMatchObject({
+      position: 5,
+      closed: 4,
+      total: 5,
+    });
+    expect(s.games.openPosition(game, 5)).toBe(5);
+    expect(s.games.plays(game, 5)).toHaveLength(3);
+    answer(s, game, 5);
+    expect(s.games.openPosition(game, 6)).toBeNull();
+    expect(s.games.resumePosition(game)).toBeNull();
+    expect([s.games.closedPositions(game), s.games.totalPositions(game)]).toEqual([5, 5]);
+    expect(s.games.unfinished(new Date('2026-11-03T12:00:00Z'))).toBeNull();
+  });
+
+  test('the last cards merged away: the game ends at the last one there is', () => {
+    const s = setup();
+    const { c, game } = five(s);
+    s.flashcards.joinCards(c[0]!, [c[3]!, c[4]!]);
+    for (const n of [1, 2, 3]) {
+      expect(s.games.openPosition(game, n)).toBe(n);
+      answer(s, game, n);
+    }
+    expect(s.games.openPosition(game, 4)).toBeNull();
+    expect([s.games.closedPositions(game), s.games.totalPositions(game)]).toEqual([3, 3]);
+  });
+
+  test('a finished game stays finished when its cards are merged', () => {
+    const s = setup();
+    const { c, game } = five(s);
+    for (const n of [1, 2, 3, 4, 5]) {
+      s.games.openPosition(game, n);
+      answer(s, game, n);
+    }
+    s.flashcards.joinCards(c[0]!, [c[2]!, c[4]!]);
+    expect(s.games.resumePosition(game)).toBeNull();
+    expect([s.games.closedPositions(game), s.games.totalPositions(game)]).toEqual([5, 5]);
+  });
+
+  test('cards added later go after the last position, never on one already used', () => {
+    const s = setup();
+    const { deck, c, game } = five(s);
+    s.games.openPosition(game, 1);
+    answer(s, game, 1);
+    s.flashcards.joinCards(c[3]!, [c[1]!]);
+    s.flashcards.addCard(deck, 'F', 'F');
+    expect(s.games.acceptNewCards(game)).toBe(1);
+    const at = s.db.all<{ position: number }>(
+      'SELECT position FROM fc_study_sequence WHERE game_uuid = ? ORDER BY position',
+      [game],
+    );
+    expect(at.map((r) => r.position)).toEqual([1, 3, 4, 5, 6]);
+  });
+
+  test('a card skipped at a gap before this fix is offered at the end instead of the results', () => {
+    const s = setup();
+    const { game } = five(s);
+    s.games.ensurePosition(game, 5);
+    answer(s, game, 5);
+    expect(s.games.openPosition(game, 6)).toBe(1);
+  });
+});

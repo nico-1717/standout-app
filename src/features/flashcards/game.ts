@@ -566,13 +566,59 @@ export class GameRepo {
     );
   }
 
+  /* ---- the gaps ----
+     Merging or deleting a card takes it out of the games already started: a gap stays at its position. The game used to
+     take the gap for its end and show the results, and then the History said «Unfinished» (Nico, 25/12/2026). A gap is
+     skipped; once passed it counts as done, so the numbers reach the end. The same rule as fc_posti() on the website. */
+
+  /** The positions that exist: in the sequence, or with answers. Two `?`, both the game. */
+  private get placesSql(): string {
+    return `(SELECT position FROM ${this.scope.sequence} WHERE game_uuid = ? UNION SELECT position FROM ${this.scope.plays} WHERE game_uuid = ?)`;
+  }
+
+  /** The number of the last position (0 = a game without its list of cards). */
   totalPositions(gameUuid: string): number {
     return Number(
-      this.db.all<{ n: number }>(
-        `SELECT COUNT(*) AS n FROM ${this.scope.sequence} WHERE game_uuid = ?`,
-        [gameUuid],
+      this.db.all<{ n: number | null }>(
+        `SELECT MAX(position) AS n FROM ${this.placesSql}
+          WHERE EXISTS (SELECT 1 FROM ${this.scope.sequence} WHERE game_uuid = ?)`,
+        [gameUuid, gameUuid, gameUuid],
       )[0]?.n ?? 0,
     );
+  }
+
+  /** The first position that exists from `from` on (null = the game ends before). */
+  nextPosition(gameUuid: string, from: number): number | null {
+    return (
+      this.db.all<{ p: number | null }>(
+        `SELECT MIN(position) AS p FROM ${this.placesSql} WHERE position >= ?`,
+        [gameUuid, gameUuid, from],
+      )[0]?.p ?? null
+    );
+  }
+
+  /** The last position that exists up to `from` (null = none before). */
+  previousPosition(gameUuid: string, from: number): number | null {
+    return (
+      this.db.all<{ p: number | null }>(
+        `SELECT MAX(position) AS p FROM ${this.placesSql} WHERE position BETWEEN 1 AND ?`,
+        [gameUuid, gameUuid, from],
+      )[0]?.p ?? null
+    );
+  }
+
+  /**
+   * Opens the position asked for, or the first card after it when there is a gap; at the end, a card left behind. The
+   * position opened, or null: there is nothing left to play.
+   */
+  openPosition(gameUuid: string, requested: number): number | null {
+    let p = this.nextPosition(gameUuid, this.effectivePosition(gameUuid, requested));
+    while (p !== null) {
+      if (this.ensurePosition(gameUuid, p)) return p;
+      p = this.nextPosition(gameUuid, p + 1);
+    }
+    const left = this.resumePosition(gameUuid);
+    return left !== null && left < requested && this.ensurePosition(gameUuid, left) ? left : null;
   }
 
   /** Le righe di risposta di una posizione: il padre per primo, poi le sottocarte nel loro ordine. */
@@ -2243,15 +2289,25 @@ export class GameRepo {
     };
   }
 
-  /** Quante posizioni sono chiuse (hanno righe e nessuna ancora da rispondere). */
+  /** Quante posizioni sono chiuse (hanno righe e nessuna ancora da rispondere), con i posti vuoti già passati. */
   closedPositions(gameUuid: string): number {
-    return Number(
+    const closed = Number(
       this.db.all<{ n: number }>(
         `SELECT COUNT(*) AS n FROM (SELECT position FROM ${this.scope.plays} WHERE game_uuid = ?
                 GROUP BY position HAVING SUM(COALESCE(user_answer, '') = '') = 0)`,
         [gameUuid],
       )[0]?.n ?? 0,
     );
+    // a game without its list has no gaps to speak of
+    if (!closed || !this.totalPositions(gameUuid)) return closed;
+    const front = `(SELECT MAX(position) FROM ${this.scope.plays} WHERE game_uuid = ? AND COALESCE(user_answer, '') <> '')`;
+    const gaps = Number(
+      this.db.all<{ n: number | null }>(
+        `SELECT ${front} - COUNT(*) AS n FROM ${this.placesSql} WHERE position BETWEEN 1 AND ${front}`,
+        [gameUuid, gameUuid, gameUuid, gameUuid],
+      )[0]?.n ?? 0,
+    );
+    return closed + Math.max(0, gaps);
   }
 
   /**

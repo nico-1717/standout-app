@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { memoryDb } from '@/core/db/__tests__/testDb';
 import { migrate } from '@/core/db/migrations';
@@ -205,6 +205,27 @@ describe('language game screens', () => {
     mockParams = { game: r.game, position: '1' };
     await render(wrap(<GameScreen />));
   }
+
+  test('a word merged while playing leaves a gap: the game goes on to the next word, not to the results', async () => {
+    const { languages, course, deck } = setup();
+    languages.addWord(deck, { word: 'tree', translation: 'arbre' });
+    const r = languages
+      .games(course)
+      .start({ decks: [deck], status: 'all', order: 'in_order', direction: 't2w' });
+    if (r.kind !== 'started') throw new Error('not started');
+    const second = languages.words(deck).find((w) => w.word === 'run')!.uuid;
+    languages.removeWord(second);
+    mockParams = { game: r.game, position: '1' };
+    mockReplace.mockClear();
+    jest.useFakeTimers();
+    await render(wrap(<GameScreen />));
+    await fireEvent.press(screen.getByTestId('fcg-reveal'));
+    await fireEvent.press(screen.getByTestId('fcg-correct'));
+    await act(async () => jest.advanceTimersByTime(2000));
+    jest.useRealTimers();
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(screen.getByTestId('fcg-question')).toHaveTextContent('arbre');
+  });
 
   test('hints: open at once by default', async () => {
     await startGame();

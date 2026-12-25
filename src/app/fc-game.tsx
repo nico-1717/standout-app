@@ -193,8 +193,7 @@ export default function GameScreen() {
   const [pos, setPos] = useState<number | null>(() => {
     if (!kit || !game) return null;
     const want = Math.max(1, Number(params.position) || 1);
-    const p = kit.games.effectivePosition(game, want);
-    return kit.games.ensurePosition(game, p) ? p : null;
+    return kit.games.openPosition(game, want);
   });
   // carte aggiunte al mazzo dopo l'avvio: alla ripresa si chiede se giocare anche quelle (nc=1 = già risposto)
   const [added, setAdded] = useState<string[]>(() =>
@@ -294,8 +293,8 @@ export default function GameScreen() {
   };
 
   const go = (want: number) => {
-    const p = games.effectivePosition(game, want);
-    if (!games.ensurePosition(game, p)) {
+    const p = games.openPosition(game, want);
+    if (p === null) {
       finish();
       return;
     }
@@ -1088,15 +1087,17 @@ export default function GameScreen() {
   };
 
   const allAnswered = items.length > 0 && !current;
+  const before = games.previousPosition(game, pos - 1);
 
   /** La carta che arriva dopo (l'anteprima dietro lo swipe): la prossima da fare qui, o la prima della posizione dopo. */
   const nextPreview = (): ReactNode => {
     const i = current ? items.indexOf(current) : -1;
     const here = items.slice(i + 1).find((it) => stateOf(it.play.user_answer) === 'open');
     let v: Item | null = here ?? null;
-    if (!v && pos < total) {
-      const n = games.peekFirst(game, pos + 1);
-      if (n) v = { ...kit.view(game, pos + 1, n.target, n.isChild), ...n } as Item;
+    const after = v ? null : games.nextPosition(game, pos + 1);
+    if (after !== null) {
+      const n = games.peekFirst(game, after);
+      if (n) v = { ...kit.view(game, after, n.target, n.isChild), ...n } as Item;
     }
     if (!v) return null;
     // exactly the card that will come: as tall as its own content (not as the open card in front), with the
@@ -1472,8 +1473,8 @@ export default function GameScreen() {
             marginBottom: 4,
           }}
         >
-          {pos > 1 ? (
-            <NavPill testID="fcg-back" label={t('comune.indietro')} onPress={() => go(pos - 1)} />
+          {before !== null ? (
+            <NavPill testID="fcg-back" label={t('comune.indietro')} onPress={() => go(before)} />
           ) : null}
           {allAnswered ? (
             <NavPill
