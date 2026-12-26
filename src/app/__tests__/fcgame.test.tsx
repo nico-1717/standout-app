@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { ScrollView } from 'react-native';
 
 import { memoryDb } from '@/core/db/__tests__/testDb';
 import { migrate } from '@/core/db/migrations';
@@ -476,6 +477,38 @@ describe('playing', () => {
     await fireEvent.press(screen.getByTestId('fcg-reveal'));
     await fireEvent.press(screen.getByTestId('fcg-correct'));
     expect(games.plays(game, 2).every((p) => p.user_answer)).toBe(true);
+  });
+
+  test('after a stack of sub-cards, the next one opens from its top; inside a stack the page stays where it is', async () => {
+    const s = setup();
+    const deck = s.flashcards.createDeck({ name: 'Two stacks' })!;
+    for (const q of ['P1', 'P2']) {
+      const father = s.flashcards.addCard(deck, q, 'A')!;
+      s.flashcards.addSubcard(father, `${q}a`, 'a');
+      s.flashcards.addSubcard(father, `${q}b`, 'b');
+    }
+    const r = s.games.start({ decks: [deck], status: 'all', order: 'in_order' });
+    if (r.kind !== 'started') throw new Error('empty');
+    mockPrefs = { fcCheckpoint: 0, fcSounds: false };
+    mockParams = { game: r.game, position: '1' };
+    await render(wrap(<GameScreen />));
+    const scrollTo = (ScrollView as unknown as { prototype: { scrollTo: jest.Mock } }).prototype
+      .scrollTo;
+    const toTop = () => scrollTo.mock.calls.filter(([o]) => o.y === 0).length;
+    scrollTo.mockClear();
+    for (const q of ['P1', 'P1a']) {
+      expect(screen.getByTestId('fcg-question')).toHaveTextContent(q);
+      await fireEvent.press(screen.getByTestId('fcg-reveal'));
+      await fireEvent.press(screen.getByTestId('fcg-correct'));
+    }
+    expect(toTop()).toBe(0);
+    await fireEvent.press(screen.getByTestId('fcg-reveal'));
+    await fireEvent.press(screen.getByTestId('fcg-correct'));
+    expect(screen.getByTestId('fcg-question')).toHaveTextContent('P2');
+    expect(toTop()).toBe(1);
+    // and going back to the cards before
+    await fireEvent.press(screen.getByTestId('fcg-back'));
+    expect(toTop()).toBe(2);
   });
 
   test('a level change shows the word and the level before → after, like the website', async () => {

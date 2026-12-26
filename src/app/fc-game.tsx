@@ -1,5 +1,13 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   Pressable,
   ScrollView,
@@ -214,6 +222,12 @@ export default function GameScreen() {
   const jumpedPos = useRef('');
   const [inView, setInView] = useState(0);
   const viewportH = useRef(0);
+  /* The page is the same one for the whole game: a new position opens from its top, as on the website, not from where
+     the last one had been scrolled (Nico, 26/12/2026: after a tall stack of sub-cards the next one opened half way
+     down). A replay that starts further down goes there right after, when its cards are laid out. */
+  useLayoutEffect(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [pos]);
   const [tapped, setTapped] = useState<Set<string>>(new Set());
   const [confirming, setConfirming] = useState(false);
   const [tick, setTick] = useState(0);
@@ -302,6 +316,7 @@ export default function GameScreen() {
     setShown(false);
     setFocus(null);
     setAlsoShown(new Set());
+    setInView(0);
     cardBox.current.clear();
   };
 
