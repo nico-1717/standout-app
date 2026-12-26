@@ -87,10 +87,11 @@ describe('example page', () => {
     await render(wrap(<ExampleScreen />));
     expect(screen.getByText('New example')).toBeTruthy();
     expect(screen.queryByTestId('fcx-delete')).toBeNull();
-    expect(screen.getByTestId('fcx-save').props.accessibilityState.disabled).toBe(true);
+    // nothing written: the button answers the tap, but there is nothing to create
+    await fireEvent.press(screen.getByTestId('fcx-save'));
+    expect(study.examples(card)).toHaveLength(0);
 
     await fireEvent.changeText(screen.getByTestId('fcx-text-block-0'), 'Rome is on the Tiber');
-    expect(screen.getByTestId('fcx-save').props.accessibilityState.disabled).toBe(false);
     await fireEvent.press(screen.getByTestId('fcx-save'));
 
     const [ex] = study.examples(card);

@@ -935,6 +935,11 @@ CREATE INDEX idx_tracker_blocks_project ON tracker_blocks (project_uuid);
     // the levels chosen for a game: only the cards and sub-cards at those levels are played
     sql: `ALTER TABLE fc_games ADD COLUMN part_levels TEXT;`,
   },
+  {
+    version: 24,
+    // «Shuffle sub-cards» of a new game: its sub-cards in a random order too
+    sql: `ALTER TABLE fc_games ADD COLUMN shuffle_children INTEGER;`,
+  },
 ];
 
 export function currentVersion(db: SqlDb): number {

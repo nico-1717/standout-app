@@ -341,7 +341,7 @@ export function CornerFab(p: {
 }
 
 /** Il livello della carta (.fcg-liv), fra la stella e la matita. */
-export function LevelBadge({ level, label }: { level: Level; label: string }) {
+export function LevelChip({ level, label }: { level: Level; label: string }) {
   const c = level === 'nuova' ? '#64D2FF' : LEVEL_COLORS[level];
   const top = level === 'la_sai';
   const body = (
@@ -377,7 +377,44 @@ export function LevelBadge({ level, label }: { level: Level; label: string }) {
   );
   return (
     <View
-      testID="fcg-level"
+      style={{
+        height: 22,
+        borderRadius: 99,
+        overflow: 'hidden',
+        paddingLeft: 7,
+        paddingRight: 9,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        backgroundColor: top ? '#FFC300' : `${c}26`,
+      }}
+    >
+      {top ? (
+        <LinearGradient
+          colors={['#FFE066', '#FFC300', '#FF9F0A']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
+        />
+      ) : null}
+      {body}
+    </View>
+  );
+}
+
+/** The level on top of a card, between the star and the pencil (.fcg-liv-riga). */
+export function LevelBadge({
+  level,
+  label,
+  testID = 'fcg-level',
+}: {
+  level: Level;
+  label: string;
+  testID?: string;
+}) {
+  return (
+    <View
+      testID={testID}
       pointerEvents="none"
       style={{
         position: 'absolute',
@@ -390,29 +427,7 @@ export function LevelBadge({ level, label }: { level: Level; label: string }) {
         justifyContent: 'center',
       }}
     >
-      <View
-        style={{
-          height: 22,
-          borderRadius: 99,
-          overflow: 'hidden',
-          paddingLeft: 7,
-          paddingRight: 9,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 5,
-          backgroundColor: top ? '#FFC300' : `${c}26`,
-        }}
-      >
-        {top ? (
-          <LinearGradient
-            colors={['#FFE066', '#FFC300', '#FF9F0A']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
-          />
-        ) : null}
-        {body}
-      </View>
+      <LevelChip level={level} label={label} />
     </View>
   );
 }

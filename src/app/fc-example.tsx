@@ -182,6 +182,11 @@ export default function ExampleScreen() {
     return id;
   };
   const save = () => void persist();
+  /** The save button: also with nothing new to save it answers, with the time. */
+  const saveNow = () => {
+    if (!canSave && exId) setSavedAt(now());
+    else save();
+  };
 
   const close = () => {
     if (!dirty || autosave) {
@@ -322,8 +327,7 @@ export default function ExampleScreen() {
                   onToggleAuto={() => updateLocalPrefs({ fcExAutosave: !autosave })}
                   savedAt={savedAt}
                   dirty={dirty}
-                  canSave={canSave}
-                  onSave={save}
+                  onSave={saveNow}
                 />
               </>
             )}

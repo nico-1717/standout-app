@@ -64,7 +64,6 @@ export function EditorBar(p: {
   onToggleAuto: () => void;
   savedAt: number | null;
   dirty: boolean;
-  canSave: boolean;
   onSave: () => void;
 }) {
   const th = useTheme();
@@ -139,7 +138,6 @@ export function EditorBar(p: {
           onToggleAuto={p.onToggleAuto}
           savedAt={p.savedAt}
           dirty={p.dirty}
-          canSave={p.canSave}
           onSave={p.onSave}
         />
       </View>

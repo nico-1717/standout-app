@@ -85,6 +85,13 @@ function sha1(bytes: number[]): number[] {
   return out;
 }
 
+/** SHA-1 of a text, in hex: the same as MySQL's SHA1() (the order of the shuffled sub-cards, fc_parti.php). */
+export function sha1Hex(text: string): string {
+  return sha1(utf8(text))
+    .map((x) => x.toString(16).padStart(2, '0'))
+    .join('');
+}
+
 export function uuid5(name: string, namespace: string = NS_UUID5): string {
   const ns = namespace
     .replace(/-/g, '')

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import * as ExpoRouter from 'expo-router';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
+import { haptic } from '@/ui/motion';
 
 import { Glyph } from './deckUi';
 
@@ -143,9 +144,14 @@ export function BarIcon({
   );
 }
 
+/** How long «saving…» stays in sight after a tap: on the phone the save itself takes no time. */
+const SAVING_MS = 450;
+
 /**
  * La pastiglia del salvataggio, uguale per la carta e per l'esempio: l'interruttore «salva da solo» con l'ora dell'ultimo
  * salvataggio, e il tasto verde (col pallino arancione quando c'è qualcosa da salvare). I testID partono da `prefix`.
+ * As on the website (fc_autosave_bar.js) the button always answers a tap: it saves even when the autosave already did
+ * (Nico: «it doesn't take my click»), says «saving…», then the time with the seconds.
  */
 export function SaveBox({
   prefix,
@@ -153,7 +159,6 @@ export function SaveBox({
   onToggleAuto,
   savedAt,
   dirty,
-  canSave,
   onSave,
 }: {
   prefix: string;
@@ -161,11 +166,16 @@ export function SaveBox({
   onToggleAuto: () => void;
   savedAt: number | null;
   dirty: boolean;
-  canSave: boolean;
   onSave: () => void;
 }) {
   const th = useTheme();
   const { t } = useTranslation();
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (!saving) return;
+    const timer = setTimeout(() => setSaving(false), SAVING_MS);
+    return () => clearTimeout(timer);
+  }, [saving]);
   return (
     <View
       style={{
@@ -215,18 +225,24 @@ export function SaveBox({
           numberOfLines={1}
           style={{ color: th.text3, fontSize: 9, fontWeight: '800' }}
         >
-          {savedAt
-            ? t('fc.exm_salvato_alle', { ora: new Date(savedAt).toTimeString().slice(0, 5) })
-            : t('fc.exm_autosave_breve')}
+          {saving
+            ? t('comune.salvo')
+            : savedAt
+              ? new Date(savedAt).toTimeString().slice(0, 8)
+              : t('fc.exm_autosave_breve')}
         </Text>
       </View>
       <Pressable
         testID={`${prefix}-save`}
         accessibilityRole="button"
         accessibilityLabel={t('comune.salva_ora')}
-        accessibilityState={{ disabled: !canSave }}
-        disabled={!canSave}
-        onPress={onSave}
+        accessibilityState={{ busy: saving }}
+        hitSlop={6}
+        onPress={() => {
+          haptic.tap();
+          setSaving(true);
+          onSave();
+        }}
         style={({ pressed }) => ({
           width: 36,
           height: 36,

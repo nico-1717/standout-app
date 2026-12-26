@@ -91,6 +91,7 @@ import {
   IconBtn,
   ICONS,
   LevelBadge,
+  LevelChip,
   NavPill,
   RevealVeil,
   SectionTitle,
@@ -513,9 +514,9 @@ export default function GameScreen() {
         title: word ? `${t(lt.key)} · ${word}` : t(lt.key),
         extra: (
           <>
-            <LevelBadge level={before} label={t(`fcv.liv_${before}`)} />
+            <LevelChip level={before} label={t(`fcv.liv_${before}`)} />
             <Text style={{ color: '#1C1C1E', fontWeight: '800', opacity: 0.7 }}>→</Text>
-            <LevelBadge level={after} label={t(`fcv.liv_${after}`)} />
+            <LevelChip level={after} label={t(`fcv.liv_${after}`)} />
           </>
         ),
       });
@@ -692,7 +693,7 @@ export default function GameScreen() {
                 {/* l'ascolto compare solo con la risposta: prima la voce direbbe proprio la parola da indovinare */}
                 {open && it.exampleVoice ? (
                   <SpeakButton
-                    testID={`fcg-speak-example-${n}`}
+                    testID={tid(`fcg-speak-example-${n}`)}
                     text={speakable(e.text, it.word)}
                     lang={it.exampleVoice}
                     once
@@ -1175,6 +1176,9 @@ export default function GameScreen() {
     const fromBefore = carried(it);
     const voted = !fromBefore && (st === 'correct' || st === 'wrong');
     const titleOnly = it.play.user_answer === 'Titolo';
+    // the level it took with this answer and, if it moved, where it came from (Nico, 26/12/2026)
+    const moved = voted ? games.answerLevels(game, it.target, it.isChild) : null;
+    const level = moved?.after ?? games.levelOfCard(it.target, it.isChild);
     const card = (
       <GameCard key={it.play.uuid} gold={kit.isFavorite(it.target)}>
         {/* as on the open card (and on the website): the star and the pencil also on a card already answered */}
@@ -1205,6 +1209,13 @@ export default function GameScreen() {
         >
           <Icon d={ICONS.pencil} size={16} color={th.text2} />
         </CornerFab>
+        {titleOnly ? null : (
+          <LevelBadge
+            testID={`fcg-prev-level-${it.play.uuid}`}
+            level={level}
+            label={t(`fcv.liv_${level}`)}
+          />
+        )}
         <View style={{ height: 38 }} />
         {items.length > 1 || it.isChild ? <CardTitle label={label(it)} child={it.isChild} /> : null}
         <SectionTitle {...sideTag(it, 'q')} />
@@ -1255,6 +1266,8 @@ export default function GameScreen() {
             </AnswerSlot>
           </View>
         )}
+        {/* meaning and examples too, all open: the answer is known */}
+        {kit.vocab ? hintBlock(it, false, { open: true, tag: `prev-${it.play.uuid}` }) : null}
         {voted ? (
           <Pressable
             testID={`fcg-verdict-${it.play.uuid}`}
@@ -1314,6 +1327,16 @@ export default function GameScreen() {
           <Text style={{ color: th.text2, fontSize: 13, marginTop: 14 }}>
             {t('fc.gm_solo_vista')}
           </Text>
+        ) : null}
+        {moved && moved.before !== moved.after ? (
+          <View
+            testID={`fcg-prev-moved-${it.play.uuid}`}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12 }}
+          >
+            <LevelChip level={moved.before} label={t(`fcv.liv_${moved.before}`)} />
+            <Text style={{ color: th.text3, fontWeight: '800' }}>→</Text>
+            <LevelChip level={moved.after} label={t(`fcv.liv_${moved.after}`)} />
+          </View>
         ) : null}
       </GameCard>
     );

@@ -83,7 +83,7 @@ export default function GameSetupScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { services, version } = useApp();
+  const { services, version, localPrefs, updateLocalPrefs } = useApp();
   // `status=fav`: from the Favourites category (only the cards with the star, of every category)
   const params = useLocalSearchParams<{ preselect?: string; course?: string; status?: string }>();
   const kit = useMemo(
@@ -204,6 +204,7 @@ export default function GameSetupScreen() {
       direction: vocab ? direction : undefined,
       status,
       order,
+      shuffleChildren: localPrefs.fcShuffleKids,
       levels: levels.length ? levels : undefined,
     });
     if (r.kind === 'started')
@@ -245,10 +246,22 @@ export default function GameSetupScreen() {
       })}
     >
       <Icon xml={icon} color={on ? ON_TEXT : id === 'hard' ? th.red : th.text2} />
-      <Text style={{ color: on ? ON_TEXT : th.text2, fontSize: 13, fontWeight: '800' }}>
+      <Text
+        style={{
+          flexShrink: 1,
+          color: on ? ON_TEXT : th.text2,
+          fontSize: 13,
+          fontWeight: '800',
+          textAlign: 'center',
+        }}
+      >
         {label}
       </Text>
     </Pressable>
+  );
+
+  const hardTile = tile('hard', t('fc.cg_solo_difficili'), IC.flame, hardOn, () =>
+    setLevels(hardOn ? [] : HARD),
   );
 
   const seg = <V extends string>(
@@ -584,22 +597,27 @@ export default function GameSetupScreen() {
           ) : null}
         </View>
 
+        {/* words: two rows of two; study cards: one row of three (they have no hints), as on the website */}
         <View style={{ flexDirection: 'row', gap: 8 }}>
           {tile('shuffle', t('fc.cg_mescola'), IC.shuffle, order === 'random', () =>
             setOrder(order === 'random' ? 'in_order' : 'random'),
           )}
-          {vocab
-            ? tile('hints', t('fc.cg_indizi'), IC.bulb, hintsOpen, () => {
-                const v = !hintsOpen;
-                setHintsOpen(v);
-                const mode = v ? 'aperto' : 'tocco';
-                services.study.saveSettings({ vocab_meaning: mode, vocab_examples: mode });
-              })
-            : null}
-          {tile('hard', t('fc.cg_solo_difficili'), IC.flame, hardOn, () =>
-            setLevels(hardOn ? [] : HARD),
+          {tile('kids', t('fc.cg_mescola_figlie'), IC.shuffle, localPrefs.fcShuffleKids, () =>
+            updateLocalPrefs({ fcShuffleKids: !localPrefs.fcShuffleKids }),
           )}
+          {vocab ? null : hardTile}
         </View>
+        {vocab ? (
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {tile('hints', t('fc.cg_indizi'), IC.bulb, hintsOpen, () => {
+              const v = !hintsOpen;
+              setHintsOpen(v);
+              const mode = v ? 'aperto' : 'tocco';
+              services.study.saveSettings({ vocab_meaning: mode, vocab_examples: mode });
+            })}
+            {hardTile}
+          </View>
+        ) : null}
 
         <View style={[surface, { padding: 4 }]}>
           {seg(

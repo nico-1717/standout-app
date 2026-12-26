@@ -119,6 +119,22 @@ describe('game setup', () => {
     expect(games.game(call.params.game)).not.toBeNull();
   });
 
+  test('«Shuffle sub-cards» is a choice of its own, kept for the next game', async () => {
+    const { flashcards, games } = setup();
+    const deck = flashcards.createDeck({ name: 'Maths' })!;
+    flashcards.addCard(deck, 'Q1', 'A1');
+    mockUpdateLocal.mockClear();
+    const view = await render(wrap(<SetupScreen />));
+    expect(screen.getByTestId('fcs-kids').props.accessibilityState.checked).toBeFalsy();
+    await fireEvent.press(screen.getByTestId('fcs-kids'));
+    expect(mockUpdateLocal).toHaveBeenCalledWith({ fcShuffleKids: true });
+    mockPrefs = { ...mockPrefs, fcShuffleKids: true };
+    await view.rerender(wrap(<SetupScreen />));
+    await fireEvent.press(screen.getByTestId('fcs-play'));
+    const call = mockReplace.mock.calls.at(-1)![0] as { params: { game: string } };
+    expect(games.game(call.params.game)!.shuffle_children).toBe(1);
+  });
+
   test('only the favourites: from the Favourites category, every category, the starred cards', async () => {
     const { flashcards, games, study } = setup();
     const a = flashcards.createDeck({ name: 'A' })!;
@@ -637,6 +653,21 @@ describe('playing', () => {
     expect(first.user_answer).toBe('Correct');
     await fireEvent.press(screen.getByTestId(`fcg-verdict-${first.uuid}`));
     expect(games.plays(game, 1)[0]!.user_answer).toBe('Wrong');
+  });
+
+  test('an answered card shows its level and where it came from; the verdict changed, the level follows', async () => {
+    const { games, game, c1 } = started();
+    games.ensurePosition(game, 1);
+    games.grade(game, 1, c1, false, 'correct');
+    const id = games.plays(game, 1)[0]!.uuid;
+    mockParams = { game, position: '2' };
+    await render(wrap(<GameScreen />));
+    await fireEvent.press(screen.getByTestId('fcg-back'));
+    expect(screen.getByTestId(`fcg-prev-level-${id}`)).toHaveTextContent('Seems easy');
+    expect(screen.getByTestId(`fcg-prev-moved-${id}`)).toHaveTextContent('New→Seems easy');
+    await fireEvent.press(screen.getByTestId(`fcg-verdict-${id}`));
+    expect(screen.getByTestId(`fcg-prev-level-${id}`)).toHaveTextContent('To learn');
+    expect(screen.getByTestId(`fcg-prev-moved-${id}`)).toHaveTextContent('New→To learn');
   });
 
   test('like the website: the pencil edits the card, «Back» goes to the previous position, the deck colour leads', async () => {

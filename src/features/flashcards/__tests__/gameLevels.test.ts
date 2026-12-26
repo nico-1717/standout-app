@@ -2,7 +2,7 @@ import { memoryDb } from '@/core/db/__tests__/testDb';
 import { migrate } from '@/core/db/migrations';
 import { nextBatch } from '@/core/sync/outbox';
 
-import { GameRepo, type StartInput } from '../game';
+import { childOrder, GameRepo, type StartInput } from '../game';
 import { FlashcardsRepo } from '../repo';
 import { StudyRepo } from '../study';
 
@@ -163,4 +163,77 @@ test('the levels travel to the server with the game', () => {
   s.start({ levels: [s.hardLevel] });
   const sent = nextBatch(s.db, 200).find((m) => m.table === 'fc_games');
   expect(sent?.patch).toMatchObject({ part_levels: s.hardLevel });
+});
+
+describe('sub-cards shuffled too', () => {
+  function family() {
+    const s = setup();
+    const mum = s.cards.addCard(s.deck, 'mum', 'a')!;
+    const kids = ['a', 'b', 'c', 'd', 'e'].map((q) => s.cards.addSubcard(mum, q, 'x')!);
+    const position = (g: string) =>
+      s.shown(g).find((parts) => parts[0] === mum && parts.length === 6)!;
+    return { ...s, mum, kids, position };
+  }
+
+  test('off: always in the order of the deck; nothing about it is sent', () => {
+    const s = family();
+    s.db.run('DELETE FROM outbox');
+    const g = s.start()!;
+    expect(s.position(g)).toEqual([s.mum, ...s.kids]);
+    expect(nextBatch(s.db, 50).find((x) => x.table === 'fc_games')?.patch).not.toHaveProperty(
+      'shuffle_children',
+    );
+  });
+
+  test('on: the card first, its sub-cards in another order, the same every time inside a game', () => {
+    const s = family();
+    s.db.run('DELETE FROM outbox');
+    const games = Array.from({ length: 6 }, () => s.start({ shuffleChildren: true })!);
+    const orders = games.map((g) => s.position(g));
+    for (const o of orders) {
+      expect(o[0]).toBe(s.mum);
+      expect([...o].sort()).toEqual([s.mum, ...s.kids].sort());
+    }
+    expect(new Set(orders.map((o) => o.join())).size).toBeGreaterThan(1);
+    expect(s.position(games[0]!)).toEqual(orders[0]);
+    expect(nextBatch(s.db, 50).find((x) => x.table === 'fc_games')?.patch).toMatchObject({
+      shuffle_children: 1,
+    });
+    // the errors of that game are replayed the same way
+    const at = s.shown(games[0]!).findIndex((p) => p[0] === s.mum) + 1;
+    s.games.grade(games[0]!, at, s.mum, false, 'wrong');
+    const again = s.games.retry(games[0]!);
+    expect(again.kind === 'started' && s.games.game(again.game)!.shuffle_children).toBe(1);
+  });
+
+  test('the order is the one of the website (SHA1 in MySQL, fc_figlie_ordine)', () => {
+    const game = '594c7699-010e-11f2-86b7-02fc00000001';
+    const kids = {
+      sweatshirt: '39c64775-ffe4-11f1-83b0-02fc00000001',
+      hoodie: '39c65c08-ffe4-11f1-83b0-02fc00000001',
+      hood: '39c65d91-ffe4-11f1-83b0-02fc00000001',
+      pullover: '559eef07-010e-11f2-86b7-02fc00000001',
+      jumper: '559fe4f3-010e-11f2-86b7-02fc00000001',
+    };
+    expect(childOrder(game, kids.sweatshirt)).toBe('443edb497d03e565d6bd53504d801f6dad0e5cec');
+    const sorted = Object.entries(kids)
+      .sort((a, b) => (childOrder(game, a[1]) < childOrder(game, b[1]) ? -1 : 1))
+      .map(([w]) => w);
+    expect(sorted).toEqual(['sweatshirt', 'hoodie', 'hood', 'jumper', 'pullover']);
+  });
+});
+
+test('the level before and after an answer, whatever is answered later elsewhere', () => {
+  const s = setup();
+  const g = s.start()!;
+  s.shown(g);
+  expect(s.games.answerLevels(g, s.easy, false)).toBeNull();
+  s.answer(g, 4, s.easy, false);
+  const here = { before: s.easyLevel, after: s.games.levelOfCard(s.easy, false) };
+  expect(here.after).not.toBe(here.before);
+  expect(s.games.answerLevels(g, s.easy, false)).toEqual(here);
+  const later = s.start()!;
+  s.shown(later);
+  s.answer(later, 4, s.easy, false);
+  expect(s.games.answerLevels(g, s.easy, false)).toEqual(here);
 });

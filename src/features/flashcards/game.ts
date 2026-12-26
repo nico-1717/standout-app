@@ -4,6 +4,7 @@ import type { SqlDb } from '@/core/db/sqldb';
 import { enqueue } from '@/core/sync/outbox';
 import { deleteRow, patchRow, upsertRow } from '@/core/sync/rows';
 import type { WireValue } from '@/core/sync/types';
+import { sha1Hex } from '@/core/sync/uuid5';
 
 import {
   advance,
@@ -146,6 +147,8 @@ export interface GameRow {
   max_card_uuid: string | null;
   /** the levels chosen for this game, comma separated: only the parts at these levels are played (null = all) */
   part_levels: string | null;
+  /** 1 = the sub-cards come in a random order too */
+  shuffle_children: number | null;
 }
 
 export interface PlayRow {
@@ -170,11 +173,36 @@ const SKIPPED = 'Fuori';
 const NOT_SKIPPED = `COALESCE(user_answer, '') <> '${SKIPPED}'`;
 export const isVote = (a: string | null): boolean => a === 'Correct' || a === 'Wrong';
 
+interface AnswerRow {
+  game_uuid: string;
+  user_answer: string;
+  retry: number;
+}
+
+function withAnswer(h: CardHistory, r: AnswerRow): CardHistory {
+  const ok = r.user_answer === 'Correct';
+  return {
+    c: h.c + (ok ? 1 : 0),
+    w: h.w + (ok ? 0 : 1),
+    u: (h.u + answerLetter(ok, r.retry)).slice(-HISTORY_LENGTH),
+  };
+}
+
+/**
+ * Where a sub-card comes when a game shuffles them: random, but always the same inside that game, and the same on the
+ * website (fc_figlie_ordine in lib/fc/fc_parti.php). The card itself ('' ) stays first.
+ */
+export function childOrder(gameUuid: string, child: string | null): string {
+  return child ? sha1Hex(`${gameUuid}${child}`.toLowerCase()) : '';
+}
+
 export interface StartInput {
   /** i mazzi scelti, nell'ordine scelto (vuoto = tutti) */
   decks: string[];
   status: GameStatus;
   order: GameOrder;
+  /** the sub-cards in a random order too (their card always comes first) */
+  shuffleChildren?: boolean;
   /** solo le carte che hanno (o hanno una sottocarta a) uno di questi livelli */
   levels?: Level[];
   /** «solo le difficili»: da imparare, difficile e difficilissima; la partita è sempre mescolata e con tutte le carte */
@@ -277,7 +305,7 @@ export function isTitleCard(
  * «da imparare» le parti già imparate si guardano soltanto, il punteggio è giuste / date.
  */
 const GAME_COLS =
-  'uuid, kind, course_uuid, game_date, score, type, card_status, parent_uuid, total_father_words, game_order, total_words_with_children, max_card_uuid, part_levels';
+  'uuid, kind, course_uuid, game_date, score, type, card_status, parent_uuid, total_father_words, game_order, total_words_with_children, max_card_uuid, part_levels, shuffle_children';
 
 export class GameRepo {
   /** l'ultimo istante di gioco di ogni partita, in memoria: serve a non contare le pause lunghe */
@@ -628,13 +656,44 @@ export class GameRepo {
 
   /** The same with the parts left out of this game (`SKIPPED`). */
   private rows(gameUuid: string, position: number): PlayRow[] {
-    return this.db.all<PlayRow>(
+    const rows = this.db.all<PlayRow>(
       `SELECT p.uuid, p.game_uuid, p.card_uuid, p.child_uuid, p.correct_answer, p.user_answer, p.position, p.play_date
          FROM ${this.scope.plays} p LEFT JOIN ${this.scope.subcards} s ON s.uuid = p.child_uuid
         WHERE p.game_uuid = ? AND p.position = ?
         ORDER BY (p.child_uuid IS NOT NULL) ASC, s.custom_order ASC, p.rowid ASC`,
       [gameUuid, position],
     );
+    if (rows.length < 3 || !this.shufflesChildren(gameUuid)) return rows;
+    const key = new Map(rows.map((r) => [r, childOrder(gameUuid, r.child_uuid)]));
+    return rows.sort((a, b) => (key.get(a)! < key.get(b)! ? -1 : 1));
+  }
+
+  private shufflesChildren(gameUuid: string): boolean {
+    return (
+      this.db.all<{ shuffle_children: number | null }>(
+        'SELECT shuffle_children FROM fc_games WHERE uuid = ?',
+        [gameUuid],
+      )[0]?.shuffle_children === 1
+    );
+  }
+
+  /**
+   * The level a card had just before and just after its answer in this game (as `fcv_stats_risposte` on the website):
+   * what an answered card shows. Null when it has no answer here. Answers given later, elsewhere, don't count.
+   */
+  answerLevels(
+    gameUuid: string,
+    target: string,
+    isChild: boolean,
+  ): { before: Level; after: Level } | null {
+    let h: CardHistory = { c: 0, w: 0, u: '' };
+    for (const r of this.answersOf(target, isChild)) {
+      const next = withAnswer(h, r);
+      if (r.game_uuid === gameUuid)
+        return { before: levelOf(h.c, h.w, h.u), after: levelOf(next.c, next.w, next.u) };
+      h = next;
+    }
+    return null;
   }
 
   /**
@@ -860,8 +919,15 @@ export class GameRepo {
    * livello» dopo ogni voto. Stessa regola di `histories()`, ma sulle sole risposte di quella carta.
    */
   levelOfCard(target: string, isChild: boolean): Level {
-    const rows = this.db.all<{ user_answer: string; retry: number }>(
-      `SELECT p.user_answer, ${REVIEW_DEPTH.depth} AS retry
+    const start: CardHistory = { c: 0, w: 0, u: '' };
+    const h = this.answersOf(target, isChild).reduce(withAnswer, start);
+    return levelOf(h.c, h.w, h.u);
+  }
+
+  /** Every right or wrong answer of a card, from the oldest. */
+  private answersOf(target: string, isChild: boolean): AnswerRow[] {
+    return this.db.all<AnswerRow>(
+      `SELECT p.game_uuid, p.user_answer, ${REVIEW_DEPTH.depth} AS retry
          FROM ${this.scope.plays} p LEFT JOIN fc_games g ON g.uuid = p.game_uuid${REVIEW_DEPTH.join}
         WHERE p.${isChild ? 'child_uuid' : 'card_uuid'} = ? AND p.user_answer IN ('Correct', 'Wrong')${
           this.isVocab ? ' AND g.course_uuid = ?' : ''
@@ -869,14 +935,6 @@ export class GameRepo {
         ORDER BY p.play_date ASC, p.rowid ASC`,
       this.isVocab ? [target, this.scope.course!] : [target],
     );
-    const h: CardHistory = { c: 0, w: 0, u: '' };
-    for (const r of rows) {
-      const ok = r.user_answer === 'Correct';
-      if (ok) h.c += 1;
-      else h.w += 1;
-      h.u = (h.u + answerLetter(ok, r.retry)).slice(-HISTORY_LENGTH);
-    }
-    return levelOf(h.c, h.w, h.u);
   }
 
   /** Quante righe (carta + sottocarte) ha ogni posizione della sequenza, dalla 1: per l'anello doppio del tracciato. */
@@ -1593,6 +1651,7 @@ export class GameRepo {
       fathers: number;
       total: number;
       levels?: Level[] | null;
+      shuffleChildren?: boolean;
     },
     decks: string[],
     sequence: string[],
@@ -1611,6 +1670,7 @@ export class GameRepo {
       total_words_with_children: fields.total,
       max_card_uuid: this.newestCardUuid(),
       ...(fields.levels?.length ? { part_levels: fields.levels.join(',') } : {}),
+      ...(fields.shuffleChildren ? { shuffle_children: 1 } : {}),
     };
     this.db.transaction(() => {
       upsertRow(this.db, 'fc_games', { uuid, ...row });
@@ -1748,6 +1808,7 @@ export class GameRepo {
         fathers: sel.fathers.length,
         total: sel.fathers.length + sel.children,
         levels: sel.levels,
+        shuffleChildren: input.shuffleChildren,
       },
       sel.decks,
       sel.fathers,
@@ -1819,6 +1880,7 @@ export class GameRepo {
         parent_uuid: parentUuid,
         fathers: fathers.length,
         total: fathers.length + children,
+        shuffleChildren: parent.shuffle_children === 1,
       },
       this.gameDecks(parentUuid),
       this.shuffle(fathers),
@@ -1928,9 +1990,13 @@ export class GameRepo {
     if (this.lastPeek?.key === key) return this.lastPeek.first;
     const kids = this.childrenByParent();
     const skipped = this.skippedParts(gameUuid, [father], kids);
-    const child = skipped.has(`p${father}`)
-      ? kids.get(father)?.find((k) => !skipped.has(`c${k}`))
-      : undefined;
+    const order = this.shufflesChildren(gameUuid)
+      ? kids
+          .get(father)
+          ?.slice()
+          .sort((a, b) => (childOrder(gameUuid, a) < childOrder(gameUuid, b) ? -1 : 1))
+      : kids.get(father);
+    const child = skipped.has(`p${father}`) ? order?.find((k) => !skipped.has(`c${k}`)) : undefined;
     const first = child ? { target: child, isChild: true } : { target: father, isChild: false };
     this.lastPeek = { key, first };
     return first;

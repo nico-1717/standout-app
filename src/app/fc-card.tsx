@@ -252,6 +252,11 @@ export default function CardScreen() {
     return made;
   };
   const save = () => void persist();
+  /** The save button: also with nothing new it answers (the time of the save), a new empty card asks for a text. */
+  const saveNow = () => {
+    if (!canSave && !isNew) setSavedAt(now());
+    else setNeedText(!persist());
+  };
   // eslint-disable-next-line react-hooks/refs
   leaveAct.current = { autosave, save };
 
@@ -465,8 +470,7 @@ export default function CardScreen() {
                   onToggleAuto={() => updateLocalPrefs({ fcAutosave: !autosave })}
                   savedAt={savedAt}
                   dirty={dirty}
-                  canSave={canSave}
-                  onSave={save}
+                  onSave={saveNow}
                 />
               </>
             )}

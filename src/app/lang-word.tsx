@@ -479,7 +479,6 @@ function WordPage() {
           onToggleAuto={() => updateLocalPrefs({ fcAutosave: !autosave })}
           savedAt={savedAt}
           dirty={isNew ? !!written('word').trim() : unsaved}
-          canSave={isNew ? !!written('word').trim() : unsaved}
           onSave={() => saveWord(true)}
         />
 

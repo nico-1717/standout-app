@@ -635,7 +635,6 @@ export default function InsertScreen() {
         onToggleAuto={() => updateLocalPrefs({ fcAutosave: !autosave })}
         savedAt={savedAt}
         dirty={pending}
-        canSave
         onSave={() => save(true)}
       />
       <View

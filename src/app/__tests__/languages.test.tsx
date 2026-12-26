@@ -394,6 +394,21 @@ describe('Deck page (the same page as a study category)', () => {
   });
 });
 
+test('the save button always answers: with the autosave on and nothing new it saves again and says when', async () => {
+  const { languages } = setup();
+  const c = languages.addCourse('it', 'de', 'en') as string;
+  const deck = languages.createDeck(c, { name: 'Food' })!;
+  const id = languages.addWord(deck, { word: 'Brot', translation: 'pane' })!;
+  mockParams = { id };
+  await render(wrap(<LangWordScreen />));
+  expect(screen.queryByTestId('lw-dirty')).toBeNull();
+  await fireEvent.press(screen.getByTestId('lw-save'));
+  expect(screen.getByTestId('lw-last-saved')).toHaveTextContent('saving…');
+  await waitFor(() =>
+    expect(screen.getByTestId('lw-last-saved')).toHaveTextContent(/^\d\d:\d\d:\d\d$/),
+  );
+});
+
 describe('New word page (insert mode, as the website)', () => {
   function newWord() {
     const s = setup();

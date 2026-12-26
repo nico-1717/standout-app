@@ -130,6 +130,26 @@ describe('language game screens', () => {
     expect(screen.getByTestId('fcs-card-example')).toHaveTextContent('“The house is big”');
   });
 
+  test('a card already answered shows everything: notes with their lines, meaning and examples open', async () => {
+    const { languages, course, deck, word } = setup();
+    languages.updateWord(word, { notes: 'first line\nsecond line' });
+    languages.addExample(word, false, 'The house is big');
+    const games = languages.games(course);
+    const r = games.start({ decks: [deck], direction: 't2w', status: 'all', order: 'in_order' });
+    if (r.kind !== 'started') throw new Error('not started');
+    games.ensurePosition(r.game, 1);
+    games.grade(r.game, 1, word, false, 'correct');
+    const id = games.plays(r.game, 1)[0]!.uuid;
+    mockParams = { game: r.game, position: '2' };
+    await render(wrap(<GameScreen />));
+    await fireEvent.press(screen.getByTestId('fcg-back'));
+    expect(screen.getByTestId(`fcg-prev-notes-${id}`)).toBeTruthy();
+    expect(screen.getByText('first line\nsecond line', { normalizer: (x) => x })).toBeTruthy();
+    expect(screen.getByTestId(`fcg-hint-meaning-prev-${id}`)).toHaveTextContent(/a building/);
+    expect(screen.getByTestId(`fcg-example-0-prev-${id}`)).toHaveTextContent('The house is big');
+    expect(screen.getByTestId(`fcg-prev-moved-${id}`)).toHaveTextContent('New→Seems easy');
+  });
+
   test('no translation: the example with its blank is the question, in both directions; the blank fills with the answer', async () => {
     for (const dir of ['w2t', 't2w'] as const) {
       const { languages, course, deck } = setup();
