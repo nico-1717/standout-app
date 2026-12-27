@@ -3,6 +3,7 @@ import type { Project } from '@/features/projects/logic';
 import { dragSpan } from '../DayLine';
 import {
   applyFilters,
+  byMonth,
   byProject,
   byWeek,
   clock,
@@ -21,6 +22,7 @@ import {
   withEnd,
   withoutPart,
 } from '../historyLogic';
+import { makeWords } from '../historyText';
 import type { Session } from '../logic';
 
 const project = (uuid: string, name: string, parent: string | null = null) =>
@@ -211,5 +213,27 @@ test('the projects as a tree: every level has the time of what is inside it', ()
   // opened from Physics: Polimi is not repeated above it
   expect(short(projectTree(list.slice(0, 1), map, 'ph'))).toEqual([
     ['ph', 50, 0, [['ex', 50, 1, []]]],
+  ]);
+});
+
+test('the weeks stand under the month with more study, with seven little bars', () => {
+  const across = [s('2026-12-02', '08:00', 60, 'en'), s('2026-11-30', '08:00', 25, 'en')];
+  expect(byWeek(across)[0]).toMatchObject({
+    monday: '2026-11-30',
+    month: '2026-12-01',
+    bars: [1500, 0, 3600, 0, 0, 0, 0],
+  });
+  // the total of a month is only what was done in it
+  expect([...byMonth(across)]).toEqual([
+    ['2026-12-01', 3600],
+    ['2026-11-01', 1500],
+  ]);
+  const x = makeWords(((k: string) => k) as never, 'en', TODAY, projects);
+  expect(x.weekDays('2026-12-21', '2026-12-01')).toBe('21 – 27');
+  expect(x.weekDays('2026-11-30', '2026-12-01')).toBe('30 Nov – 6');
+  expect(x.weekDays('2026-11-30', '2026-11-01')).toBe('30 – 6 Dec');
+  expect([x.monthName('2026-12-01'), x.monthName('2025-12-01')]).toEqual([
+    'December',
+    'December 2025',
   ]);
 });

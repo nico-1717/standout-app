@@ -24,6 +24,10 @@ export interface Words {
   /** «S» */
   dayLetter: (g: string) => string;
   month: (g: string) => string;
+  /** «December», with the year when it is not this one */
+  monthName: (g: string) => string;
+  /** «21 – 27»; the month only on the side that is not of `month`: «30 Nov – 6» */
+  weekDays: (mon: string, month: string) => string;
   /** «21 – 27 December» */
   range: (a: string, b: string) => string;
   week: (mon: string) => string;
@@ -69,6 +73,14 @@ export function makeWords(t: TFunction, lang: string, today: string, projects: P
     dayShort: (g) => cap(date(g, { weekday: 'short' }).replace('.', '')),
     dayLetter: (g) => date(g, { weekday: 'narrow' }).toUpperCase(),
     month: (g) => cap(date(g, { month: 'long', year: 'numeric' })),
+    monthName: (g) => `${cap(month(g))}${year(g)}`,
+    weekDays: (mon, under) => {
+      const side = (g: string) =>
+        g.slice(0, 7) === under.slice(0, 7)
+          ? `${+g.slice(8)}`
+          : `${+g.slice(8)} ${cap(date(g, { month: 'short' }).replace('.', ''))}`;
+      return `${side(mon)} – ${side(addDays(mon, 6))}`;
+    },
     range,
     week: (m) => {
       const now = monday(today);

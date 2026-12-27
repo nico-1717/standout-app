@@ -265,6 +265,10 @@ export interface WeekGroup {
   monday: string;
   secs: number;
   days: DayGroup[];
+  /** the seconds of each day, Monday to Sunday */
+  bars: number[];
+  /** the month (its first day) it is listed under: for a week across two, the one with more study */
+  month: string;
 }
 
 export function byDay(list: Session[]): DayGroup[] {
@@ -278,15 +282,30 @@ export function byDay(list: Session[]): DayGroup[] {
   }
   return out;
 }
+/** The seconds of each month (its first day). */
+export function byMonth(list: Session[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const s of list) {
+    const m = monthStart(dayOf(s));
+    out.set(m, (out.get(m) ?? 0) + s.duration_seconds);
+  }
+  return out;
+}
 export function byWeek(list: Session[]): WeekGroup[] {
   const out: WeekGroup[] = [];
   for (const d of byDay(list)) {
     const m = monday(d.day);
     let last = out[out.length - 1];
-    if (last?.monday !== m) out.push((last = { monday: m, secs: 0, days: [] }));
+    if (last?.monday !== m)
+      out.push((last = { monday: m, secs: 0, days: [], bars: [0, 0, 0, 0, 0, 0, 0], month: '' }));
     last.secs += d.secs;
     last.days.push(d);
+    last.bars[weekday(d.day)]! += d.secs;
   }
+  for (const w of out)
+    w.month = [...byMonth(w.days.flatMap((d) => d.rows))].sort(
+      (a, b) => b[1] - a[1] || (a[0] < b[0] ? 1 : -1),
+    )[0]![0];
   return out;
 }
 /** A day split by project, from the most studied: the bars of the week. */

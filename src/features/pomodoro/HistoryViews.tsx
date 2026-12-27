@@ -9,6 +9,7 @@ import { MonthCells, MonthNav } from './HistoryKit';
 import {
   addDays,
   byDay,
+  byMonth,
   byWeek,
   clock,
   dayOf,
@@ -204,7 +205,10 @@ export function ListView(p: RowsProps & { before?: ReactNode }) {
   const c = useThin();
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set());
   const [shown, setShown] = useState(12);
-  const weeks = byWeek(p.list);
+  const { weeks, months } = useMemo(
+    () => ({ weeks: byWeek(p.list), months: byMonth(p.list) }),
+    [p.list],
+  );
   return (
     <View>
       {p.before}
@@ -212,36 +216,100 @@ export function ListView(p: RowsProps & { before?: ReactNode }) {
       {weeks.slice(0, shown).map((w, i) => {
         // the newest is open, the others closed: a tap turns one over
         const open = (i === 0) !== flipped.has(w.monday);
+        const max = Math.max(1, ...w.bars);
         return (
           <View key={w.monday}>
+            {w.month !== weeks[i - 1]?.month ? (
+              <View
+                testID={`hist-month-${w.month}`}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'baseline',
+                  gap: 12,
+                  paddingTop: i || p.before ? 20 : 12,
+                  paddingBottom: 4,
+                }}
+              >
+                <Text
+                  accessibilityRole="header"
+                  style={{
+                    flex: 1,
+                    color: c.t,
+                    fontSize: 24,
+                    fontWeight: '800',
+                    letterSpacing: -0.7,
+                  }}
+                >
+                  {x.monthName(w.month)}
+                </Text>
+                <Text style={[{ color: c.t3, fontSize: 14, fontWeight: '600' }, nums]}>
+                  {lengthText(months.get(w.month) ?? 0)}
+                </Text>
+              </View>
+            ) : null}
             <Pressable
               testID={`hist-week-${w.monday}`}
               accessibilityRole="button"
+              accessibilityLabel={`${x.week(w.monday)}, ${lengthText(w.secs)}`}
               accessibilityState={{ expanded: open }}
               onPress={() => {
                 const next = new Set(flipped);
                 if (!next.delete(w.monday)) next.add(w.monday);
                 setFlipped(next);
               }}
-              style={{
-                minHeight: 50,
+              style={({ pressed }) => ({
+                minHeight: 48,
                 flexDirection: 'row',
                 alignItems: 'center',
-                gap: 9,
-                borderTopWidth: i ? 1 : 0,
-                borderTopColor: c.line,
-              }}
+                gap: 12,
+                opacity: pressed ? 0.6 : 1,
+              })}
             >
-              <Text style={{ flex: 1, color: c.t, fontSize: 17, fontWeight: '800' }}>
-                {x.week(w.monday)}
+              <Text
+                style={[
+                  {
+                    flex: 1,
+                    color: open ? c.blue : c.t2,
+                    fontSize: 16,
+                    fontWeight: open ? '800' : '600',
+                  },
+                  nums,
+                ]}
+              >
+                {x.weekDays(w.monday, w.month)}
               </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 3, height: 22 }}>
+                {w.bars.map((secs, k) => (
+                  <View
+                    key={k}
+                    style={{
+                      width: 5,
+                      height: secs ? Math.max(4, (secs / max) * 22) : 2.5,
+                      borderRadius: 2,
+                      backgroundColor: !secs
+                        ? blend(c.t, c.bg, 18)
+                        : open
+                          ? c.blue
+                          : blend(c.blue, c.t3, 62),
+                    }}
+                  />
+                ))}
+              </View>
               <Text
                 testID={`hist-week-total-${w.monday}`}
-                style={{ color: open ? c.blue : c.t, fontSize: 17, fontWeight: '800' }}
+                style={[
+                  {
+                    minWidth: 74,
+                    textAlign: 'right',
+                    color: open ? c.t : c.t2,
+                    fontSize: 16,
+                    fontWeight: open ? '800' : '600',
+                  },
+                  nums,
+                ]}
               >
                 {lengthText(w.secs)}
               </Text>
-              <Ic name={open ? 'up' : 'down'} color={c.t3} size={17} />
             </Pressable>
             {open
               ? w.days.map((d) => (
