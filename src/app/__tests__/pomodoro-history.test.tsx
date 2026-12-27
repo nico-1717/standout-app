@@ -122,17 +122,27 @@ describe('Pomodoro history', () => {
     await press('day-prev');
     expect(screen.queryByTestId(`hist-block-${id}`)).toBeNull();
     await press('day-next');
+    // the days go back at least a year
+    const days = screen.getByTestId('day-strip').props.data as string[];
+    expect(days[0]! <= ago(364)).toBe(true);
+    expect(days).toContain(today);
     await press('hist-view-week');
     expect(screen.getByTestId('week-total')).toHaveTextContent('30m');
     await press('week-prev');
     expect(screen.getByTestId('week-total')).toHaveTextContent('0m');
     await press('hist-view-month');
     await press('hist-view-projects');
-    // what is in Exercises counts in Physics
-    expect(screen.getByTestId(`group-${k}`)).toHaveTextContent('PhysicsPolimi30m');
+    // Polimi › Physics › Exercises: each inside the other, down to the session
+    expect(screen.getByTestId(`group-${a}`)).toHaveTextContent('Polimi30m');
+    expect(screen.getByTestId(`group-${k}`)).toHaveTextContent('Physics30m');
+    expect(row(id)).toHaveTextContent(/09:00 – 09:3030m$/);
+    await press(`group-${k}`);
+    expect(screen.queryByTestId(`group-${e}`)).toBeNull();
+    await press(`group-${k}`);
+    expect(screen.getByTestId(`group-${e}`)).toHaveTextContent('Exercises30m');
     await press('projects-span');
     await press('span-all');
-    expect(screen.getByTestId(`group-${k}`)).toHaveTextContent('PhysicsPolimi1h 0m');
+    expect(screen.getByTestId(`group-${k}`)).toHaveTextContent('Physics1h 0m');
     await first.unmount();
     await renderIt();
     expect(screen.getByTestId('projects-span')).toBeTruthy();

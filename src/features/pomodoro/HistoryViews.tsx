@@ -1,14 +1,14 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Text } from '@/ui/CappedText';
 import { blend, Dot, Ic, IconBtn, TextBtn, useThin } from '@/ui/thin';
 
+import { DayStrip, TurnDay } from './DaySwipe';
 import { MonthCells, MonthNav } from './HistoryKit';
 import {
   addDays,
   byDay,
-  byProject,
   byWeek,
   clock,
   dayOf,
@@ -17,9 +17,11 @@ import {
   monday,
   monthEnd,
   monthStart,
+  projectTree,
   slices,
   startOf,
   total,
+  type ProjectNode,
   type ToCheck,
 } from './historyLogic';
 import { whenOf, type Words } from './historyText';
@@ -428,7 +430,7 @@ export function DayView({ x, list, day, onDay, onAdd, onPress }: DayProps) {
   const c = useThin();
   const { t, today } = x;
   const rows = list.filter((s) => dayOf(s) === day);
-  const full = new Set(list.map(dayOf));
+  const full = useMemo(() => new Set(list.map(dayOf)), [list]);
   const from = rows.map(startOf);
   const to = rows.map((s, i) => from[i]! + Math.round(s.duration_seconds / 60));
   const now = new Date();
@@ -442,40 +444,7 @@ export function DayView({ x, list, day, onDay, onAdd, onPress }: DayProps) {
   const y = (m: number) => ((m - first * 60) * HOUR) / 60 + 10;
   return (
     <View>
-      <View style={{ flexDirection: 'row', gap: 2, marginTop: 8, marginHorizontal: -8 }}>
-        {Array.from({ length: 7 }, (_, i) => addDays(monday(day), i)).map((g) => {
-          const on = g === day;
-          return (
-            <Pressable
-              key={g}
-              testID={`strip-${g}`}
-              accessibilityRole="button"
-              accessibilityLabel={x.dayLong(g)}
-              accessibilityState={{ selected: on, disabled: g > today }}
-              disabled={g > today}
-              onPress={() => onDay(g)}
-              style={{
-                flex: 1,
-                minHeight: 60,
-                borderRadius: 14,
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 3,
-                backgroundColor: on ? c.blue : 'transparent',
-                opacity: g > today ? 0.32 : 1,
-              }}
-            >
-              <Text style={{ color: on ? '#fff' : c.t3, fontSize: 12.5, fontWeight: '600' }}>
-                {x.dayLetter(g)}
-              </Text>
-              <Text style={{ color: on ? '#fff' : c.t, fontSize: 16, fontWeight: '800' }}>
-                {+g.slice(8)}
-              </Text>
-              <Dot size={5} color={full.has(g) ? (on ? '#fff' : c.orange) : 'transparent'} />
-            </Pressable>
-          );
-        })}
-      </View>
+      <DayStrip x={x} day={day} full={full} onDay={onDay} />
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingTop: 6, paddingBottom: 4 }}>
         <IconBtn
           testID="day-prev"
@@ -501,90 +470,92 @@ export function DayView({ x, list, day, onDay, onAdd, onPress }: DayProps) {
           {lengthText(total(rows))}
         </Text>
       </View>
-      <View style={{ height: (last - first) * HOUR + 24, marginTop: 6 }}>
-        {Array.from({ length: last - first + 1 }, (_, i) => (
-          <View key={i} style={[styles.hour, { top: i * HOUR }]}>
-            <Text style={[{ color: c.t3, fontSize: 12, fontWeight: '600' }, nums]}>
-              {clock((first + i) * 60)}
-            </Text>
-            <View style={{ flex: 1, height: 1, backgroundColor: c.line }} />
-          </View>
-        ))}
-        <View style={{ position: 'absolute', left: 56, right: 0, top: 0, bottom: 0 }}>
-          {rows.map((s, i) => {
-            // two at the same time stand one beside the other
-            const over = (j: number) => j !== i && from[j]! < to[i]! && from[i]! < to[j]!;
-            const others = rows.filter((_, j) => over(j)).length;
-            const place = rows.filter((_, j) => j > i && over(j)).length;
-            const height = Math.max(24, ((to[i]! - from[i]!) * HOUR) / 60);
-            const low = height < 42;
-            const above = x.above(s.project_uuid);
-            const color = x.color(s.project_uuid);
-            return (
+      <TurnDay day={day} today={today} onDay={onDay}>
+        <View style={{ height: (last - first) * HOUR + 24, marginTop: 6 }}>
+          {Array.from({ length: last - first + 1 }, (_, i) => (
+            <View key={i} style={[styles.hour, { top: i * HOUR }]}>
+              <Text style={[{ color: c.t3, fontSize: 12, fontWeight: '600' }, nums]}>
+                {clock((first + i) * 60)}
+              </Text>
+              <View style={{ flex: 1, height: 1, backgroundColor: c.line }} />
+            </View>
+          ))}
+          <View style={{ position: 'absolute', left: 56, right: 0, top: 0, bottom: 0 }}>
+            {rows.map((s, i) => {
+              // two at the same time stand one beside the other
+              const over = (j: number) => j !== i && from[j]! < to[i]! && from[i]! < to[j]!;
+              const others = rows.filter((_, j) => over(j)).length;
+              const place = rows.filter((_, j) => j > i && over(j)).length;
+              const height = Math.max(24, ((to[i]! - from[i]!) * HOUR) / 60);
+              const low = height < 42;
+              const above = x.above(s.project_uuid);
+              const color = x.color(s.project_uuid);
+              return (
+                <Pressable
+                  key={s.uuid}
+                  testID={`hist-block-${s.uuid}`}
+                  accessibilityRole="button"
+                  onPress={() => onPress(s)}
+                  style={{
+                    position: 'absolute',
+                    top: y(from[i]!),
+                    height,
+                    left: `${(100 / (others + 1)) * place}%`,
+                    width: `${100 / (others + 1) - 0.6}%`,
+                    borderRadius: 9,
+                    borderLeftWidth: 4,
+                    borderLeftColor: color,
+                    backgroundColor: blend(color, c.bg, 30),
+                    paddingHorizontal: 10,
+                    paddingVertical: low ? 0 : 4,
+                    flexDirection: low ? 'row' : 'column',
+                    alignItems: low ? 'center' : 'stretch',
+                    gap: low ? 8 : 1,
+                    overflow: 'hidden',
+                  }}
+                >
+                  <Text numberOfLines={1} style={{ color: c.t, fontSize: 14.5, fontWeight: '800' }}>
+                    {x.name(s.project_uuid)}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={{ flexShrink: 1, color: c.t2, fontSize: 12.5, fontWeight: '600' }}
+                  >
+                    {`${lengthText(s.duration_seconds)} · ${hoursText(s)}${above && !others ? ` · ${above.replace(/ · /g, ', ')}` : ''}`}
+                  </Text>
+                </Pressable>
+              );
+            })}
+            {canAdd ? (
               <Pressable
-                key={s.uuid}
-                testID={`hist-block-${s.uuid}`}
+                testID="day-add-here"
                 accessibilityRole="button"
-                onPress={() => onPress(s)}
+                onPress={() => onAdd(day, free)}
                 style={{
                   position: 'absolute',
-                  top: y(from[i]!),
-                  height,
-                  left: `${(100 / (others + 1)) * place}%`,
-                  width: `${100 / (others + 1) - 0.6}%`,
+                  left: 0,
+                  right: 0,
+                  top: y(free),
+                  height: 44,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  borderWidth: 1.5,
+                  borderStyle: 'dashed',
+                  borderColor: c.blue,
                   borderRadius: 9,
-                  borderLeftWidth: 4,
-                  borderLeftColor: color,
-                  backgroundColor: blend(color, c.bg, 30),
-                  paddingHorizontal: 10,
-                  paddingVertical: low ? 0 : 4,
-                  flexDirection: low ? 'row' : 'column',
-                  alignItems: low ? 'center' : 'stretch',
-                  gap: low ? 8 : 1,
-                  overflow: 'hidden',
                 }}
               >
-                <Text numberOfLines={1} style={{ color: c.t, fontSize: 14.5, fontWeight: '800' }}>
-                  {x.name(s.project_uuid)}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={{ flexShrink: 1, color: c.t2, fontSize: 12.5, fontWeight: '600' }}
-                >
-                  {`${lengthText(s.duration_seconds)} · ${hoursText(s)}${above && !others ? ` · ${above.replace(/ · /g, ', ')}` : ''}`}
+                <Ic name="plus" color={c.blue} size={16} width={2.6} />
+                <Text style={{ color: c.blue, fontSize: 14, fontWeight: '700' }}>
+                  {t('pomodoro.st_aggiungi_qui', { ore: x.span(free, 25) })}
                 </Text>
               </Pressable>
-            );
-          })}
-          {canAdd ? (
-            <Pressable
-              testID="day-add-here"
-              accessibilityRole="button"
-              onPress={() => onAdd(day, free)}
-              style={{
-                position: 'absolute',
-                left: 0,
-                right: 0,
-                top: y(free),
-                height: 44,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-                borderWidth: 1.5,
-                borderStyle: 'dashed',
-                borderColor: c.blue,
-                borderRadius: 9,
-              }}
-            >
-              <Ic name="plus" color={c.blue} size={16} width={2.6} />
-              <Text style={{ color: c.blue, fontSize: 14, fontWeight: '700' }}>
-                {t('pomodoro.st_aggiungi_qui', { ore: x.span(free, 25) })}
-              </Text>
-            </Pressable>
-          ) : null}
+            ) : null}
+          </View>
         </View>
-      </View>
+      </TurnDay>
     </View>
   );
 }
@@ -805,6 +776,7 @@ export function ProjectsView({
   list,
   span,
   fixed,
+  root,
   onSpan,
   onPress,
   onAll,
@@ -815,6 +787,8 @@ export function ProjectsView({
   span: ProjectPeriod;
   /** the period comes from the filter: it is only written */
   fixed: string | null;
+  /** opened from a project: the tree starts from it */
+  root: string | null;
   onSpan: () => void;
   onPress: (s: Session) => void;
   /** «show all» of a project with many sessions */
@@ -822,10 +796,9 @@ export function ProjectsView({
 }) {
   const c = useThin();
   const { t, today } = x;
-  /** undefined = nobody touched anything: the first one is open */
-  const [open, setOpen] = useState<string | null | undefined>(undefined);
-  const [closed, setClosed] = useState(false);
-  const groups = byProject(list, x.byId);
+  /** the ones touched; the others: the first project is open, and so is the only one inside another */
+  const [open, setOpen] = useState<ReadonlyMap<string | null, boolean>>(new Map());
+  const groups = projectTree(list, x.byId, root);
   const max = Math.max(1, ...groups.map((g) => g.secs));
   const label =
     fixed ??
@@ -836,6 +809,121 @@ export function ProjectsView({
           ? 'pomodoro.st_questo_mese'
           : 'pomodoro.st_sempre',
     );
+  const session = (s: Session) => {
+    const d = dayOf(s);
+    return (
+      <Pressable
+        key={s.uuid}
+        testID={`hist-row-${s.uuid}`}
+        accessibilityRole="button"
+        onPress={() => onPress(s)}
+        style={({ pressed }) => ({
+          minHeight: 44,
+          paddingRight: 29,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 8,
+          opacity: pressed ? 0.6 : 1,
+        })}
+      >
+        <Text style={{ minWidth: 46, color: c.t3, fontSize: 13, fontWeight: '700' }}>
+          {d >= monday(today) ? x.dayShort(d) : x.date(d, { day: 'numeric', month: 'short' })}
+        </Text>
+        <Text style={[{ flex: 1, color: c.t2, fontSize: 14.5, fontWeight: '600' }, nums]}>
+          {hoursText(s)}
+        </Text>
+        <Text style={[{ color: c.t, fontSize: 14.5, fontWeight: '800' }, nums]}>
+          {lengthText(s.duration_seconds)}
+        </Text>
+      </Pressable>
+    );
+  };
+  /** A project: closed, its name and its time; open, its sub-projects and then its own sessions. */
+  const branch = (g: ProjectNode, level: number, already: boolean): ReactNode => {
+    const isOpen = open.get(g.project) ?? already;
+    const color = x.color(g.project);
+    const above = !level && root ? x.above(g.project) : '';
+    return (
+      <View
+        key={g.project ?? 'none'}
+        style={level ? undefined : { borderBottomWidth: 1, borderBottomColor: c.line }}
+      >
+        <Pressable
+          testID={`group-${g.project ?? 'none'}`}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: isOpen }}
+          onPress={() => setOpen(new Map(open).set(g.project, !isOpen))}
+          style={{
+            minHeight: level ? 46 : 62,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+          }}
+        >
+          <Dot color={color} size={level ? 9 : 12} />
+          <View style={{ flex: 1, gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 7 }}>
+              <Text
+                numberOfLines={1}
+                style={{
+                  flexShrink: 1,
+                  color: c.t,
+                  fontSize: level ? 15 : 16,
+                  fontWeight: level ? '700' : '800',
+                }}
+              >
+                {x.name(g.project)}
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={{ flex: 1, color: c.t3, fontSize: 12.5, fontWeight: '600' }}
+              >
+                {above}
+              </Text>
+              <Text
+                style={{
+                  color: c.t,
+                  fontSize: level ? 15 : 16,
+                  fontWeight: level ? '700' : '800',
+                }}
+              >
+                {lengthText(g.secs)}
+              </Text>
+            </View>
+            {level ? null : (
+              <View style={{ height: 5, borderRadius: 3, backgroundColor: c.line }}>
+                <View
+                  style={{
+                    width: `${Math.max(2, (g.secs / max) * 100)}%`,
+                    height: 5,
+                    borderRadius: 3,
+                    backgroundColor: color,
+                  }}
+                />
+              </View>
+            )}
+          </View>
+          <Ic name={isOpen ? 'up' : 'down'} color={c.t3} size={17} />
+        </Pressable>
+        {isOpen ? (
+          <View style={{ paddingLeft: level ? 21 : 24, paddingBottom: level ? 4 : 8 }}>
+            {g.children.map((n) => branch(n, level + 1, g.children.length === 1 && !g.rows.length))}
+            {g.rows.slice(0, 40).map(session)}
+            {g.rows.length > 40 ? (
+              <TextBtn
+                testID="group-all"
+                tone="blue"
+                size={15}
+                label={t('pomodoro.storico_carica_altri')}
+                onPress={() => onAll(g.project)}
+                style={{ justifyContent: 'center' }}
+              />
+            ) : null}
+          </View>
+        ) : null}
+      </View>
+    );
+  };
   return (
     <View>
       <View
@@ -862,112 +950,7 @@ export function ProjectsView({
         </Text>
       </View>
       {groups.length ? null : <Nothing x={x} />}
-      {groups.map((g, i) => {
-        const isOpen = !closed && (open === undefined ? i === 0 : open === g.project);
-        const color = x.color(g.project);
-        return (
-          <View
-            key={g.project ?? 'none'}
-            style={{
-              borderBottomWidth: 1,
-              borderBottomColor: c.line,
-              paddingBottom: isOpen ? 8 : 0,
-            }}
-          >
-            <Pressable
-              testID={`group-${g.project ?? 'none'}`}
-              accessibilityRole="button"
-              accessibilityState={{ expanded: isOpen }}
-              onPress={() => {
-                setOpen(g.project);
-                setClosed(isOpen);
-              }}
-              style={{ minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 12 }}
-            >
-              <Dot color={color} size={12} />
-              <View style={{ flex: 1, gap: 8 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 7 }}>
-                  <Text
-                    numberOfLines={1}
-                    style={{ flexShrink: 1, color: c.t, fontSize: 16, fontWeight: '800' }}
-                  >
-                    {x.name(g.project)}
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    style={{ flex: 1, color: c.t3, fontSize: 12.5, fontWeight: '600' }}
-                  >
-                    {x.above(g.project)}
-                  </Text>
-                  <Text style={{ color: c.t, fontSize: 16, fontWeight: '800' }}>
-                    {lengthText(g.secs)}
-                  </Text>
-                </View>
-                <View style={{ height: 5, borderRadius: 3, backgroundColor: c.line }}>
-                  <View
-                    style={{
-                      width: `${Math.max(2, (g.secs / max) * 100)}%`,
-                      height: 5,
-                      borderRadius: 3,
-                      backgroundColor: color,
-                    }}
-                  />
-                </View>
-              </View>
-              <Ic name={isOpen ? 'up' : 'down'} color={c.t3} size={17} />
-            </Pressable>
-            {isOpen
-              ? g.rows.slice(0, 40).map((s) => {
-                  const d = dayOf(s);
-                  return (
-                    <Pressable
-                      key={s.uuid}
-                      testID={`hist-row-${s.uuid}`}
-                      accessibilityRole="button"
-                      onPress={() => onPress(s)}
-                      style={({ pressed }) => ({
-                        minHeight: 48,
-                        paddingLeft: 24,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 8,
-                        opacity: pressed ? 0.6 : 1,
-                      })}
-                    >
-                      <Text style={{ minWidth: 36, color: c.t3, fontSize: 13, fontWeight: '700' }}>
-                        {d >= monday(today)
-                          ? x.dayShort(d)
-                          : x.date(d, { day: 'numeric', month: 'short' })}
-                      </Text>
-                      <Text
-                        numberOfLines={1}
-                        style={{
-                          flex: 1,
-                          color: s.project_uuid === g.project ? c.t2 : c.t,
-                          fontSize: 14.5,
-                          fontWeight: '600',
-                        }}
-                      >
-                        {x.name(s.project_uuid)}
-                      </Text>
-                      <Hours s={s} size={14.5} />
-                    </Pressable>
-                  );
-                })
-              : null}
-            {isOpen && g.rows.length > 40 ? (
-              <TextBtn
-                testID="group-all"
-                tone="blue"
-                size={15}
-                label={t('pomodoro.storico_carica_altri')}
-                onPress={() => onAll(g.project)}
-                style={{ justifyContent: 'center' }}
-              />
-            ) : null}
-          </View>
-        );
-      })}
+      {groups.map((g, i) => branch(g, 0, i === 0))}
     </View>
   );
 }

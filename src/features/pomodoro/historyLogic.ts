@@ -297,8 +297,8 @@ export function slices(list: Session[]): { project: string | null; secs: number 
   return [...per].map(([project, secs]) => ({ project, secs })).sort((a, b) => b.secs - a.secs);
 }
 /**
- * The Projects view: what is inside a sub-project counts in the second-level one (Polimi › Physics › Exercises goes into Physics),
- * which is what one says «I'm studying».
+ * The projects proposed in the filter: what is inside a sub-project counts in the second-level one (Polimi › Physics › Exercises goes
+ * into Physics), which is what one says «I'm studying».
  */
 export function byProject(
   list: Session[],
@@ -317,6 +317,53 @@ export function byProject(
   return [...per.values()].sort(
     (a, b) => Number(a.project === null) - Number(b.project === null) || b.secs - a.secs,
   );
+}
+
+export interface ProjectNode {
+  project: string | null;
+  /** its own time and the time of everything inside it */
+  secs: number;
+  /** only its own sessions */
+  rows: Session[];
+  children: ProjectNode[];
+}
+/**
+ * The Projects view as a tree, from the most studied; «no project» last. Opened from a project (`root`) it starts from it and not
+ * from what is above it.
+ */
+export function projectTree(
+  list: Session[],
+  projects: ProjectMap,
+  root?: string | null,
+): ProjectNode[] {
+  const top: ProjectNode[] = [];
+  const known = new Map<string | null, ProjectNode>();
+  for (const s of list) {
+    const id = s.project_uuid && projects.has(s.project_uuid) ? s.project_uuid : null;
+    const way: (string | null)[] = id
+      ? [...ancestors(projects, id).map((a) => a.uuid), id]
+      : [null];
+    let into = top;
+    for (const p of way.slice(Math.max(0, root ? way.indexOf(root) : 0))) {
+      let node = known.get(p);
+      if (!node) {
+        node = { project: p, secs: 0, rows: [], children: [] };
+        known.set(p, node);
+        into.push(node);
+      }
+      node.secs += s.duration_seconds;
+      into = node.children;
+    }
+    known.get(id)!.rows.push(s);
+  }
+  const sort = (nodes: ProjectNode[]) => {
+    nodes.sort(
+      (a, b) => Number(a.project === null) - Number(b.project === null) || b.secs - a.secs,
+    );
+    for (const n of nodes) sort(n.children);
+  };
+  sort(top);
+  return top;
 }
 
 export interface ToCheck {

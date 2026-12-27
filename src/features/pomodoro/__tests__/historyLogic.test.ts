@@ -14,6 +14,7 @@ import {
   overlapping,
   period,
   plus5,
+  projectTree,
   search,
   slices,
   toCheck,
@@ -190,4 +191,25 @@ test('overlapping: the same day only, never itself', () => {
   expect(overlapping([a], TODAY, 650, 25)).toBeNull();
   expect(overlapping([a], '2026-12-26', 640, 25)).toBeNull();
   expect(overlapping([a], TODAY, 640, 25, a.uuid)).toBeNull();
+});
+
+test('the projects as a tree: every level has the time of what is inside it', () => {
+  const list = [
+    s(TODAY, '08:00', 50, 'ex'),
+    s(TODAY, '07:00', 25, 'en'),
+    s('2026-12-21', '08:00', 25, 'ph'),
+    s('2026-12-20', '08:00', 90, 'gone'),
+  ];
+  type Short = [string | null, number, number, Short[]];
+  const short = (nodes: ReturnType<typeof projectTree>): Short[] =>
+    nodes.map((x) => [x.project, x.secs / 60, x.rows.length, short(x.children)]);
+  expect(short(projectTree(list, map))).toEqual([
+    ['po', 75, 0, [['ph', 75, 1, [['ex', 50, 1, []]]]]],
+    ['en', 25, 1, []],
+    [null, 90, 1, []],
+  ]);
+  // opened from Physics: Polimi is not repeated above it
+  expect(short(projectTree(list.slice(0, 1), map, 'ph'))).toEqual([
+    ['ph', 50, 0, [['ex', 50, 1, []]]],
+  ]);
 });

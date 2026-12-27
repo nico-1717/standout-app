@@ -345,6 +345,7 @@ export default function PomodoroHistory() {
           x={x}
           span={span}
           fixed={fixed}
+          root={scope}
           list={
             fixed || !spanDays
               ? list
