@@ -40,15 +40,17 @@ import {
   Forgotten,
   Pill,
   ProjectName,
-  Recents,
+  DayRows,
   Ring,
   Round,
   SoftLink,
   TodayLine,
   TopIcon,
-  type Recent,
+  type DayRow,
 } from '@/features/pomodoro/PageParts';
 import { EarlierSheet, GoalSheet, LengthSheet, type LenKind } from '@/features/pomodoro/PageSheets';
+import { RepeatWindow, type RepeatStart } from '@/features/pomodoro/RepeatWindow';
+import { toDoText } from '@/features/pomodoro/repeatText';
 import type { DisplayStyle } from '@/features/pomodoro/settings';
 import { TasksNote } from '@/features/pomodoro/TasksNote';
 import { useTicker } from '@/features/pomodoro/useTicker';
@@ -109,11 +111,11 @@ function useQuiet(on: boolean): [boolean, () => void] {
 
 /**
  * The Pomodoro, like pomodoro.php: one screen full of the colour of the project, that changes with what is running. Ready: the big
- * time, two projects to take up again, today's line. Running: ring, hourglass (without the time) or big time. Break: the ring and
+ * time, what is to do today, today's line. Running: ring, hourglass (without the time) or big time. Break: the ring and
  * the scene. Finished: the final screen, where the extra time is added with a tap.
  */
 export default function PomodoroScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const toast = useToast(insets.bottom + 110);
@@ -173,6 +175,10 @@ export default function PomodoroScreen() {
     if (autoParam === 'now') router.setParams({ auto: undefined, project: undefined });
   }, [autoParam, router]);
   const [sheet, setSheet] = useState<null | 'length' | 'early' | 'goal'>(null);
+  /** the window of what repeats: a goal, a block of today, adding one, or the list */
+  const [repeat, setRepeat] = useState<RepeatStart | null>(null);
+  /** every row of today, not only the first ones */
+  const [allRows, setAllRows] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   /** la domanda aperta: la scelta dello stop, la conferma dello scarto, la sessione brevissima */
   const [popup, setPopup] = useState<null | 'stop' | 'discard' | 'short'>(null);
@@ -247,7 +253,7 @@ export default function PomodoroScreen() {
     return {
       week,
       today: week.filter((s) => s.start_time.slice(0, 10) === today),
-      daily: services.plan?.dailyToDo(today) ?? [],
+      todo: services.plan?.toDo(today) ?? [],
     };
   }, [services, version, today]);
 
@@ -260,7 +266,7 @@ export default function PomodoroScreen() {
   const brkLeft = Number.isFinite(brkRaw) ? brkRaw : 0;
   const brkOver = !!brk && brkLeft <= 0;
   const find = (id: string | null) => data.projects.find((p) => p.uuid === id);
-  const aboveOf = (id: string | null) => {
+  const aboveOf = (id: string | null, between = ' · ') => {
     const names: string[] = [];
     let cur = find(find(id)?.parent_uuid ?? null);
     let guard = 0;
@@ -268,7 +274,7 @@ export default function PomodoroScreen() {
       names.unshift(cur.name);
       cur = find(cur.parent_uuid);
     }
-    return names.join(' · ');
+    return names.join(between);
   };
 
   const state: 'idle' | 'run' | 'pause' | 'break' | 'done' = active
@@ -505,36 +511,51 @@ export default function PomodoroScreen() {
 
   const nextView = VIEWS[(VIEWS.indexOf(style) + 1) % VIEWS.length]!;
   const sum = (l: Session[]) => l.reduce((n, s) => n + s.duration_seconds, 0);
-  const suggestion = (id: string, min: number, everyDay: boolean): Recent[] => {
-    const p = find(id);
-    if (!p || id === project) return [];
-    const above = aboveOf(id);
-    return [
-      {
-        uuid: id,
-        name: p.name,
-        above: everyDay ? [t('piano.tipo_daily'), above].filter(Boolean).join(' · ') : above,
-        dot: tints(p.color).dot,
-        minutes: min,
-      },
-    ];
-  };
-  // first what is to do every day and is still missing today, then the projects studied last
-  const toDo = day.daily.flatMap((d) => suggestion(d.project, d.minutes, true)).slice(0, 3);
-  const recents = [
-    ...toDo,
-    ...data.recent
-      .filter((r) => !toDo.some((d) => d.uuid === r.uuid))
-      .flatMap((r) => suggestion(r.uuid, prefs.len[r.uuid]?.[0] ?? r.minutes ?? usual[0], false)),
-  ].slice(0, Math.max(2, toDo.length));
+  // what is to do today; without anything, the two projects studied last to take up again
+  const toDo: DayRow[] = day.todo.flatMap((d) => {
+    const p = find(d.project);
+    return p
+      ? [
+          {
+            uuid: p.uuid,
+            name: p.name,
+            text: toDoText(d, t, i18n.language),
+            dot: tints(p.color).dot,
+            left: d.left,
+            part: d.done / d.goal,
+          },
+        ]
+      : [];
+  });
+  const last: DayRow[] = toDo.length
+    ? []
+    : data.recent
+        .flatMap((r) => {
+          const p = find(r.uuid);
+          return p && r.uuid !== project
+            ? [
+                {
+                  uuid: r.uuid,
+                  name: p.name,
+                  text: aboveOf(r.uuid),
+                  dot: tints(p.color).dot,
+                  left: prefs.len[r.uuid]?.[0] ?? r.minutes ?? usual[0],
+                  part: 0,
+                },
+              ]
+            : [];
+        })
+        .slice(0, 2);
+  // one row alone is not worth a button
+  const few = low ? 2 : 3;
+  const shownRows = !allRows && toDo.length > few + 1 ? toDo.slice(0, few) : toDo;
 
   const popupEl = (() => {
-    const accent = tint.a;
     if (popup === 'stop' && active)
       return (
         <ChoiceSheet
           testID="stop-choice"
-          accent={accent}
+          tint={tint}
           title={t('pomodoro.scelta_stop_titolo')}
           text={t('pomodoro.scelta_stop_testo')}
           options={[
@@ -554,7 +575,7 @@ export default function PomodoroScreen() {
       return (
         <ChoiceSheet
           testID="discard-choice"
-          accent={accent}
+          tint={tint}
           title={t('pomodoro.scarta_titolo')}
           text={t('pomodoro.scarta_testo')}
           options={[
@@ -568,7 +589,7 @@ export default function PomodoroScreen() {
       return (
         <ChoiceSheet
           testID="short-choice"
-          accent={accent}
+          tint={tint}
           title={t('pomodoro.molto_breve')}
           text={t('pomodoro.molto_breve_testo')}
           options={[
@@ -956,17 +977,24 @@ export default function PomodoroScreen() {
             </View>
             {state === 'idle' ? (
               <View>
-                <Recents
-                  list={recents}
+                <DayRows
+                  title={t(last.length ? 'pomodoro.pp_riprendi' : 'pomodoro.pp_da_fare')}
+                  list={toDo.length ? shownRows : last}
+                  more={toDo.length - shownRows.length}
                   soft={tint.soft}
                   stopwatch={mode === 1}
-                  onPick={(r) => {
-                    setProject(r.uuid);
-                    setOnce({ project: r.uuid, focus: r.minutes });
+                  onTitle={() => setRepeat({ kind: 'list' })}
+                  onAdd={() => setRepeat({ kind: 'add' })}
+                  onMore={() => setAllRows(true)}
+                  onOpen={(r) => {
+                    const row = day.todo.find((d) => d.project === r.uuid);
+                    if (!row) {
+                      setProject(r.uuid);
+                      setOnce({ project: r.uuid, focus: r.left });
+                    } else if (row.week) setRepeat({ kind: 'edit', project: r.uuid });
+                    else setRepeat({ kind: 'today', row });
                   }}
-                  onStart={(r) =>
-                    void start({ project: r.uuid, focus: r.minutes, remember: false })
-                  }
+                  onStart={(r) => void start({ project: r.uuid, focus: r.left, remember: false })}
                 />
                 <TodayLine
                   soft={tint.soft}
@@ -1068,6 +1096,7 @@ export default function PomodoroScreen() {
       ) : null}
       {sheet === 'early' ? (
         <EarlierSheet
+          tint={tint}
           minutes={mode === 0 ? minutes : null}
           now={nowMs}
           onClose={() => setSheet(null)}
@@ -1078,7 +1107,28 @@ export default function PomodoroScreen() {
         />
       ) : null}
       {sheet === 'goal' ? (
-        <GoalSheet prefs={prefs} onChange={setPrefs} onClose={() => setSheet(null)} />
+        <GoalSheet tint={tint} prefs={prefs} onChange={setPrefs} onClose={() => setSheet(null)} />
+      ) : null}
+      {repeat && services.plan ? (
+        <RepeatWindow
+          start={repeat}
+          tint={tint}
+          today={today}
+          projects={data.projects}
+          recent={data.recent.map((r) => r.uuid)}
+          repeats={() => services.plan?.repeats() ?? []}
+          lengthOf={(id) => prefs.len[id]?.[0] ?? usual[0]}
+          above={(id) => aboveOf(id, ', ')}
+          onSave={(id, week, until, skip) => {
+            services.plan?.saveRepeat(id, week, until, skip);
+            changed();
+          }}
+          onToday={(id, min) => {
+            services.plan?.setToday(id, min);
+            changed();
+          }}
+          onClose={() => setRepeat(null)}
+        />
       ) : null}
     </View>
   );

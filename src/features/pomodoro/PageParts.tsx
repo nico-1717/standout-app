@@ -342,97 +342,210 @@ export function SoftLink({
   );
 }
 
-export interface Recent {
+/** A row under the timer: something to do today, or a project to take up again. */
+export interface DayRow {
   uuid: string;
   name: string;
-  above: string;
+  /** «every day, 10 of 25 min», or what is above the project */
+  text: string;
   dot: string;
-  minutes: number;
+  /** the minutes left, 0 = done */
+  left: number;
+  /** 0–1: how much is done, on the ring */
+  part: number;
 }
-/** The projects to take up again with one tap, one under the other. */
-export function Recents({
+const RING = 2 * Math.PI * 18.2;
+
+/** What is to do today, with a ring that fills; tap the ring to start, the name for its goal. */
+export function DayRows({
+  title,
   list,
+  more,
   soft,
   stopwatch,
-  onPick,
+  onTitle,
+  onAdd,
+  onMore,
+  onOpen,
   onStart,
 }: {
-  list: Recent[];
+  title: string;
+  list: DayRow[];
+  /** how many are not shown */
+  more: number;
   soft: string;
   stopwatch: boolean;
-  onPick: (r: Recent) => void;
-  onStart: (r: Recent) => void;
+  onTitle: () => void;
+  onAdd: () => void;
+  onMore: () => void;
+  onOpen: (r: DayRow) => void;
+  onStart: (r: DayRow) => void;
 }) {
   const { t } = useTranslation();
+  const line = (i: number) => ({ borderTopWidth: i ? 1 : 0, borderTopColor: VEIL });
   return (
     <View>
-      {list.map((r, i) => (
-        <View
-          key={r.uuid}
-          style={{
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Pressable
+          testID="todo-title"
+          accessibilityRole="button"
+          onPress={onTitle}
+          hitSlop={{ right: 20 }}
+          style={({ pressed }) => ({
+            minHeight: 40,
+            justifyContent: 'center',
+            opacity: pressed ? 0.6 : 1,
+          })}
+        >
+          <Text style={{ color: soft, fontSize: 14, fontWeight: '600' }}>{title}</Text>
+        </Pressable>
+        <Pressable
+          testID="todo-add"
+          accessibilityRole="button"
+          onPress={onAdd}
+          hitSlop={{ left: 14 }}
+          style={({ pressed }) => ({
+            minHeight: 40,
             flexDirection: 'row',
             alignItems: 'center',
-            gap: 12,
-            borderTopWidth: i ? 1 : 0,
-            borderTopColor: VEIL,
-          }}
+            gap: 5,
+            opacity: pressed ? 0.6 : 1,
+          })}
         >
-          <Pressable
-            testID={`recent-${r.uuid}`}
-            accessibilityRole="button"
-            onPress={() => onPick(r)}
-            style={{ flex: 1, minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+          <Ic name="plus" color="#fff" size={18} width={2.4} />
+          <Text style={{ color: '#fff', fontSize: 15, fontWeight: '700' }}>
+            {t('comune.aggiungi')}
+          </Text>
+        </Pressable>
+      </View>
+      {list.map((r, i) => {
+        const done = r.left <= 0;
+        return (
+          <View
+            key={r.uuid}
+            style={[{ flexDirection: 'row', alignItems: 'center', gap: 12 }, line(i)]}
           >
-            <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: r.dot }} />
-            <Text
-              numberOfLines={1}
-              style={{
-                flexShrink: 0,
-                maxWidth: '72%',
-                color: '#fff',
-                fontSize: 16,
-                fontWeight: '700',
-              }}
+            <Pressable
+              testID={`todo-${r.uuid}`}
+              accessibilityRole="button"
+              accessibilityHint={t('pomodoro.pp_cambia_ob', { nome: r.name })}
+              onPress={() => onOpen(r)}
+              style={({ pressed }) => ({
+                flex: 1,
+                minHeight: 56,
+                flexDirection: 'row',
+                alignItems: 'center',
+                opacity: pressed ? 0.6 : 1,
+              })}
             >
-              {r.name}
-            </Text>
-            <Text
-              numberOfLines={1}
-              style={{ flex: 1, color: soft, fontSize: 12.5, fontWeight: '600' }}
-            >
-              {r.above}
-            </Text>
-          </Pressable>
-          {stopwatch ? null : (
-            <Text style={[{ color: '#fff', fontSize: 15, fontWeight: '700' }, nums]}>
-              {short(r.minutes * 60)}
-            </Text>
-          )}
-          <Pressable
-            testID={`recent-start-${r.uuid}`}
-            accessibilityRole="button"
-            accessibilityLabel={t('pomodoro.pp_avvia', {
-              nome: r.name,
-              dur: stopwatch ? t('pomodoro.cronometro') : short(r.minutes * 60),
-            })}
-            hitSlop={8}
-            onPress={() => onStart(r)}
-            style={({ pressed }) => ({
-              width: 38,
-              height: 38,
-              borderRadius: 19,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: VEIL,
-              transform: [{ scale: pressed ? 0.9 : 1 }],
-            })}
-          >
-            <Svg width={15} height={15} viewBox="0 0 24 24">
-              <Path d="M7 4.5v15l12.5-7.5z" fill="#fff" />
-            </Svg>
-          </Pressable>
-        </View>
-      ))}
+              <View
+                style={{
+                  width: 9,
+                  height: 9,
+                  marginRight: 9,
+                  marginTop: r.text ? 14 : 0,
+                  alignSelf: r.text ? 'flex-start' : 'center',
+                  borderRadius: 5,
+                  backgroundColor: r.dot,
+                }}
+              />
+              <View style={{ flex: 1 }}>
+                <Text
+                  numberOfLines={1}
+                  style={{ color: done ? soft : '#fff', fontSize: 16, fontWeight: '700' }}
+                >
+                  {r.name}
+                </Text>
+                {r.text ? (
+                  <Text
+                    numberOfLines={1}
+                    style={{ color: soft, fontSize: 12.5, fontWeight: '500' }}
+                  >
+                    {r.text}
+                  </Text>
+                ) : null}
+              </View>
+              {done ? null : (
+                <Text
+                  style={[{ marginLeft: 10, color: '#fff', fontSize: 15, fontWeight: '700' }, nums]}
+                >
+                  {short(r.left * 60)}
+                </Text>
+              )}
+            </Pressable>
+            {done ? (
+              <View
+                testID={`todo-done-${r.uuid}`}
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: 'rgba(255,255,255,.14)',
+                }}
+              >
+                <Ic name="check" color="#fff" size={18} width={3} />
+              </View>
+            ) : (
+              <Pressable
+                testID={`todo-start-${r.uuid}`}
+                accessibilityRole="button"
+                accessibilityLabel={t('pomodoro.pp_avvia', {
+                  nome: r.name,
+                  dur: stopwatch ? t('pomodoro.cronometro') : short(r.left * 60),
+                })}
+                hitSlop={8}
+                onPress={() => onStart(r)}
+                style={({ pressed }) => ({
+                  width: 40,
+                  height: 40,
+                  transform: [{ scale: pressed ? 0.9 : 1 }],
+                })}
+              >
+                <Svg width={40} height={40} viewBox="0 0 40 40">
+                  <Circle
+                    cx={20}
+                    cy={20}
+                    r={18.2}
+                    fill="none"
+                    stroke="rgba(255,255,255,.26)"
+                    strokeWidth={3}
+                  />
+                  {r.part > 0 ? (
+                    <G rotation={-90} origin="20, 20">
+                      <Circle
+                        cx={20}
+                        cy={20}
+                        r={18.2}
+                        fill="none"
+                        stroke="#fff"
+                        strokeWidth={3}
+                        strokeLinecap="round"
+                        strokeDasharray={`${RING} ${RING}`}
+                        strokeDashoffset={RING * (1 - Math.min(1, r.part))}
+                      />
+                    </G>
+                  ) : null}
+                  <Path d="M17.2 14.6v10.8l9-5.4z" fill="#fff" />
+                </Svg>
+              </Pressable>
+            )}
+          </View>
+        );
+      })}
+      {more > 0 ? (
+        <Pressable
+          testID="todo-more"
+          accessibilityRole="button"
+          onPress={onMore}
+          style={[{ minHeight: 42, justifyContent: 'center', paddingLeft: 18 }, line(1)]}
+        >
+          <Text style={{ color: '#fff', fontSize: 14.5, fontWeight: '700' }}>
+            {t('pomodoro.pp_altri', { n: more })}
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

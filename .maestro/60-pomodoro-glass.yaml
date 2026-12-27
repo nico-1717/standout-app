@@ -1,0 +1,93 @@
+appId: app.standout.mobile
+name: The Pomodoro page, its glass windows and what repeats
+---
+- runFlow: common/login.yaml
+- tapOn:
+    id: bar-pomodoro
+- waitForAnimationToEnd
+- takeScreenshot: 60-empty
+# a project made from the selector
+- tapOn:
+    id: pick-project
+- tapOn:
+    id: project-search
+- inputText: LeetCode
+- tapOn:
+    id: project-new
+- tapOn:
+    id: project-new-save
+- waitForAnimationToEnd
+- tapOn:
+    id: todo-add
+- waitForAnimationToEnd
+- takeScreenshot: 61-which
+- tapOn:
+    id: 'which-.*'
+    index: 0
+- waitForAnimationToEnd
+- tapOn:
+    id: week-day-0
+- swipe:
+    from:
+      id: week-day-2
+    direction: UP
+    duration: 700
+- waitForAnimationToEnd
+- takeScreenshot: 62-days
+- tapOn:
+    id: days-same
+- tapOn:
+    id: days-add
+- waitForAnimationToEnd
+- takeScreenshot: 63-to-do-today
+- tapOn:
+    id: todo-title
+- waitForAnimationToEnd
+- takeScreenshot: 64-what-i-repeat
+- tapOn:
+    id: 'repeat-.*-.*'
+    index: 0
+- waitForAnimationToEnd
+- takeScreenshot: 65-edit
+- tapOn:
+    id: repeat-until
+- waitForAnimationToEnd
+- takeScreenshot: 66-until
+- tapOn:
+    id: until-back
+- tapOn:
+    id: repeat-done
+- tapOn:
+    point: '50%,12%'
+- waitForAnimationToEnd
+- tapOn:
+    id: pomodoro-dial
+- waitForAnimationToEnd
+- takeScreenshot: 67-length
+- tapOn:
+    id: dur-add-pomodoro
+- waitForAnimationToEnd
+- takeScreenshot: 68-ring
+- tapOn:
+    id: ring-back
+- tapOn:
+    id: dur-close
+- waitForAnimationToEnd
+- tapOn:
+    id: pomodoro-goal
+- waitForAnimationToEnd
+- takeScreenshot: 69-goal
+- tapOn:
+    id: goal-close
+- waitForAnimationToEnd
+- tapOn:
+    id: pomodoro-early
+- waitForAnimationToEnd
+- takeScreenshot: 70-early
+- tapOn:
+    id: early-start
+- waitForAnimationToEnd
+- tapOn:
+    id: pomodoro-stop
+- waitForAnimationToEnd
+- takeScreenshot: 71-stop

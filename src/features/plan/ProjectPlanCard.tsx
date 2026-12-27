@@ -13,6 +13,7 @@ import { PlanGoalCard } from './PlanGoalCard';
 import { DailySheet } from './DailySheet';
 import { GoalEditor, type EditorMode } from './GoalEditor';
 import { hours } from './format';
+import { minutesOn } from './repeat';
 import type { AutoplanSummary, GoalInput, PlanRepo } from './repo';
 import { TemplatesSheet } from './TemplatesSheet';
 import { TimeSheet } from './TimeSheet';
@@ -56,7 +57,9 @@ export function ProjectPlanCard(p: {
   const proj = p.projects.find((x) => x.uuid === project);
   if (!proj) return null;
   const hasKids = (node?.kids.length ?? 0) > 0;
-  const isDaily = goal?.active && goal.kind === 'daily';
+  // the minutes of today: 0 when it does not repeat, or not today
+  const todayMin = goal ? minutesOn(goal, repo.today()) : 0;
+  const isDaily = todayMin > 0;
   const done = repo.doneInBranch(project, goal?.since ?? null);
   const old = repo.oldEstimateCount();
 
@@ -144,11 +147,11 @@ export function ProjectPlanCard(p: {
       {isDaily ? (
         <Card style={{ padding: 14, gap: 10 }}>
           <Text testID="plan-card-daily" style={{ color: th.text, fontWeight: '700' }}>
-            {t('progetti.daily_titolo', { m: goal.minutes })}
+            {t('progetti.daily_titolo', { m: todayMin })}
           </Text>
           <PrimaryButton
             testID="plan-card-focus"
-            label={t('progetti.daily_avvia', { m: goal.minutes })}
+            label={t('progetti.daily_avvia', { m: todayMin })}
             onPress={() => setDaily(true)}
           />
         </Card>
@@ -357,11 +360,11 @@ export function ProjectPlanCard(p: {
         <DailySheet
           visible
           name={proj.name}
-          minutes={goal.minutes}
+          minutes={todayMin}
           now={new Date()}
           onStart={() => {
             setDaily(false);
-            p.onPomodoro(goal.minutes, true);
+            p.onPomodoro(todayMin, true);
           }}
           onLog={(start) => {
             repo.dailyLog(project, start);

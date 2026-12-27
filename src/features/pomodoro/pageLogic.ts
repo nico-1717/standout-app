@@ -152,6 +152,34 @@ export function turn(minutes: number, fromDeg: number, toDeg: number): number {
   return Math.max(1, Math.min(600, minutes + d / 6));
 }
 
+/* ---------------- what repeats: seven minutes, Monday first ---------------- */
+
+/** The minutes chosen dragging a day: by 5 up to an hour, then by 15, then by 30. */
+const SCALE = [
+  ...Array.from({ length: 13 }, (_, i) => i * 5),
+  ...Array.from({ length: 12 }, (_, i) => 75 + i * 15),
+  ...Array.from({ length: 12 }, (_, i) => 270 + i * 30),
+];
+export function moveMinutes(minutes: number, steps: number): number {
+  let i = 0;
+  while (i < SCALE.length - 1 && SCALE[i + 1]! <= minutes) i++;
+  return SCALE[Math.max(0, Math.min(SCALE.length - 1, i + steps))]!;
+}
+/** Which days: all, Monday to Friday, or the list (0 = Monday). */
+export function whichDays(week: number[]): 'all' | 'work' | number[] {
+  const l = week.flatMap((m, i) => (m > 0 ? [i] : []));
+  return l.length === 7 ? 'all' : l.join() === '0,1,2,3,4' ? 'work' : l;
+}
+/** «25m», or «25m – 50m» when they change. */
+export function weekMinutes(week: number[]): string {
+  const l = week.filter((m) => m > 0);
+  const a = Math.min(...l);
+  const b = Math.max(...l);
+  return a === b ? short(a * 60) : `${short(a * 60)} – ${short(b * 60)}`;
+}
+/** 0 = Monday */
+export const weekdayOf = (ms: number) => (new Date(ms).getDay() + 6) % 7;
+
 /** The daily goal goes by half hours, from none to twelve hours. */
 export const nextGoal = (minutes: number, way: 1 | -1) =>
   Math.max(

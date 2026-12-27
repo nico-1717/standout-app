@@ -8,13 +8,26 @@ export function toColumn(table: SyncTable, field: string, v: WireValue): SqlValu
   return v === undefined ? null : (v as SqlValue);
 }
 
-/** Salva una riga arrivata dal server (sostituisce quella che c'era). */
+/**
+ * Salva una riga arrivata dal server (sostituisce quella che c'era). Un campo che il server non manda (la sua colonna arriva con
+ * una migrazione non ancora eseguita) resta com'è sul telefono.
+ */
 export function upsertRow(db: SqlDb, table: SyncTable, row: WireRow): void {
   const cols = MANIFEST[table].columns;
+  const absent = cols.filter((c) => row[c] === undefined);
+  const old = absent.length
+    ? db.all<Record<string, SqlValue>>(`SELECT ${absent.join(', ')} FROM ${table} WHERE uuid = ?`, [
+        row.uuid as string,
+      ])[0]
+    : undefined;
   const sql = `INSERT OR REPLACE INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`;
   db.run(
     sql,
-    cols.map((c) => toColumn(table, c, (row[c] ?? null) as WireValue)),
+    cols.map((c) =>
+      row[c] === undefined && old
+        ? (old[c] ?? null)
+        : toColumn(table, c, (row[c] ?? null) as WireValue),
+    ),
   );
 }
 

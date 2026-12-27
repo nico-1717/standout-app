@@ -4,7 +4,8 @@ import Svg, { Path, Rect } from 'react-native-svg';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
 
-import { titleStyle } from '@/ui/kit';
+import { GlassBack, WHITE_VEIL } from './Glass';
+import type { Tints } from './pageLogic';
 
 export type ChoiceIcon = 'play' | 'pause' | 'stop' | 'trash' | 'back' | 'down';
 
@@ -67,11 +68,10 @@ export function ChoiceSheet(p: {
   title: string;
   text: string;
   options: ChoiceOption[];
-  accent: string;
+  tint: Tints;
   testID: string;
   onChoose: (key: string | null) => void;
 }) {
-  const th = useTheme();
   return (
     <Modal visible transparent animationType="fade" onRequestClose={() => p.onChoose(null)}>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
@@ -86,37 +86,51 @@ export function ChoiceSheet(p: {
             right: 0,
             top: 0,
             bottom: 0,
-            backgroundColor: 'rgba(0,0,0,.5)',
+            backgroundColor: 'rgba(0,0,0,.34)',
           }}
         />
         <View
           testID={p.testID}
           style={{
             width: '100%',
-            maxWidth: 360,
-            padding: 20,
-            gap: 10,
-            borderRadius: 24,
-            backgroundColor: th.surface,
-            boxShadow: '0 24px 60px -20px rgba(0,0,0,.6)',
+            maxWidth: 340,
+            paddingTop: 24,
+            paddingBottom: 18,
+            paddingHorizontal: 18,
+            gap: 8,
+            borderRadius: 32,
+            overflow: 'hidden',
+            boxShadow: '0 18px 50px rgba(0,0,0,.3)',
           }}
         >
-          <Text style={[{ color: th.text, textAlign: 'center' }, titleStyle(th, 19, '700')]}>
+          <GlassBack tint={p.tint} />
+          <Text
+            accessibilityRole="header"
+            style={{
+              marginHorizontal: 4,
+              color: '#fff',
+              fontSize: 23,
+              lineHeight: 27,
+              fontWeight: '800',
+              letterSpacing: -0.9,
+            }}
+          >
             {p.title}
           </Text>
           <Text
             style={{
-              color: th.text2,
-              textAlign: 'center',
+              marginHorizontal: 4,
+              marginBottom: 10,
+              color: p.tint.soft,
               fontSize: 14,
               lineHeight: 20,
-              marginBottom: 6,
+              fontWeight: '500',
             }}
           >
             {p.text}
           </Text>
           {p.options.map((o): ReactNode => {
-            const ink = o.primary ? '#fff' : th.text;
+            const ink = o.primary ? p.tint.ink : '#fff';
             return (
               <Pressable
                 key={o.key}
@@ -126,18 +140,25 @@ export function ChoiceSheet(p: {
                 style={({ pressed }) => ({
                   flexDirection: 'row',
                   alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 9,
-                  minHeight: 50,
-                  paddingHorizontal: 16,
-                  borderRadius: 16,
-                  backgroundColor: o.primary ? p.accent : th.surface2,
-                  boxShadow: o.primary ? undefined : `inset 0 0 0 0.5px ${th.hairline}`,
+                  gap: 11,
+                  minHeight: 52,
+                  paddingHorizontal: 17,
+                  borderRadius: 26,
+                  backgroundColor: o.primary ? '#fff' : WHITE_VEIL,
                   transform: [{ scale: pressed ? 0.97 : 1 }],
                 })}
               >
                 <Icon name={o.icon} color={ink} />
-                <Text style={{ color: ink, fontSize: 16, fontWeight: '700' }}>{o.label}</Text>
+                <Text
+                  style={{
+                    flex: 1,
+                    color: ink,
+                    fontSize: 15.5,
+                    fontWeight: o.primary ? '800' : '600',
+                  }}
+                >
+                  {o.label}
+                </Text>
               </Pressable>
             );
           })}

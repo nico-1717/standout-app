@@ -294,7 +294,8 @@ describe('Pomodoro history', () => {
     await press(`skip-${m}12`);
     await press('draft-save');
     expect(pomodoro.history({}).map((s) => s.start_time)).toEqual([
-      `${today} 09:00:00`,
+      // the day offered: just after midnight it is still yesterday
+      expect.stringMatching(/ 09:00:00$/),
       `${m}13 09:00:00`,
       `${m}12 09:10:00`,
       `${m}11 09:00:00`,

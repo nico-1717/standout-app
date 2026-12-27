@@ -6,13 +6,13 @@ import { deleteRow, patchRow, upsertRow } from '@/core/sync/rows';
 import type { WireValue } from '@/core/sync/types';
 import { perUserUuid, planDayUuid, planGoalUuid, planPaintUuid } from '@/core/sync/uuid5';
 
-import { dailyTasks, type DailyTask } from './daily';
 import {
   GOAL_KINDS,
   PRIORITIES,
   addDays,
   diffDays,
   dow,
+  inherit,
   mondayOf,
   measuredPace,
   plan,
@@ -26,6 +26,7 @@ import {
   type PlanSettings,
   type Priority,
 } from './engine';
+import { minutesOn, parseWeek, toDoOn, weekOf, type ToDo } from './repeat';
 import { rescale, type SplitRow } from './split';
 
 /* ---------------- tipi ---------------- */
@@ -130,10 +131,21 @@ interface GoalRow {
   since: string | null;
   items: number | null;
   unit_minutes: number | null;
+  week_minutes: string | null;
+  repeat_until: string | null;
+  repeat_skip: string | null;
+}
+
+/** What repeats, for the window «What I repeat» and to change it. */
+export interface Repeat {
+  project: string;
+  week: number[];
+  until: string | null;
+  skip: string | null;
 }
 
 const GOAL_COLS =
-  'uuid, project_uuid, active, minutes, locked, kind, priority, start_date, deadline, since, items, unit_minutes';
+  'uuid, project_uuid, active, minutes, locked, kind, priority, start_date, deadline, since, items, unit_minutes, week_minutes, repeat_until, repeat_skip';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -169,6 +181,22 @@ function toGoal(r: GoalRow): Goal {
     since: r.since,
     items: r.items,
     unitMinutes: r.unit_minutes,
+    week: parseWeek(r.week_minutes),
+    until: r.repeat_until,
+    skip: r.repeat_skip,
+  };
+}
+
+/**
+ * The time or the kind changed from the plan, which knows nothing of the week: who stays «every day» with other minutes has them
+ * every day, who stops being «every day» does not repeat any more (pr_allinea on the website).
+ */
+function weekAfter(old: GoalRow | null | undefined, kind: GoalKind, minutes: number) {
+  if (!old || old.kind !== 'daily') return {};
+  if (kind !== 'daily') return { week_minutes: null, repeat_until: null, repeat_skip: null };
+  if (minutes === old.minutes || !old.week_minutes) return {};
+  return {
+    week_minutes: minutes > 0 ? Array(7).fill(Math.min(600, minutes)).join(',') : null,
   };
 }
 
@@ -340,20 +368,88 @@ export class PlanRepo {
     return out;
   }
 
-  /** The «every day» projects still to do on a day, with the minutes missing (the Pomodoro page proposes them). */
-  dailyToDo(day: string): DailyTask[] {
+  /** What is to do on a day: what repeats and the blocks on the calendar, with how much is already done. */
+  toDo(day: string): ToDo[] {
     const goals = this.goals();
-    if (![...goals.values()].some((g) => g.kind === 'daily')) return [];
+    const blocks = new Map(
+      this.db
+        .all<{ p: string; m: number }>(
+          'SELECT project_uuid AS p, SUM(minutes) AS m FROM plan_days WHERE day = ? GROUP BY project_uuid',
+          [day],
+        )
+        .map((r) => [r.p, Number(r.m)]),
+    );
+    if (!blocks.size && ![...goals.values()].some((g) => weekOf(g))) return [];
     const seconds = new Map(
       this.db
         .all<{ p: string; s: number | null }>(
           `SELECT project_uuid AS p, SUM(duration_seconds) AS s FROM pomodoro_sessions
-            WHERE project_uuid IS NOT NULL AND substr(start_time,1,10) = ? GROUP BY project_uuid`,
+            WHERE project_uuid IS NOT NULL AND end_time IS NOT NULL AND substr(start_time,1,10) = ? GROUP BY project_uuid`,
           [day],
         )
         .map((r) => [r.p, Number(r.s ?? 0)]),
     );
-    return dailyTasks(this.nodes(), goals, this.painted(day), seconds, day);
+    return toDoOn(this.nodes(), goals, this.painted(day), blocks, seconds, day);
+  }
+
+  /** Everything that repeats, in the order of the projects. */
+  repeats(): Repeat[] {
+    const goals = this.goals();
+    const nodes = this.nodes();
+    const map = new Map(nodes.map((n) => [n.id, n]));
+    return nodes.flatMap((n) => {
+      const g = goals.get(n.id);
+      const week = g ? weekOf(g) : null;
+      if (!g || !week || n.status === 'completed') return [];
+      const ends = [g.until, g.kind === 'daily' ? inherit(map, goals, n.id, 'deadline') : null];
+      const until = ends.reduce((a, b) => (a && b ? (a < b ? a : b) : (a ?? b)), null);
+      return [{ project: n.id, week, until, skip: g.skip }];
+    });
+  }
+
+  /**
+   * Saves what a project repeats; `week` null = it does not repeat any more. A project without hours of its own becomes «every
+   * day» (kind daily, as the plan already knew it); one that has its hours keeps them, and the repetition is on top.
+   */
+  saveRepeat(
+    projectUuid: string,
+    week: number[] | null,
+    until: string | null,
+    skip: string | null,
+  ) {
+    const old = this.goalRow(projectUuid);
+    const none = { week_minutes: null, repeat_until: null, repeat_skip: null };
+    if (!week || !week.some((m) => m > 0)) {
+      if (!old) return;
+      const daily = old.kind === 'daily';
+      this.db.transaction(() =>
+        this.writeGoal(projectUuid, {
+          ...(daily ? { kind: 'plain' as GoalKind, minutes: 0, deadline: null } : {}),
+          ...none,
+        }),
+      );
+      return;
+    }
+    const csv = week.map((m) => clamp(m, 0, 600)).join(',');
+    const own = !!old && old.kind !== 'daily' && old.minutes > 0;
+    this.db.transaction(() =>
+      this.writeGoal(
+        projectUuid,
+        own
+          ? { active: true, week_minutes: csv, repeat_until: until, repeat_skip: skip }
+          : {
+              active: true,
+              kind: 'daily',
+              minutes: Math.max(...week),
+              // «every day»: its end is its deadline, as in the plan
+              deadline: until,
+              ...(old ? {} : { since: this.today() }),
+              week_minutes: csv,
+              repeat_until: null,
+              repeat_skip: skip,
+            },
+      ),
+    );
   }
 
   /** I blocchi di studio messi a mano da una data in poi: giorno → progetto → minuti. */
@@ -528,6 +624,9 @@ export class PlanRepo {
       since: string | null;
       items: number | null;
       unit_minutes: number | null;
+      week_minutes: string | null;
+      repeat_until: string | null;
+      repeat_skip: string | null;
     }>,
   ): void {
     const now = this.clockIso();
@@ -546,6 +645,9 @@ export class PlanRepo {
         since: old.since,
         items: old.items,
         unit_minutes: old.unit_minutes,
+        week_minutes: old.week_minutes,
+        repeat_until: old.repeat_until,
+        repeat_skip: old.repeat_skip,
       };
       for (const [k, v] of Object.entries(fields)) {
         if (cur[k] === v) continue;
@@ -569,6 +671,9 @@ export class PlanRepo {
       since: null,
       items: null,
       unit_minutes: null,
+      week_minutes: null,
+      repeat_until: null,
+      repeat_skip: null,
       ...fields,
     };
     upsertRow(this.db, 'plan_goals', { uuid, project_uuid: projectUuid, ...full, updated_at: now });
@@ -628,6 +733,7 @@ export class PlanRepo {
         since,
         items,
         unit_minutes: unit,
+        ...weekAfter(old, kind, minutes),
       });
       if (input.cascade) {
         for (const k of this.descendants(projectUuid)) {
@@ -837,6 +943,17 @@ export class PlanRepo {
       else this.putBlock(projectUuid, day, 'study', m, 'manual');
     });
     return true;
+  }
+
+  /** The minutes chosen for a block of today: they are all of them, so its review goes; 0 takes it off. */
+  setToday(projectUuid: string, minutes: number): void {
+    const today = this.today();
+    const m = clamp(minutes, 0, 600);
+    this.db.transaction(() => {
+      this.dropBlock(projectUuid, today, 'review');
+      if (m <= 0) this.dropBlock(projectUuid, today, 'study');
+      else this.putBlock(projectUuid, today, 'study', m, 'manual');
+    });
   }
 
   /* ---------------- pianifica per me ---------------- */
@@ -1095,9 +1212,9 @@ export class PlanRepo {
   dailyLog(projectUuid: string, start: string): number | null {
     if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(start)) return null;
     const g = this.goalRow(projectUuid);
-    if (!g || g.kind !== 'daily' || g.active !== 1 || g.minutes <= 0) return null;
-    const min = g.minutes;
     const day = this.today();
+    const min = g ? minutesOn(toGoal(g), day) : 0;
+    if (min <= 0) return null;
     const begin = `${day} ${start}:00`;
     const startMs = new Date(
       Number(day.slice(0, 4)),
@@ -1139,7 +1256,7 @@ export class PlanRepo {
     const today = this.today();
     const yesterday = addDays(today, -1);
     const goal = this.goalRow(projectUuid);
-    const how = goal?.kind === 'daily' ? 'leave' : mode;
+    const how = goal && weekOf(toGoal(goal)) ? 'leave' : mode;
     const uuid = planDayUuid(projectUuid, yesterday, 'study');
     const row = this.db.all<{ minutes: number }>('SELECT minutes FROM plan_days WHERE uuid = ?', [
       uuid,

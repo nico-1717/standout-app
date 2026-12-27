@@ -11,6 +11,7 @@ import {
   type GoalKind,
   type Priority,
 } from './engine';
+import { weekOf } from './repeat';
 import { summarize, type PlanBlock, type PlanRepo } from './repo';
 
 /* Le tre viste della pagina Piano (oggi, panoramica, calendario), costruite dalle stesse funzioni del sito (piano_api.php:
@@ -59,6 +60,10 @@ export function todayView(repo: PlanRepo, projects: Project[]): TodayView {
   const doneOn = (p: string, d: string) => done.get(p)?.get(d) ?? 0;
 
   const blocks: TodayBlock[] = [];
+  const again = (id: string) => {
+    const g = goals.get(id);
+    return !!g && weekOf(g) !== null;
+  };
   const todays = repo
     .blocks(today, today)
     .sort((a, b) => (a.kind === b.kind ? b.minutes - a.minutes : a.kind < b.kind ? 1 : -1));
@@ -77,7 +82,7 @@ export function todayView(repo: PlanRepo, projects: Project[]): TodayView {
       kind: b.kind,
       minutes: b.minutes,
       done: doneOn(b.project, today),
-      daily: goals.get(b.project)?.kind === 'daily',
+      daily: again(b.project),
     });
   }
 

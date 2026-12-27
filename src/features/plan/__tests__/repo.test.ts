@@ -47,6 +47,48 @@ describe('PlanRepo goals', () => {
     expect(m[0].patch).toMatchObject({ project_uuid: p, minutes: 600, kind: 'exam', active: true });
   });
 
+  test('what repeats: an exam keeps its hours, a project without hours becomes «every day»', () => {
+    const { db, projects, repo } = setup();
+    const exam = projects.create({ name: 'Reti' })!;
+    const other = projects.create({ name: 'listening' })!;
+    repo.saveGoal(exam, { minutes: 2700, kind: 'exam', deadline: '2030-04-01' });
+    repo.saveRepeat(exam, [50, 0, 0, 0, 0, 0, 0], '2030-03-20', null);
+    expect(repo.goals().get(exam)).toMatchObject({
+      minutes: 2700,
+      kind: 'exam',
+      deadline: '2030-04-01',
+      week: [50, 0, 0, 0, 0, 0, 0],
+      until: '2030-03-20',
+    });
+    repo.saveRepeat(other, [25, 25, 25, 25, 25, 50, 0], '2030-05-01', '2030-03-04');
+    expect(repo.goals().get(other)).toMatchObject({
+      minutes: 50,
+      kind: 'daily',
+      deadline: '2030-05-01',
+      until: null,
+      skip: '2030-03-04',
+    });
+    // the newest project is the first of the list
+    expect(repo.repeats()).toEqual([
+      {
+        project: other,
+        week: [25, 25, 25, 25, 25, 50, 0],
+        until: '2030-05-01',
+        skip: '2030-03-04',
+      },
+      { project: exam, week: [50, 0, 0, 0, 0, 0, 0], until: '2030-03-20', skip: null },
+    ]);
+    const m = mutations(db).filter((x) => x.uuid === planGoalUuid(other));
+    expect(m[m.length - 1]!.patch).toMatchObject({ week_minutes: '25,25,25,25,25,50,0' });
+    // the plan, that knows nothing of the week, changes the minutes: every day the same
+    repo.saveGoal(other, { minutes: 30 });
+    expect(repo.goals().get(other)!.week).toEqual(Array(7).fill(30));
+    repo.saveGoal(other, { kind: 'steady', minutes: 600 });
+    expect(repo.goals().get(other)!.week).toBeNull();
+    repo.saveRepeat(exam, null, null, null);
+    expect(repo.goals().get(exam)).toMatchObject({ minutes: 2700, kind: 'exam', week: null });
+  });
+
   test('a count goal is items times minutes per item', () => {
     const { projects, repo } = setup();
     const p = projects.create({ name: 'LeetCode' })!;

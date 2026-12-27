@@ -36,6 +36,12 @@ export interface Goal {
   since: string | null;
   items: number | null;
   unitMinutes: number | null;
+  /** si ripete: i minuti di ogni giorno della settimana, lunedì primo (null = non scelto) */
+  week: number[] | null;
+  /** si ripete fino a questo giorno compreso (null = finché non lo si toglie) */
+  until: string | null;
+  /** il giorno saltato («oggi no») */
+  skip: string | null;
 }
 
 /** Le impostazioni già risolte: `weekdayEff`/`weekendEff` sono il valore scelto oppure il ritmo misurato. */
@@ -261,7 +267,7 @@ export function plan(input: PlanInput): PlanResult {
   const daily = new Map<string, Goal>();
   for (const id of scope) {
     const o = goals.get(id);
-    if (!o || !o.active || o.minutes <= 0) continue;
+    if (!o || !o.active || (o.minutes <= 0 && !o.week)) continue;
     if (nodes.get(id)?.status === 'completed') continue;
     // un antenato spento o completato spegne tutto il ramo
     let ok = true;
@@ -280,10 +286,9 @@ export function plan(input: PlanInput): PlanResult {
     }
     if (!ok) continue;
     // «ogni giorno»: i minuti sono PER GIORNO e non si dividono né si accumulano
-    if (o.kind === 'daily') {
-      daily.set(id, o);
-      continue;
-    }
+    // (un progetto con le sue ore può anche ripetersi: quei minuti si mettono prima e contano nelle ore)
+    if (o.kind === 'daily' || o.week) daily.set(id, o);
+    if (o.kind === 'daily' || o.minutes <= 0) continue;
     // se un figlio ha il suo tempo, è il figlio l'unità
     const hasKid = nodes.get(id)!.kids.some((k) => {
       const g = goals.get(k);
@@ -359,18 +364,30 @@ export function plan(input: PlanInput): PlanResult {
   for (const [id, o] of daily) {
     const ini = inherit(nodes, goals, id, 'start');
     const scad = inherit(nodes, goals, id, 'deadline');
-    const dip = paintedFor(id);
+    // con una settimana scelta i giorni li dice lei: gli evidenziati e il giorno di riposo non la fermano
+    const dip = o.week ? null : paintedFor(id);
+    let placed = 0;
     for (const d of days) {
       if (ini && d < ini) continue;
       if (scad && d > scad) continue;
-      if (dip !== null && !dip.has(d)) continue;
+      if ((o.until && d > o.until) || o.skip === d) continue;
       const cap = capDay.get(d)!;
-      if (cap <= 0) continue;
-      const m = Math.min(o.minutes, cap);
+      let m: number;
+      if (o.week)
+        m = manual.get(d)?.has(id) ? 0 : o.week[dow(d) - 1]; // un blocco messo a mano vince
+      else {
+        if (dip !== null && !dip.has(d)) continue;
+        if (cap <= 0) continue;
+        m = Math.min(o.minutes, cap);
+      }
       if (m <= 0) continue;
       row(rows, d, id).study = m;
-      capDay.set(d, cap - m);
+      capDay.set(d, Math.max(0, cap - m));
+      // quello che oggi è già fatto è già tolto da quanto resta
+      placed += d === today ? Math.max(0, m - doneInBranch(nodes, done, id, today)) : m;
     }
+    const u = info.get(id);
+    if (u) u.resta = u.tot = Math.max(0, u.resta - placed);
   }
 
   /* i giorni utili di ogni unità: dentro le sue date, sui giorni dipinti se ce ne sono, e solo dove c'è posto */
@@ -491,7 +508,7 @@ export function plan(input: PlanInput): PlanResult {
       m = Math.min(m, u.resta, free);
       if (u.resta - m > 0 && u.resta - m < 10 && free - m >= u.resta - m) m = u.resta; // niente avanzi da 5 minuti
       if (m > 0) {
-        row(rows, d, c.id).study = m;
+        row(rows, d, c.id).study = (row(rows, d, c.id).study ?? 0) + m;
         u.resta -= m;
         free -= m;
         let per = lastStudy.get(c.id);

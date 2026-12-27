@@ -6,88 +6,23 @@ import { useTranslation } from 'react-i18next';
 import { Text } from '@/ui/CappedText';
 import { DateTimeField } from '@/ui/DateTimeField';
 import { haptic } from '@/ui/motion';
-import { Ic, useThin } from '@/ui/thin';
+import { Ic } from '@/ui/thin';
 
-import { HistSheet, SheetHead } from './HistoryKit';
+import {
+  GLASS_RED,
+  GlassHead,
+  GlassMain,
+  GlassSheet,
+  GlassStep,
+  GlassSwitch,
+  useGlassTint,
+  WHITE_VEIL,
+} from './Glass';
 import { hour, nextGoal, short, turn, untilTimes, type Tints } from './pageLogic';
 import { nums } from './PageParts';
 import type { PomodoroPrefs } from './settings';
 
 /** The sheets of the Pomodoro page: length, a length with the ring, «I started earlier», goal and reminders. */
-
-function Switch({
-  on,
-  label,
-  onPress,
-  testID,
-}: {
-  on: boolean;
-  label: string;
-  onPress: () => void;
-  testID: string;
-}) {
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="switch"
-      accessibilityState={{ checked: on }}
-      accessibilityLabel={label}
-      hitSlop={9}
-      onPress={onPress}
-      style={{
-        width: 46,
-        height: 28,
-        borderRadius: 14,
-        padding: 2,
-        alignItems: on ? 'flex-end' : 'flex-start',
-        backgroundColor: on ? '#248A3D' : '#8E8E93',
-      }}
-    >
-      <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: '#fff' }} />
-    </Pressable>
-  );
-}
-
-function Small({
-  label,
-  text,
-  disabled,
-  onPress,
-  testID,
-}: {
-  label: string;
-  text: string;
-  disabled?: boolean;
-  onPress: () => void;
-  testID: string;
-}) {
-  const c = useThin();
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: !!disabled }}
-      disabled={disabled}
-      hitSlop={2}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        width: 42,
-        height: 42,
-        borderRadius: 21,
-        borderWidth: 1,
-        borderColor: c.line,
-        alignItems: 'center',
-        justifyContent: 'center',
-        opacity: disabled ? 0.35 : pressed ? 0.5 : 1,
-      })}
-    >
-      <Text maxFontSizeMultiplier={1.2} style={{ color: c.t2, fontSize: 15, fontWeight: '700' }}>
-        {text}
-      </Text>
-    </Pressable>
-  );
-}
 
 function Row({
   title,
@@ -100,7 +35,7 @@ function Row({
   line: boolean;
   children: ReactNode;
 }) {
-  const c = useThin();
+  const { soft } = useGlassTint();
   return (
     <View
       style={{
@@ -109,12 +44,12 @@ function Row({
         alignItems: 'center',
         gap: 12,
         borderTopWidth: line ? 1 : 0,
-        borderTopColor: c.line,
+        borderTopColor: WHITE_VEIL,
       }}
     >
       <View style={{ flex: 1 }}>
-        <Text style={{ color: c.t, fontSize: 16, fontWeight: '600' }}>{title}</Text>
-        {sub ? <Text style={{ color: c.t3, fontSize: 13, fontWeight: '600' }}>{sub}</Text> : null}
+        <Text style={{ color: '#fff', fontSize: 16, fontWeight: '600' }}>{title}</Text>
+        {sub ? <Text style={{ color: soft, fontSize: 13, fontWeight: '500' }}>{sub}</Text> : null}
       </View>
       {children}
     </View>
@@ -174,20 +109,18 @@ class RingGesture {
 
 export function TurnRing({
   value,
-  color,
   sub,
   label,
   onChange,
   onHold,
 }: {
   value: number;
-  color: string;
   sub: string;
   label: string;
   onChange: (m: number) => void;
   onHold: (held: boolean) => void;
 }) {
-  const c = useThin();
+  const { soft } = useGlassTint();
   const change = (m: number) => {
     if (m % 5 === 0) haptic.select();
     onChange(m);
@@ -236,21 +169,28 @@ export function TurnRing({
                 y1={1}
                 x2={SIZE / 2}
                 y2={8}
-                stroke={i % 3 ? c.t3 : c.t2}
-                strokeOpacity={i % 3 ? 0.6 : 1}
+                stroke="#fff"
+                strokeOpacity={i % 3 ? 0.5 : 1}
                 strokeWidth={2}
                 strokeLinecap="round"
               />
             </G>
           ))}
-          <Circle cx={SIZE / 2} cy={SIZE / 2} r={R} fill="none" stroke={c.full} strokeWidth={7} />
+          <Circle
+            cx={SIZE / 2}
+            cy={SIZE / 2}
+            r={R}
+            fill="none"
+            stroke="rgba(255,255,255,.22)"
+            strokeWidth={7}
+          />
           <G rotation={-90} origin={`${SIZE / 2}, ${SIZE / 2}`}>
             <Circle
               cx={SIZE / 2}
               cy={SIZE / 2}
               r={R}
               fill="none"
-              stroke={color}
+              stroke="#fff"
               strokeWidth={7}
               strokeLinecap="round"
               strokeDasharray={`${L} ${L}`}
@@ -270,13 +210,13 @@ export function TurnRing({
           testID="turn-value"
           maxFontSizeMultiplier={1}
           style={[
-            { color: c.t, fontSize: 48, fontWeight: '700', letterSpacing: -2, paddingRight: 2 },
+            { color: '#fff', fontSize: 48, fontWeight: '700', letterSpacing: -2, paddingRight: 2 },
             nums,
           ]}
         >
           {short(value * 60)}
         </Text>
-        <Text style={[{ color: c.t3, fontSize: 14, fontWeight: '600' }, nums]}>{sub}</Text>
+        <Text style={[{ color: soft, fontSize: 14, fontWeight: '600' }, nums]}>{sub}</Text>
       </View>
     </View>
   );
@@ -317,20 +257,17 @@ export function LengthSheet({
   onChange: (kind: LenKind, add: number | null, remove: number | null) => void;
 }) {
   const { t } = useTranslation();
-  const c = useThin();
   const [draft, setDraft] = useState(start);
   const [ring, setRing] = useState<{ kind: LenKind; old: number | null; value: number } | null>(
     null,
   );
   const [held, setHeld] = useState(false);
-  const pauseFill = c.dark ? '#11606F' : '#0F7386';
 
   const cell = (o: {
     key: string;
     text: string;
     note?: string;
     on: boolean;
-    fill: string;
     columns: number;
     onPress: () => void;
     onLongPress?: () => void;
@@ -349,11 +286,11 @@ export function LengthSheet({
         onLongPress={o.onLongPress}
         delayLongPress={450}
         style={({ pressed }) => ({
-          minHeight: o.note ? 52 : 44,
-          borderRadius: 13,
+          minHeight: o.note ? 52 : 46,
+          borderRadius: 15,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: o.on ? o.fill : c.full,
+          backgroundColor: o.on ? '#fff' : 'rgba(255,255,255,.16)',
           transform: [{ scale: pressed ? 0.95 : 1 }],
         })}
       >
@@ -362,7 +299,7 @@ export function LengthSheet({
           adjustsFontSizeToFit
           maxFontSizeMultiplier={1.2}
           style={[
-            { color: o.on ? '#fff' : c.t, fontSize: 16.5, fontWeight: o.on ? '800' : '600' },
+            { color: o.on ? tint.ink : '#fff', fontSize: 16.5, fontWeight: o.on ? '800' : '600' },
             nums,
           ]}
         >
@@ -371,7 +308,7 @@ export function LengthSheet({
         {o.note ? (
           <Text
             maxFontSizeMultiplier={1.2}
-            style={[{ color: o.on ? '#fff' : c.t3, fontSize: 12, fontWeight: '600' }, nums]}
+            style={[{ color: o.on ? tint.ink : tint.soft, fontSize: 12, fontWeight: '600' }, nums]}
           >
             {o.note}
           </Text>
@@ -387,16 +324,16 @@ export function LengthSheet({
         accessibilityLabel={t('pomodoro.aggiungi_durata')}
         onPress={() => setRing({ kind, old: null, value: kind === 'pomodoro' ? 30 : 15 })}
         style={{
-          minHeight: 44,
-          borderRadius: 13,
-          borderWidth: 1,
+          minHeight: 46,
+          borderRadius: 15,
+          borderWidth: 1.5,
           borderStyle: 'dashed',
-          borderColor: c.t3,
+          borderColor: 'rgba(255,255,255,.45)',
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
-        <Ic name="plus" color={c.blue} size={17} width={2.6} />
+        <Ic name="plus" color="#fff" size={17} width={2.6} />
       </Pressable>
     </View>
   );
@@ -410,8 +347,10 @@ export function LengthSheet({
         marginBottom: 4,
       }}
     >
-      <Text style={{ color: c.t3, fontSize: 13.5, fontWeight: '700' }}>{label}</Text>
-      {note ? <Text style={{ color: c.t3, fontSize: 12.5, fontWeight: '600' }}>{note}</Text> : null}
+      <Text style={{ color: tint.soft, fontSize: 13.5, fontWeight: '700' }}>{label}</Text>
+      {note ? (
+        <Text style={{ color: tint.soft, fontSize: 12.5, fontWeight: '500' }}>{note}</Text>
+      ) : null}
     </View>
   );
   const grid = { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -4 } as const;
@@ -429,39 +368,32 @@ export function LengthSheet({
         ? t('pomodoro.pp_nuova')
         : t('pomodoro.pp_cambia', { dur: short(ring.old * 60) });
     return (
-      <HistSheet visible onClose={onClose} locked={held}>
-        <SheetHead
-          left={{ label: t('comune.indietro'), onPress: () => setRing(null), testID: 'ring-back' }}
+      <GlassSheet tint={tint} onClose={onClose} locked={held}>
+        <GlassHead
           title={title}
-          right={{
-            label: t('pomodoro.st_salva'),
-            testID: 'ring-save',
-            onPress: () => {
-              onChange(ring.kind, ring.value, saved ? ring.old : null);
-              put(ring.kind, ring.value);
-              setRing(null);
-            },
+          sub={t('pomodoro.pp_gira')}
+          button={{
+            label: t('comune.indietro'),
+            onPress: () => setRing(null),
+            testID: 'ring-back',
           }}
         />
         <TurnRing
           value={ring.value}
           label={title}
-          color={ring.kind === 'pausa' ? '#1E9DB4' : c.dark ? tint.dot : tint.a}
           sub={t('pomodoro.la_fino', { ora: hour(now + ring.value * 60_000) })}
           onChange={(value) => setRing((r) => (r ? { ...r, value } : r))}
           onHold={setHeld}
         />
-        <Text
-          style={{
-            marginTop: 12,
-            color: c.t3,
-            fontSize: 14,
-            fontWeight: '600',
-            textAlign: 'center',
+        <GlassMain
+          testID="ring-save"
+          label={t('pomodoro.st_salva')}
+          onPress={() => {
+            onChange(ring.kind, ring.value, saved ? ring.old : null);
+            put(ring.kind, ring.value);
+            setRing(null);
           }}
-        >
-          {t('pomodoro.pp_gira')}
-        </Text>
+        />
         {saved && list(ring.kind).length > 1 ? (
           <Pressable
             testID="ring-remove"
@@ -479,12 +411,12 @@ export function LengthSheet({
             }}
             style={{ minHeight: 48, alignItems: 'center', justifyContent: 'center' }}
           >
-            <Text style={{ color: c.red, fontSize: 15.5, fontWeight: '700' }}>
+            <Text style={{ color: GLASS_RED, fontSize: 15.5, fontWeight: '700' }}>
               {t('pomodoro.st_togli', { nome: short(ring.old! * 60) })}
             </Text>
           </Pressable>
         ) : null}
-      </HistSheet>
+      </GlassSheet>
     );
   }
 
@@ -494,7 +426,6 @@ export function LengthSheet({
         key: `dur-${kind}-${m}`,
         text: short(m * 60),
         on: m === chosen,
-        fill: kind === 'pausa' ? pauseFill : tint.a,
         columns: 5,
         onPress: () => put(kind, m),
         onLongPress: () => {
@@ -505,15 +436,11 @@ export function LengthSheet({
     );
   const always = project ? t('pomodoro.pp_sempre', { nome: project }) : '';
   return (
-    <HistSheet visible onClose={onClose}>
-      <SheetHead
-        left={{ label: t('comune.annulla'), onPress: onClose, testID: 'dur-close' }}
+    <GlassSheet tint={tint} onClose={onClose}>
+      <GlassHead
         title={t('pomodoro.st_lunghezza')}
-        right={{
-          label: t('pomodoro.storico_fatto'),
-          onPress: () => onDone(draft),
-          testID: 'dur-confirm',
-        }}
+        sub={project ?? undefined}
+        button={{ label: t('comune.annulla'), onPress: onClose, testID: 'dur-close' }}
       />
       {head(t('pomodoro.pp_focus'), t('pomodoro.pp_tieni'))}
       <View style={grid}>
@@ -528,7 +455,6 @@ export function LengthSheet({
             text: hour(x.ms),
             note: short(x.min * 60),
             on: draft.until === x.ms,
-            fill: tint.a,
             columns: 4,
             onPress: () => setDraft((d) => ({ ...d, until: x.ms })),
           }),
@@ -542,7 +468,7 @@ export function LengthSheet({
       {project ? (
         <View style={{ marginTop: 14 }}>
           <Row title={always} line>
-            <Switch
+            <GlassSwitch
               testID="dur-always"
               label={always}
               on={draft.always}
@@ -551,18 +477,25 @@ export function LengthSheet({
           </Row>
         </View>
       ) : null}
-    </HistSheet>
+      <GlassMain
+        testID="dur-confirm"
+        label={t('pomodoro.storico_fatto')}
+        onPress={() => onDone(draft)}
+      />
+    </GlassSheet>
   );
 }
 
 /* ---------------- I started earlier ---------------- */
 
 export function EarlierSheet({
+  tint,
   minutes,
   now,
   onClose,
   onStart,
 }: {
+  tint: Tints;
   /** the length of the timer, null = stopwatch */
   minutes: number | null;
   now: number;
@@ -570,23 +503,21 @@ export function EarlierSheet({
   onStart: (agoMin: number) => void;
 }) {
   const { t } = useTranslation();
-  const c = useThin();
   const max = minutes === null ? 600 : Math.max(1, minutes - 1);
   const [ago, setAgo] = useState(Math.min(10, max));
   return (
-    <HistSheet visible onClose={onClose}>
-      <SheetHead
-        left={{ label: t('comune.annulla'), onPress: onClose, testID: 'early-close' }}
+    <GlassSheet tint={tint} onClose={onClose}>
+      <GlassHead
         title={t('pomodoro.pp_prima')}
-        right={{ label: t('pomodoro.start'), onPress: () => onStart(ago), testID: 'early-start' }}
+        button={{ label: t('comune.annulla'), onPress: onClose, testID: 'early-close' }}
       />
       <Text
         testID="early-ago"
         style={[
           {
             marginTop: 18,
-            color: c.t,
-            fontSize: 42,
+            color: '#fff',
+            fontSize: 44,
             fontWeight: '700',
             letterSpacing: -1.4,
             paddingRight: 1.4,
@@ -606,7 +537,7 @@ export function EarlierSheet({
           marginTop: 12,
         }}
       >
-        <Small
+        <GlassStep
           testID="early-less"
           label={t('pomodoro.pp_meno')}
           text="−5"
@@ -615,13 +546,13 @@ export function EarlierSheet({
         />
         <Text
           style={[
-            { minWidth: 116, color: c.t2, fontSize: 16, fontWeight: '600', textAlign: 'center' },
+            { minWidth: 116, color: '#fff', fontSize: 16, fontWeight: '600', textAlign: 'center' },
             nums,
           ]}
         >
           {t('pomodoro.pp_alle', { ora: hour(now - ago * 60_000) })}
         </Text>
-        <Small
+        <GlassStep
           testID="early-more"
           label={t('pomodoro.pp_piu')}
           text="+5"
@@ -630,32 +561,40 @@ export function EarlierSheet({
         />
       </View>
       <Text
-        style={{ marginTop: 16, color: c.t3, fontSize: 14, fontWeight: '600', textAlign: 'center' }}
+        style={{
+          marginTop: 16,
+          color: tint.soft,
+          fontSize: 14,
+          fontWeight: '500',
+          textAlign: 'center',
+        }}
       >
         {minutes === null
           ? t('pomodoro.pp_prima_crono', { dur: short(ago * 60) })
           : t('pomodoro.pp_prima_timer', { n: minutes - ago, m: minutes })}
       </Text>
-    </HistSheet>
+      <GlassMain testID="early-start" label={t('pomodoro.start')} onPress={() => onStart(ago)} />
+    </GlassSheet>
   );
 }
 
 /* ---------------- goal and reminders ---------------- */
 
 export function GoalSheet({
+  tint,
   prefs,
   onChange,
   onClose,
 }: {
+  tint: Tints;
   prefs: PomodoroPrefs;
   onChange: (patch: Partial<PomodoroPrefs>) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const c = useThin();
   const flag = (key: 'nEnd' | 'nStill' | 'nBreak', title: string, sub?: string) => (
     <Row title={title} sub={sub} line>
-      <Switch
+      <GlassSwitch
         testID={`goal-${key}`}
         label={title}
         on={prefs[key]}
@@ -664,14 +603,15 @@ export function GoalSheet({
     </Row>
   );
   return (
-    <HistSheet visible onClose={onClose}>
-      <SheetHead
+    <GlassSheet tint={tint} onClose={onClose}>
+      <GlassHead
         title={t('pomodoro.pp_promemoria')}
-        right={{ label: t('pomodoro.storico_fatto'), onPress: onClose, testID: 'goal-close' }}
+        button={{ label: t('pomodoro.storico_fatto'), onPress: onClose, testID: 'goal-close' }}
       />
+      <View style={{ height: 8 }} />
       <Row title={t('pomodoro.pp_obiettivo')} line={false}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Small
+          <GlassStep
             testID="goal-less"
             label={t('pomodoro.pp_meno')}
             text="−"
@@ -681,13 +621,13 @@ export function GoalSheet({
           <Text
             testID="goal-value"
             style={[
-              { minWidth: 62, color: c.t, fontSize: 17, fontWeight: '800', textAlign: 'center' },
+              { minWidth: 62, color: '#fff', fontSize: 17, fontWeight: '800', textAlign: 'center' },
               nums,
             ]}
           >
             {prefs.goal ? short(prefs.goal * 60) : t('pomodoro.pp_nessuno')}
           </Text>
-          <Small
+          <GlassStep
             testID="goal-more"
             label={t('pomodoro.pp_piu')}
             text="+"
@@ -699,6 +639,7 @@ export function GoalSheet({
         <Row title={t('pomodoro.pp_ricorda')} sub={t('pomodoro.pp_ricorda_s')} line>
           <DateTimeField
             kind="time"
+            white
             testID="goal-time"
             value={prefs.remind}
             fallback={prefs.remind}
@@ -709,6 +650,6 @@ export function GoalSheet({
       {flag('nEnd', t('pomodoro.pp_n_fine'), t('pomodoro.pp_n_fine_s'))}
       {flag('nStill', t('pomodoro.pp_n_ancora'), t('pomodoro.pp_n_ancora_s'))}
       {flag('nBreak', t('pomodoro.pp_n_pausa'))}
-    </HistSheet>
+    </GlassSheet>
   );
 }

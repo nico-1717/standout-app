@@ -647,20 +647,21 @@ describe('Pomodoro screen', () => {
         updated_at: null,
       });
     await renderIt();
-    expect(screen.getByTestId(`recent-${b}`)).toHaveTextContent(/English/);
-    await fireEvent.press(screen.getByTestId(`recent-start-${a}`));
+    expect(screen.getByTestId(`todo-${b}`)).toHaveTextContent(/English/);
+    await fireEvent.press(screen.getByTestId(`todo-start-${a}`));
     expect(pomodoro.active()).toMatchObject({ project_uuid: a, planned_duration_min: 50 });
     expect(mockSettings.last_pomodoro_duration_min).toBe(25);
   });
 
-  test('what is to do every day comes first, with the minutes missing, until it is done', async () => {
-    const { db, pomodoro, projects } = setup();
+  test('to do today: what repeats and the calendar, with what is already done', async () => {
+    const { db, projects, pomodoro } = setup();
     const english = projects.create({ name: 'English' })!;
     const listening = projects.create({ name: 'listening', parent: english })!;
+    const notes = projects.create({ name: 'Notes' })!;
     const old = projects.create({ name: 'LeetCode' })!;
     const plan = new PlanRepo(db, 7);
     Object.assign(mockServices as object, { plan });
-    plan.saveGoal(listening, { kind: 'daily', minutes: 20 });
+    const today = stamp(new Date()).slice(0, 10);
     const session = (uuid: string, project: string, day: string, min: number) =>
       upsertRow(db, 'pomodoro_sessions', {
         uuid,
@@ -676,22 +677,96 @@ describe('Pomodoro screen', () => {
         updated_at: null,
       });
     session('s1', old, '2026-01-05', 50);
+    // nothing to do: the projects studied last
     const view = await renderIt();
-    expect(screen.getByTestId(`recent-${listening}`)).toHaveTextContent(
-      'listeningEvery day · English',
-    );
-    expect(screen.getByLabelText('Start listening, 20m')).toBeTruthy();
-    expect(screen.getByTestId(`recent-${old}`)).toBeTruthy();
-    const today = stamp(new Date()).slice(0, 10);
+    expect(screen.getByTestId('todo-title')).toHaveTextContent('Go on with');
+    expect(screen.getByLabelText('Start LeetCode, 50m')).toBeTruthy();
+    plan.saveRepeat(listening, Array(7).fill(20), null, null);
+    plan.setDay(notes, today, 40);
     session('s2', listening, today, 8);
     mockVersion += 1;
     await again(view);
-    await fireEvent.press(screen.getByTestId(`recent-start-${listening}`));
+    expect(screen.getByTestId('todo-title')).toHaveTextContent('To do today');
+    expect(screen.queryByTestId(`todo-${old}`)).toBeNull();
+    expect(screen.getByTestId(`todo-${listening}`)).toHaveTextContent(
+      'listeningevery day, 8 of 20 min12m',
+    );
+    expect(screen.getByTestId(`todo-${notes}`)).toHaveTextContent('Noteson the calendar40m');
+    // the block of the calendar, only for today
+    await fireEvent.press(screen.getByTestId(`todo-${notes}`));
+    await fireEvent.press(screen.getByTestId('today-more'));
+    await fireEvent.press(screen.getByTestId('today-done'));
+    expect(plan.toDo(today).find((d) => d.project === notes)).toMatchObject({ goal: 45 });
+    await fireEvent.press(screen.getByTestId(`todo-start-${listening}`));
     expect(pomodoro.active()).toMatchObject({ project_uuid: listening, planned_duration_min: 12 });
     expect(mockSettings.last_pomodoro_duration_min).toBe(25);
     db.run('DELETE FROM pomodoro_sessions WHERE end_time IS NULL');
     session('s2', listening, today, 18);
-    expect(plan.dailyToDo(today)).toEqual([]);
+    mockVersion += 1;
+    await again(view);
+    expect(screen.getByTestId(`todo-done-${listening}`)).toBeTruthy();
+    expect(screen.queryByTestId(`todo-start-${listening}`)).toBeNull();
+  });
+
+  test('what repeats: add a project on some days, change it, skip today, stop it', async () => {
+    const { db, projects } = setup();
+    const english = projects.create({ name: 'English' })!;
+    const listening = projects.create({ name: 'listening', parent: english })!;
+    const plan = new PlanRepo(db, 7);
+    Object.assign(mockServices as object, { plan });
+    const today = stamp(new Date()).slice(0, 10);
+    const weekday = (new Date().getDay() + 6) % 7;
+    const other = (weekday + 1) % 7;
+    const act_ = (id: string, actionName: string) =>
+      fireEvent(screen.getByTestId(id), 'accessibilityAction', { nativeEvent: { actionName } });
+    const view = await renderIt();
+    const refresh = async () => {
+      mockVersion += 1;
+      await again(view);
+    };
+    await fireEvent.press(screen.getByTestId('todo-add'));
+    expect(screen.queryByTestId(`which-${listening}`)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`which-open-${english}`));
+    await fireEvent.press(screen.getByTestId(`which-${listening}`));
+    expect(screen.getByTestId('glass-sub')).toHaveTextContent('English. Tap a day, or drag it up');
+    expect(screen.getByTestId('days-sentence')).toHaveTextContent('Choose a day');
+    await act_('week-day-0', 'activate');
+    await act_('week-day-0', 'increment');
+    expect(screen.getByTestId('days-sentence')).toHaveTextContent('Every Monday, 30m');
+    await fireEvent.press(screen.getByTestId('days-same'));
+    expect(screen.getByTestId('days-sentence')).toHaveTextContent('Every day, 30m');
+    await act_(`week-day-${other}`, 'activate');
+    await fireEvent.press(screen.getByTestId('days-add'));
+    const week = Array(7).fill(30);
+    week[other] = 0;
+    expect(plan.repeats()).toEqual([{ project: listening, week, until: null, skip: null }]);
+    await refresh();
+
+    // the goal of today, saved touching outside
+    await fireEvent.press(screen.getByTestId(`todo-${listening}`));
+    await act_(`week-day-${weekday}`, 'increment');
+    await fireEvent.press(screen.getByTestId('repeat-until'));
+    await fireEvent.press(screen.getByTestId('until-month'));
+    await fireEvent.press(screen.getByTestId('glass-out'));
+    expect(plan.toDo(today)[0]).toMatchObject({ goal: 35 });
+    expect(plan.repeats()[0]!.until! > today).toBe(true);
+    await refresh();
+
+    await fireEvent.press(screen.getByTestId(`todo-${listening}`));
+    await fireEvent.press(screen.getByTestId('repeat-skip'));
+    expect(plan.toDo(today)).toEqual([]);
+    await refresh();
+
+    // from the list every window goes back to the list
+    await fireEvent.press(screen.getByTestId('todo-title'));
+    await fireEvent.press(screen.getByTestId(`repeat-${listening}`));
+    await fireEvent.press(screen.getByTestId('repeat-skip'));
+    await fireEvent.press(screen.getByTestId('repeat-done'));
+    expect(plan.toDo(today)).toHaveLength(1);
+    await fireEvent.press(screen.getByTestId(`repeat-${listening}`));
+    await fireEvent.press(screen.getByTestId('repeat-stop'));
+    expect(plan.repeats()).toEqual([]);
+    expect(screen.getByText(/Nothing yet/)).toBeTruthy();
   });
 
   test('a forgotten pause asks how it went', async () => {

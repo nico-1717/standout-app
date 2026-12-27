@@ -940,6 +940,13 @@ CREATE INDEX idx_tracker_blocks_project ON tracker_blocks (project_uuid);
     // «Shuffle sub-cards» of a new game: its sub-cards in a random order too
     sql: `ALTER TABLE fc_games ADD COLUMN shuffle_children INTEGER;`,
   },
+  {
+    version: 25,
+    // what repeats: the minutes of each day of the week («Mon,…,Sun»), until when, and the day skipped («not today»)
+    sql: `ALTER TABLE plan_goals ADD COLUMN week_minutes TEXT;
+ALTER TABLE plan_goals ADD COLUMN repeat_until TEXT;
+ALTER TABLE plan_goals ADD COLUMN repeat_skip TEXT;`,
+  },
 ];
 
 export function currentVersion(db: SqlDb): number {

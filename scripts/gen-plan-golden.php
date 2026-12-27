@@ -10,6 +10,7 @@ $_SERVER['SERVER_NAME'] = $_SERVER['HTTP_HOST'] = 'localhost'; $_SERVER['REMOTE_
 $sito = getenv('STANDOUT_SITE') ?: '/home/claude/standout';
 require_once $sito . '/lib/bootstrap.php';
 require_once $sito . '/lib/security_core.php';
+require_once $sito . '/lib/piano_ripete.php';
 date_default_timezone_set('Europe/Rome');
 
 define('GOLD_OGGI', date('Y-m-d'));
@@ -46,9 +47,9 @@ function esegui(int $uid, string $nome, array $sc): array {
         $ids[$p['k']] = (int)sec_insert_id();
     }
     foreach ($sc['obiettivi'] as $k => $g) {
-        $g += ['attivo' => 1, 'min' => 0, 'bloccato' => 0, 'tipo' => 'plain', 'prio' => 'should', 'inizio' => null, 'scad' => null, 'since' => null];
-        sec_q("INSERT INTO plan_goals (user_id, project_id, active, minutes, locked, kind, priority, start_date, deadline, since) VALUES (?,?,?,?,?,?,?,?,?,?)",
-              [$uid, $ids[$k], $g['attivo'], $g['min'], $g['bloccato'], $g['tipo'], $g['prio'], $g['inizio'], $g['scad'], $g['since']], 'iiiiisssss');
+        $g += ['attivo' => 1, 'min' => 0, 'bloccato' => 0, 'tipo' => 'plain', 'prio' => 'should', 'inizio' => null, 'scad' => null, 'since' => null, 'sett' => null, 'fino' => null, 'salta' => null];
+        sec_q("INSERT INTO plan_goals (user_id, project_id, active, minutes, locked, kind, priority, start_date, deadline, since, week_minutes, repeat_until, repeat_skip) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              [$uid, $ids[$k], $g['attivo'], $g['min'], $g['bloccato'], $g['tipo'], $g['prio'], $g['inizio'], $g['scad'], $g['since'], $g['sett'], $g['fino'], $g['salta']], 'iiiiissssssss');
     }
     foreach ($sc['sessioni'] ?? [] as $s) {   // [chiave, giorno, minuti]
         $ini = $s[1] . ' 10:00:00';
@@ -83,7 +84,8 @@ function esegui(int $uid, string $nome, array $sc): array {
     $obi = [];
     foreach (pn_obiettivi($uid) as $pid => $o) {
         $obi[$chi[$pid]] = ['active' => $o['active'], 'minutes' => $o['minutes'], 'locked' => $o['locked'], 'kind' => $o['kind'], 'priority' => $o['priority'],
-                            'start' => $o['start'], 'deadline' => $o['deadline'], 'since' => $o['since'], 'items' => $o['items'], 'unitMinutes' => $o['unit_minutes']];
+                            'start' => $o['start'], 'deadline' => $o['deadline'], 'since' => $o['since'], 'items' => $o['items'], 'unitMinutes' => $o['unit_minutes'],
+                            'week' => $o['week'], 'until' => $o['until'], 'skip' => $o['skip']];
     }
     $fatto = [];
     foreach (pn_fatto($uid, '2000-01-01') as $pid => $gg) $fatto[$chi[$pid]] = $gg;
@@ -138,6 +140,11 @@ $S['padre e figli'] = ['progetti' => [['k' => 'P'], ['k' => 'F1', 'padre' => 'P'
 $S['ogni giorno'] = ['progetti' => [['k' => 'A'], ['k' => 'D'], ['k' => 'E']],
                      'obiettivi' => ['A' => ['min' => 3000, 'tipo' => 'exam', 'scad' => giorno(25)], 'D' => ['min' => 30, 'tipo' => 'daily'], 'E' => ['min' => 20, 'tipo' => 'daily', 'inizio' => giorno(3), 'scad' => giorno(10)]],
                      'impostazioni' => ['wd' => 120, 'we' => 60]];
+$S['si ripete in certi giorni'] = ['progetti' => [['k' => 'A'], ['k' => 'D'], ['k' => 'E'], ['k' => 'P'], ['k' => 'F', 'padre' => 'P']],
+                     'obiettivi' => ['A' => ['min' => 3000, 'tipo' => 'exam', 'scad' => giorno(25), 'sett' => '50,0,0,0,0,0,30'], 'D' => ['min' => 50, 'tipo' => 'daily', 'sett' => '25,25,25,25,25,50,0', 'salta' => giorno(2)],
+                                     'E' => ['min' => 0, 'sett' => '0,0,90,0,0,0,0', 'fino' => giorno(16)], 'P' => ['min' => 900, 'scad' => giorno(30)], 'F' => ['min' => 0, 'sett' => '0,20,0,20,0,0,0']],
+                     'sessioni' => [['A', giorno(0), 20], ['A', giorno(-2), 100]], 'manuali' => [['A', giorno(7), 40], ['D', giorno(1), 15]], 'evidenziati' => [['D', giorno(3)], ['A', giorno(4)]],
+                     'impostazioni' => ['wd' => 120, 'we' => 60, 'riposo' => 7]];
 $S['giorni evidenziati'] = ['progetti' => [['k' => 'A'], ['k' => 'B']],
                             'obiettivi' => ['A' => ['min' => 1200, 'tipo' => 'course', 'scad' => giorno(30)], 'B' => ['min' => 900, 'tipo' => 'plain']],
                             'evidenziati' => [['A', giorno(2)], ['A', giorno(4)], ['A', giorno(5)], ['A', giorno(9)], ['A', giorno(12)], ['A', giorno(-3)], ['B', giorno(40)]],
@@ -207,6 +214,18 @@ for ($n = 1; $n <= 60; $n++) {
                            'buffer' => mt_rand(0, 3) === 0 ? mt_rand(1, 5) : 0, 'soglia' => [10, 15, 20, 30, 45][mt_rand(0, 4)], 'max' => mt_rand(1, 5), 'ripassi' => mt_rand(0, 2) === 0 ? 1 : 0, 'ov' => $ov];
     if (mt_rand(0, 5) === 0) $sc['radice'] = $keys[mt_rand(0, $tot - 1)];
     $S['a caso ' . $n] = $sc;
+}
+
+/* e gli stessi a caso, con una settimana scelta per qualche progetto */
+mt_srand(20261228);
+for ($n = 1; $n <= 40; $n++) {
+    $sc = $S['a caso ' . $n];
+    foreach ($sc['obiettivi'] as $k => $o) if (mt_rand(0, 1)) {
+        $w = []; for ($i = 0; $i < 7; $i++) $w[] = mt_rand(0, 2) ? mt_rand(1, 12) * 5 : 0;
+        if (!array_sum($w)) $w[0] = 25;
+        $sc['obiettivi'][$k] = ['sett' => implode(',', $w), 'fino' => mt_rand(0, 3) === 0 ? giorno(mt_rand(1, 40)) : null, 'salta' => mt_rand(0, 3) === 0 ? giorno(mt_rand(0, 5)) : null] + $o;
+    }
+    $S['a caso ' . $n . ', si ripete'] = $sc;
 }
 
 $out = [];

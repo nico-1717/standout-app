@@ -30,6 +30,7 @@ export function DateTimeField({
   testID,
   placeholder,
   clearable,
+  white,
 }: {
   kind: 'date' | 'time';
   value: string;
@@ -38,6 +39,8 @@ export function DateTimeField({
   testID: string;
   placeholder?: string;
   clearable?: boolean;
+  /** on the colour of a project: white, in any theme */
+  white?: boolean;
 }) {
   const th = useTheme();
   const { t } = useTranslation();
@@ -53,7 +56,7 @@ export function DateTimeField({
           value={current}
           mode={kind}
           display="compact"
-          themeVariant={th.scheme}
+          themeVariant={white ? 'dark' : th.scheme}
           onValueChange={(_, d) => d && onChange(out(d))}
         />
       ) : (
@@ -75,7 +78,7 @@ export function DateTimeField({
           }}
           style={{ paddingVertical: 6 }}
         >
-          <Text style={{ color: current ? th.text : th.text3, fontSize: 15 }}>
+          <Text style={{ color: white ? '#fff' : current ? th.text : th.text3, fontSize: 15 }}>
             {value || placeholder || '—'}
           </Text>
         </Pressable>
