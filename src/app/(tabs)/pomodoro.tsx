@@ -663,7 +663,13 @@ export default function PomodoroScreen() {
         <Pressable
           testID="pomodoro-history"
           accessibilityRole="button"
-          onPress={() => router.push('/pomodoro-history')}
+          onPress={() =>
+            // a session added there starts from the project chosen here
+            router.push({
+              pathname: '/pomodoro-history',
+              params: shownProject ? { timer: shownProject } : {},
+            })
+          }
           style={[
             styles.pill,
             {
@@ -833,6 +839,8 @@ export default function PomodoroScreen() {
             onPress={() => {
               services.pomodoro.dismissNotice(notice.uuid);
               changed();
+              // its times are our guess: straight to correcting them, as on the website
+              router.push({ pathname: '/pomodoro-history', params: { edit: notice.uuid } });
             }}
           >
             <Card style={{ padding: 14, backgroundColor: th.orangeSoft }}>

@@ -54,6 +54,8 @@ export interface Insights {
   week: { day: string; n: number; secs: number }[];
   month: Record<string, { n: number; secs: number }>;
   topHour: number | null;
+  /** seconds started in each hour of the day, last 90 days */
+  hours: number[];
   streak: number;
   weekProject: { uuid: string; secs: number } | null;
   /** oggi diviso per progetto (la torta), dal più lungo; `uuid` null = senza progetto */
@@ -434,6 +436,7 @@ export class PomodoroRepo {
       week,
       month,
       topHour: peak > 0 ? hours.indexOf(peak) : null,
+      hours,
       streak,
       weekProject: top ? { uuid: top[0], secs: top[1] } : null,
       todayProjects: split(today),
@@ -549,6 +552,22 @@ export class PomodoroRepo {
       project_uuid: input.projectUuid ?? null,
       status: 'archiviato',
       is_manual: 1,
+    });
+    return true;
+  }
+
+  /** «Reset»: a corrected session goes back to what it was, measured times (with their seconds) and origin included. */
+  restore(s: Session): boolean {
+    const now = this.get(s.uuid);
+    if (!now || s.end_time === null) return false;
+    this.patch(s.uuid, {
+      start_time: s.start_time,
+      end_time: s.end_time,
+      duration_seconds: s.duration_seconds,
+      planned_duration_min: s.planned_duration_min,
+      project_uuid: s.project_uuid,
+      status: s.status,
+      is_manual: s.is_manual,
     });
     return true;
   }

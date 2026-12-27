@@ -666,7 +666,10 @@ export function SubProjects(p: {
         onGoPomodoros={() =>
           router.push({
             pathname: '/pomodoro-history',
-            params: { project: picked.length === 1 ? (picked[0] ?? p.parent.uuid) : p.parent.uuid },
+            params:
+              picked.length > 1
+                ? { projects: picked.join(',') }
+                : { project: picked[0] ?? p.parent.uuid },
           })
         }
       />
