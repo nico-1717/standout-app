@@ -4,7 +4,9 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
+import { DeckProjectAsk, notNow } from '@/features/flashcards/DeckProjectAsk';
 import { FavoritesRow } from '@/features/flashcards/FavoritesRow';
+import type { NamedDeck } from '@/features/flashcards/focusTime';
 import { favDeckId, favoritesSource } from '@/features/flashcards/deckSource';
 import { useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
@@ -62,6 +64,7 @@ export default function FlashcardsScreen() {
 
   const [scope, setScope] = useState<DeckScope>('active');
   const [query, setQuery] = useState('');
+  const [homeless, setHomeless] = useState<NamedDeck[]>([]);
   const [inCards, setInCards] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -122,6 +125,8 @@ export default function FlashcardsScreen() {
     const id = services.flashcards.createDeck({ name, parent });
     if (!id) return false;
     if (parent && !expanded.has(parent)) setExpanded(new Set(expanded).add(parent));
+    // a new main deck has no project yet: asked right away (a sub-deck follows its parent)
+    if (!parent && services.projects.all().length) setHomeless([{ uuid: id, name: name.trim() }]);
     changed();
     return true;
   };
@@ -774,6 +779,17 @@ export default function FlashcardsScreen() {
           name={decks.find((d) => d.uuid === popup!.id)?.name ?? ''}
           k={popupOf}
           onClose={() => setPopup(null)}
+        />
+      ) : null}
+      {homeless.length ? (
+        <DeckProjectAsk
+          services={services}
+          decks={homeless}
+          onDone={(linked) => {
+            notNow(homeless);
+            setHomeless([]);
+            if (linked) changed();
+          }}
         />
       ) : null}
     </View>

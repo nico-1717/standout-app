@@ -76,7 +76,7 @@ export const pickPrefs = {
     const picked = (getState(db, RECENT) ?? '').split(',').filter(Boolean);
     const worked = db
       .all<{ u: string }>(
-        `SELECT project_uuid AS u FROM pomodoro_sessions WHERE project_uuid IS NOT NULL
+        `SELECT project_uuid AS u FROM pomodoro_sessions WHERE project_uuid IS NOT NULL AND mode <> 2
          GROUP BY project_uuid ORDER BY MAX(start_time) DESC LIMIT 12`,
       )
       .map((r) => r.u);

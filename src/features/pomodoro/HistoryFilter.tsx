@@ -197,6 +197,7 @@ export function FilterSheet({
             ['any', t('pomodoro.st_qualsiasi')],
             ['timer', t('pomodoro.st_timer')],
             ['stopwatch', t('pomodoro.st_crono')],
+            ['cards', t('pomodoro.st_flash')],
             ['hand', t('pomodoro.st_a_mano')],
           ]}
         />

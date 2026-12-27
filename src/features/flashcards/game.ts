@@ -21,6 +21,7 @@ import {
   reviewDepthSql,
 } from './levels';
 import { dayOf, isDue } from './due';
+import { markFocus } from './focusTime';
 import { cardPoints, daysSince, isLate, KNOWLEDGE_POINTS } from './knowledge';
 import { localToday } from '@/features/tasks/groups';
 import { stamp } from './study';
@@ -2166,6 +2167,8 @@ export class GameRepo {
       },
       this.clock(),
     );
+    // the time of a game is focused time of the deck's project
+    markFocus(this.db, latest.uuid, this.clock());
   }
 
   /* ---------------- voti ---------------- */

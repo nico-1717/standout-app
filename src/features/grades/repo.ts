@@ -144,7 +144,7 @@ export class GradesRepo {
     );
     return exams.map((x) => {
       const s = this.db.all<{ n: number; secs: number }>(
-        `SELECT COUNT(*) AS n, COALESCE(SUM(duration_seconds), 0) AS secs
+        `SELECT COALESCE(SUM(mode <> 2), 0) AS n, COALESCE(SUM(duration_seconds), 0) AS secs
            FROM pomodoro_sessions
           WHERE end_time IS NOT NULL AND project_uuid IN (
             SELECT p.uuid FROM projects p

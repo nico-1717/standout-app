@@ -15,7 +15,7 @@ export type ImportSession = {
   /** «AAAA-MM-GG HH:MM:SS» */
   start: string;
   dur: number;
-  mode: 0 | 1;
+  mode: 0 | 1 | 2;
   listKey: string;
   titleKey: string;
 };
@@ -348,9 +348,10 @@ function detectDurUnit(
   return hm > 0 && hm > ms * 2 ? 'hm' : 'ms';
 }
 
-/** 1 = cronometro, 0 = pomodoro/timer. */
-export function parseMode(raw: string): 0 | 1 {
+/** 1 = cronometro, 2 = tempo giocato con le flashcard, 0 = pomodoro/timer. */
+export function parseMode(raw: string): 0 | 1 | 2 {
   const n = norm(raw);
+  if (n.includes('flashcard')) return 2;
   return ['stopwatch', 'cronometro', 'crono', 'chrono', 'countup', 'freetimer', 'manual'].some(
     (k) => n.includes(k),
   )

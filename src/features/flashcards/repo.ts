@@ -18,6 +18,7 @@ import {
 } from './logic';
 import { searchCardRows, type CardHit } from './cardSearch';
 import { plainText } from './cardList';
+import { decksWithoutProject, markOrphans, type NamedDeck } from './focusTime';
 import { handOver, neverSent, placeAfter } from './restructure';
 import { dropCardDependents } from './study';
 
@@ -710,6 +711,11 @@ export class FlashcardsRepo {
     );
   }
 
+  /** The decks of a study game that have no project, to ask for one. */
+  withoutProject(game: string): NamedDeck[] {
+    return decksWithoutProject(this.db, game);
+  }
+
   /** Il progetto a cui è collegato un mazzo (solo lui, non i suoi rami), o null. */
   linkedProject(deckUuid: string): string | null {
     return (
@@ -727,11 +733,13 @@ export class FlashcardsRepo {
   deckLinkConflict(
     deckUuid: string,
     projectUuid: string,
+    overChildren = false,
   ): { kind: 'self' | 'parent' | 'child'; deck: string; project: string } | null {
     const all = this.decks();
     const byId = new Map(all.map((d) => [d.uuid, d]));
     const kind = new Map<string, 'self' | 'parent' | 'child'>();
-    for (const id of deckBranch(all, deckUuid)) kind.set(id, id === deckUuid ? 'self' : 'child');
+    for (const id of overChildren ? [deckUuid] : deckBranch(all, deckUuid))
+      kind.set(id, id === deckUuid ? 'self' : 'child');
     for (let cur = byId.get(deckUuid)?.parent_uuid ?? null, g = 0; cur && g < 100; g++) {
       kind.set(cur, 'parent');
       cur = byId.get(cur)?.parent_uuid ?? null;
@@ -752,9 +760,16 @@ export class FlashcardsRepo {
   }
 
   /** Collega un mazzo a un progetto (o scollega con null). Uno solo per progetto: la riga di prima se ne va. Ritorna false se non si può. */
-  linkDeck(projectUuid: string, deckUuid: string | null): boolean {
-    if (deckUuid !== null && (!this.deck(deckUuid) || this.deckLinkBlocked(deckUuid, projectUuid)))
-      return false;
+  linkDeck(
+    projectUuid: string,
+    deckUuid: string | null,
+    /** a sub-deck linked elsewhere does not block: it keeps its own project (the nearest link wins) */
+    { overChildren = false }: { overChildren?: boolean } = {},
+  ): boolean {
+    if (deckUuid !== null) {
+      const c = this.deckLinkConflict(deckUuid, projectUuid, overChildren);
+      if (!this.deck(deckUuid) || c) return false;
+    }
     const now = this.clock();
     this.db.transaction(() => {
       for (const r of this.db.all<{ uuid: string }>(
@@ -783,6 +798,8 @@ export class FlashcardsRepo {
         },
         now,
       );
+      // the time played when it had no project is this project's now
+      markOrphans(this.db, now);
     });
     return true;
   }

@@ -29,7 +29,8 @@ function clean(r: Session | undefined): Session | null {
   const planned = r.planned_duration_min === null ? null : num(r.planned_duration_min, 0);
   return {
     ...r,
-    mode: num(r.mode, 0) === 1 ? 1 : 0,
+    // 2 = the time played with the flashcards (features/flashcards/focusTime.ts)
+    mode: [1, 2].includes(num(r.mode, 0)) ? num(r.mode, 0) : 0,
     duration_seconds: Math.max(0, num(r.duration_seconds, 0)),
     planned_duration_min: planned !== null && planned > 0 ? planned : null,
     is_manual: num(r.is_manual, 0),
@@ -94,17 +95,17 @@ export class PomodoroRepo {
   lastCompleted(): Session | null {
     const last = clean(
       this.db.all<Session>(
-        `SELECT ${COLS} FROM pomodoro_sessions ORDER BY start_time DESC, uuid DESC LIMIT 1`,
+        `SELECT ${COLS} FROM pomodoro_sessions WHERE mode <> 2 ORDER BY start_time DESC, uuid DESC LIMIT 1`,
       )[0],
     );
     return last && last.status === 'completato' ? last : null;
   }
 
-  /** The most recent session, open or closed: its project is the one to go on with. */
+  /** The most recent session of the timer (not of the flashcards), open or closed: its project is the one to go on with. */
   latest(): Session | null {
     return clean(
       this.db.all<Session>(
-        `SELECT ${COLS} FROM pomodoro_sessions ORDER BY start_time DESC, uuid DESC LIMIT 1`,
+        `SELECT ${COLS} FROM pomodoro_sessions WHERE mode <> 2 ORDER BY start_time DESC, uuid DESC LIMIT 1`,
       )[0],
     );
   }
@@ -113,7 +114,7 @@ export class PomodoroRepo {
   recentProjects(limit = 4): { uuid: string; minutes: number | null }[] {
     const out = new Map<string, number | null>();
     for (const s of this.db.all<Session>(
-      `SELECT ${COLS} FROM pomodoro_sessions WHERE project_uuid IN (SELECT uuid FROM projects) ORDER BY start_time DESC LIMIT 200`,
+      `SELECT ${COLS} FROM pomodoro_sessions WHERE mode <> 2 AND project_uuid IN (SELECT uuid FROM projects) ORDER BY start_time DESC LIMIT 200`,
     )) {
       const p = s.project_uuid!;
       if (!out.has(p) && out.size >= limit) continue;
@@ -474,7 +475,7 @@ export class PomodoroRepo {
    * chiuse e segnate manuali. Tutte in una transazione. Torna quante ne ha scritte.
    */
   addImported(
-    rows: { start: string; dur: number; mode: 0 | 1; projectUuid: string | null }[],
+    rows: { start: string; dur: number; mode: 0 | 1 | 2; projectUuid: string | null }[],
   ): number {
     let n = 0;
     this.db.transaction(() => {

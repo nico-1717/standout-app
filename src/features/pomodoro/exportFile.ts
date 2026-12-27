@@ -71,7 +71,7 @@ export function exportRows(db: SqlDb): ExportRow[] {
       r.start_time.slice(0, 10),
       minute(start),
       minute(end),
-      r.mode === 1 ? 'Stopwatch' : 'Pomo',
+      r.mode === 1 ? 'Stopwatch' : r.mode === 2 ? 'Flashcards' : 'Pomo',
       name,
       fmtHms(sec),
       r.proj_name === null ? '/' : 'Task',

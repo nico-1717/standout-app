@@ -96,6 +96,35 @@ test('formatDuration', () => {
   expect(formatDuration(3725)).toBe('1:02:05');
 });
 
+describe('a deck without a project', () => {
+  test('the game asks which one; the choice links the deck and the window goes away', async () => {
+    const s = started();
+    const polimi = s.projects.create({ name: 'Polimi' })!;
+    mockParams = { game: s.game };
+    await render(wrap(<GameScreen />));
+    expect(screen.getByTestId('deck-project-note')).toHaveTextContent(/Maths/);
+    await fireEvent.press(screen.getAllByTestId(`project-pick-${polimi}`)[0]!);
+    expect(screen.queryByTestId('deck-project-ask')).toBeNull();
+    const linked = s.flashcards.linkedProject(s.deck)!;
+    expect(s.projects.get(linked)).toMatchObject({ name: 'Flashcards', parent_uuid: polimi });
+  });
+
+  test('closed, it does not ask again; with no projects at all it never asks', async () => {
+    const s = started();
+    mockParams = { game: s.game };
+    const view = await render(wrap(<GameScreen />));
+    expect(screen.queryByTestId('deck-project-ask')).toBeNull();
+    await view.unmount();
+    s.projects.create({ name: 'Polimi' });
+    const again = await render(wrap(<GameScreen />));
+    await fireEvent.press(screen.getByTestId('project-sheet-close'));
+    expect(screen.queryByTestId('deck-project-ask')).toBeNull();
+    await again.unmount();
+    await render(wrap(<GameScreen />));
+    expect(screen.queryByTestId('deck-project-ask')).toBeNull();
+  });
+});
+
 describe('game setup', () => {
   test('nothing to play: Play is off and says so; with cards, it starts and opens the game', async () => {
     const { flashcards, games } = setup();

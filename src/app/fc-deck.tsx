@@ -84,7 +84,7 @@ import { cardImageUrl, exampleImageUrl, vocabImageUrl } from '@/features/flashca
 import { pdfLook } from '@/features/flashcards/pdfLook';
 import { FLAG_SVGS } from '@/features/languages/flagSvgs';
 import { OptionMenu } from '@/features/flashcards/OptionMenu';
-import { CONFLICT_KEY } from '@/features/flashcards/ProjectDeckCard';
+import { linkDeckInto } from '@/features/flashcards/focusTime';
 import { Sheet } from '@/features/habits/Sheet';
 import { habitsTheme } from '@/features/habits/habitsTheme';
 import { GRAB_MS } from '@/features/projects/dragLogic';
@@ -208,7 +208,6 @@ export default function DeckScreen() {
   const [linkOpen, setLinkOpen] = useState(false);
   const [menu, setMenu] = useState<'level' | 'sort' | null>(null);
   const ht = useMemo(() => habitsTheme(th.scheme, undefined, th.style), [th.scheme, th.style]);
-  const [linkProblem, setLinkProblem] = useState<string | null>(null);
   // language categories: the + adds a word here, «insert» pastes a list of words
   const [pasting, setPasting] = useState(false);
   // «Add many cards at once» from the new word page: it goes back here and the import sheet opens
@@ -577,18 +576,8 @@ export default function DeckScreen() {
   };
   const chipText = { color: '#fff', fontSize: 11, fontWeight: '800' as const };
   const pickProject = (uuid: string | null) => {
-    if (!uuid) return;
-    const c = services.flashcards.deckLinkConflict(id, uuid);
-    if (c) {
-      setLinkProblem(
-        t(CONFLICT_KEY[c.kind], {
-          materia: map.get(c.deck)?.name ?? '',
-          progetto: services.projects.get(c.project)?.name ?? '',
-        }),
-      );
-      return;
-    }
-    if (services.flashcards.linkDeck(uuid, id)) {
+    // as on the website: the project's «Flashcards» sub-project is the one that gets the deck
+    if (uuid && linkDeckInto(services, id, uuid)) {
       changed();
       setLinkOpen(false);
     }
@@ -1247,7 +1236,6 @@ export default function DeckScreen() {
                     testID="fcd-project-link"
                     accessibilityRole="button"
                     onPress={() => {
-                      setLinkProblem(null);
                       setLinkOpen(true);
                     }}
                     style={{
@@ -2575,13 +2563,6 @@ export default function DeckScreen() {
             projects={services.projects.all()}
             value={null}
             noneLabel={false}
-            note={
-              linkProblem ? (
-                <Text testID="fcd-link-problem" style={{ color: '#FF3B30', paddingBottom: 6 }}>
-                  {linkProblem}
-                </Text>
-              ) : null
-            }
             onPick={pickProject}
             onClose={() => setLinkOpen(false)}
           />

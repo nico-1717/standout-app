@@ -61,7 +61,7 @@ export function studyToday(db: SqlDb, date: string): StudyBlock[] {
   const marks = blocks.map(() => '?').join(',');
   const topics = db.all<TopicRow>(
     `SELECT p.uuid, p.name, p.color, p.study_event_uuid, p.study_ripasso_di_uuid, p.study_pomodori_stimati,
-            (SELECT COUNT(*) FROM pomodoro_sessions s WHERE s.project_uuid = p.uuid AND s.end_time IS NOT NULL) AS done
+            (SELECT COUNT(*) FROM pomodoro_sessions s WHERE s.project_uuid = p.uuid AND s.end_time IS NOT NULL AND s.mode <> 2) AS done
        FROM projects p
       WHERE p.study_event_uuid IN (${marks}) AND p.status <> 'completed'
         AND p.study_start <= ? AND COALESCE(p.study_end, p.study_start) >= ?

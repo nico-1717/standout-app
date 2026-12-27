@@ -47,7 +47,7 @@ export interface Filters {
   /** 'all', 'none' (no project) or the uuid of a project (its sub-projects are in too) */
   project: string;
   length: 'any' | 'u30' | 'mid' | 'o60';
-  how: 'any' | 'timer' | 'stopwatch' | 'hand';
+  how: 'any' | 'timer' | 'stopwatch' | 'cards' | 'hand';
 }
 export const NO_FILTERS: Filters = {
   when: 'all',
@@ -100,7 +100,8 @@ export function applyFilters(
     if (f.length === 'o60' && m <= 60) return false;
     if (f.how === 'hand' && s.is_manual !== 1) return false;
     if (f.how === 'stopwatch' && (s.is_manual === 1 || s.mode !== 1)) return false;
-    if (f.how === 'timer' && (s.is_manual === 1 || s.mode === 1)) return false;
+    if (f.how === 'timer' && (s.is_manual === 1 || s.mode !== 0)) return false;
+    if (f.how === 'cards' && (s.is_manual === 1 || s.mode !== 2)) return false;
     if (!q) return true;
     if (q.date && (g < q.date.from || g > q.date.to)) return false;
     if (q.length && (m < q.length.min || m > q.length.max)) return false;

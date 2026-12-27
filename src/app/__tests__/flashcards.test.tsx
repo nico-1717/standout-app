@@ -211,6 +211,27 @@ describe('categories list', () => {
     expect(screen.getByText('Optics')).toBeTruthy();
   });
 
+  test('a new main deck asks for its project at once; a sub-deck does not', async () => {
+    const { flashcards, projects } = setup();
+    const polimi = projects.create({ name: 'Polimi' })!;
+    const view = await render(wrap(<FlashcardsScreen />));
+    await fireEvent.changeText(screen.getByTestId('fc-new'), 'Physics');
+    await fireEvent.press(screen.getByTestId('fc-new-add'));
+    expect(screen.getByTestId('deck-project-note')).toHaveTextContent(/Physics/);
+    await fireEvent.press(screen.getAllByTestId(`project-pick-${polimi}`)[0]!);
+    expect(screen.queryByTestId('deck-project-ask')).toBeNull();
+    const deck = flashcards.decks()[0]!.uuid;
+    expect(projects.get(flashcards.linkedProject(deck)!)).toMatchObject({
+      name: 'Flashcards',
+      parent_uuid: polimi,
+    });
+    await view.rerender(wrap(<FlashcardsScreen />));
+    await fireEvent.press(screen.getByTestId(`fc-add-${deck}`));
+    await fireEvent.changeText(screen.getByTestId('fc-sub-input'), 'Optics');
+    await fireEvent(screen.getByTestId('fc-sub-input'), 'submitEditing');
+    expect(screen.queryByTestId('deck-project-ask')).toBeNull();
+  });
+
   test('toggle hides children; archive tab shows archived branch; search finds with path', async () => {
     const { flashcards } = setup();
     const a = flashcards.createDeck({ name: 'Maths' })!;

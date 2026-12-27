@@ -133,7 +133,9 @@ export function makeWords(t: TFunction, lang: string, today: string, projects: P
         ? t('pomodoro.st_timer')
         : f.how === 'stopwatch'
           ? t('pomodoro.st_crono')
-          : t('pomodoro.st_a_mano'),
+          : f.how === 'cards'
+            ? t('pomodoro.st_flash')
+            : t('pomodoro.st_a_mano'),
     hours: hoursText,
     span: (start, length) => `${clock(start)} – ${clock(start + length)}`,
   };

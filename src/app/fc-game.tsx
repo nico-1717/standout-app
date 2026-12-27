@@ -53,6 +53,8 @@ import {
   type VoiceSpec,
 } from '@/features/flashcards/gameKit';
 import { playSound, releaseSounds, type SoundName } from '@/features/flashcards/gameSounds';
+import { askLater, DeckProjectAsk, notNow } from '@/features/flashcards/DeckProjectAsk';
+import type { NamedDeck } from '@/features/flashcards/focusTime';
 import { BossSheet, type BossControl } from '@/features/flashcards/juice/BossSheet';
 import { bossCards, type BossCard } from '@/features/flashcards/juice/bossCards';
 import { CheckpointSheet, type RecordLine } from '@/features/flashcards/juice/CheckpointSheet';
@@ -207,6 +209,10 @@ export default function GameScreen() {
   // carte aggiunte al mazzo dopo l'avvio: alla ripresa si chiede se giocare anche quelle (nc=1 = già risposto)
   const [added, setAdded] = useState<string[]>(() =>
     kit && game && params.nc !== '1' ? kit.games.newCards(game) : [],
+  );
+  // the decks of this game without a project: it is asked now, because the time played counts there
+  const [homeless, setHomeless] = useState<NamedDeck[]>(() =>
+    services && game ? askLater(services.flashcards.withoutProject(game)) : [],
   );
   const [shown, setShown] = useState(false);
   /* a position with sub-cards shows them all, one under the other (the website's page per position): the card
@@ -1630,7 +1636,7 @@ export default function GameScreen() {
       <SwipeOverlay s={swA} />
       <SwipeOverlay s={swB} />
       <AutoReader
-        on={localPrefs.fcReadMode === 'auto' && !voiceOn && !ck}
+        on={localPrefs.fcReadMode === 'auto' && !voiceOn && !ck && !homeless.length}
         id={voiceKey}
         parts={voiceScript}
       />
@@ -1744,6 +1750,16 @@ export default function GameScreen() {
         onBoss={replayBoss}
         onClose={() => setErrorsRange(null)}
       />
+      {services && homeless.length ? (
+        <DeckProjectAsk
+          services={services}
+          decks={homeless}
+          onDone={() => {
+            notNow(homeless);
+            setHomeless([]);
+          }}
+        />
+      ) : null}
       <GameSettingsSheet
         visible={settingsOpen}
         vocab={kit.vocab}
