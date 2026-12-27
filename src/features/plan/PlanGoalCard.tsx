@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Pressable, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
@@ -9,6 +9,7 @@ import { Card } from '@/ui/kit';
 import { GOAL_KINDS, PRIORITIES, type Goal, type GoalKind, type Priority } from './engine';
 import { hours } from './format';
 import type { GoalInput } from './repo';
+import { Switch } from '@/ui/Switch';
 
 interface Draft {
   kind: GoalKind;

@@ -1,15 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  Switch,
-  Text,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { Alert, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import Svg, { Line } from 'react-native-svg';
@@ -73,6 +65,7 @@ import {
 } from '@/features/grades/ui';
 import { hoTheme } from '@/features/home/HomeKit';
 import { Card, Header } from '@/ui/kit';
+import { Switch } from '@/ui/Switch';
 
 const NO_COSTS: Costs = { exams: [], bands: [] };
 type Tab = 'done' | 'todo' | 'sim' | 'costo';

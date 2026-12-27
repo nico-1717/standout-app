@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Pressable, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
@@ -7,6 +7,7 @@ import { Card, SectionLabel } from '@/ui/kit';
 
 import { localToday, visibleTasks } from './groups';
 import type { TasksRepo } from './repo';
+import { Switch } from '@/ui/Switch';
 
 /**
  * Nella scheda di un progetto: l'interruttore «Attività» (`todo_enabled`) e, se è acceso, le attività collegate al progetto

@@ -1,5 +1,5 @@
 import { useRouter, type Href } from 'expo-router';
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -15,6 +15,7 @@ import { RemindersCard } from '@/features/reminders/RemindersCard';
 import { SyncBadge } from '@/ui/SyncBadge';
 import { BarEditor } from '@/features/settings/BarEditor';
 import { VOICE_LANGS } from '@/core/settings/localPrefs';
+import { Switch } from '@/ui/Switch';
 
 type NavItem = {
   id: string;

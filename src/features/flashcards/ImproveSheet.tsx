@@ -5,7 +5,7 @@
  * style and effort of the AI settings are used, so the card is written like the generated ones.
  */
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
@@ -16,6 +16,7 @@ import { habitsTheme } from '@/features/habits/habitsTheme';
 import { styleWire, type AiOptions } from './AiOptions';
 import { PanelChip } from './InsertSection';
 import { aiError } from './StudyAiPanel';
+import { Switch } from '@/ui/Switch';
 
 const QUICK = [
   ['precisa', 'fc.ibfai_chip_precisa', 'fc.ibfai_nota_precisa'],

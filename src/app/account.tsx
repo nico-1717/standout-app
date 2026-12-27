@@ -4,7 +4,7 @@ import * as Updates from 'expo-updates';
 import * as Sharing from 'expo-sharing';
 import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -15,6 +15,7 @@ import { AiUsageCard } from '@/features/account/AiUsageCard';
 import { Card, Field, Header, PrimaryButton, TextButton } from '@/ui/kit';
 
 import { legalUrl } from './register';
+import { Switch } from '@/ui/Switch';
 
 type Note = { kind: 'ok' | 'ko'; text: string } | null;
 

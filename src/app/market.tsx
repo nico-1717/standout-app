@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -24,6 +24,7 @@ import {
   useTrn,
   useUi,
 } from '@/features/market/MarketUi';
+import { Switch } from '@/ui/Switch';
 
 /**
  * Il negozio del Mercato (public/market/index.php): ricerca con suggerimenti, le pastiglie (tipo, materie, lingue),

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { cardShadow } from '@/ui/kit';
@@ -10,6 +10,7 @@ import type { HabitsTheme } from './habitsTheme';
 import type { Habit } from './logic';
 import { palette } from './presets';
 import { Sheet } from './Sheet';
+import { Switch } from '@/ui/Switch';
 
 export interface SettingsSheetProps {
   visible: boolean;

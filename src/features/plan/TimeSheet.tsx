@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, Switch, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Sheet } from '@/features/habits/Sheet';
@@ -8,6 +8,7 @@ import { PrimaryButton, TextButton } from '@/ui/kit';
 import { hours, weekdayName } from './format';
 import type { ResolvedSettings, StoredSettings } from './repo';
 import { Choices, HoursInput, Row, Stepper, usePlanTheme } from './ui';
+import { Switch } from '@/ui/Switch';
 
 /**
  * «Il tuo tempo»: ore libere nei giorni feriali e nel weekend (di base quelle misurate dai tuoi pomodori), giorno di riposo,

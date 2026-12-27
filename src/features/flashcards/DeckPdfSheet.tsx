@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
@@ -10,6 +10,7 @@ import { habitsTheme } from '@/features/habits/habitsTheme';
 import { CARD_SORTS, type CardSort } from './cardList';
 import type { PdfShow } from './deckPdf';
 import { LEVEL_COLORS, LEVELS, type Level } from './levels';
+import { Switch } from '@/ui/Switch';
 
 export interface PdfChoice {
   status: FcViewStatus;

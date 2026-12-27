@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
@@ -11,6 +11,7 @@ import { habitsTheme } from '@/features/habits/habitsTheme';
 import { CHECKPOINT_STEPS } from '../gameJuice';
 import type { GameKit } from '../gameKit';
 import { resolveVoiceLang } from '../voice/dicts';
+import { Switch } from '@/ui/Switch';
 
 type Hints = GameKit['hints'];
 type HintMode = Hints['meaning'];

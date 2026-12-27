@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -10,6 +10,7 @@ import { applyProgram, faculties, programList } from '@/features/grades/catalog'
 import type { GradeSettings } from '@/features/grades/logic';
 import { Pill, trimNum } from '@/features/grades/parts';
 import { Card, Field, Header, SectionLabel } from '@/ui/kit';
+import { Switch } from '@/ui/Switch';
 
 const HONORS = [30, 30.5, 31, 32];
 

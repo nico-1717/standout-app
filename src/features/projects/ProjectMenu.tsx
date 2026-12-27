@@ -6,7 +6,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -31,6 +30,7 @@ import { ProjectPicker } from './ProjectPicker';
 import { childrenOf, type Project } from './logic';
 import { isRichNote, noteText } from './notes';
 import { shortDate } from './pjFormat';
+import { Switch } from '@/ui/Switch';
 
 /** Le dodici tinte del sito (progetti.php, $prColorPalette). */
 export const SWATCHES = [

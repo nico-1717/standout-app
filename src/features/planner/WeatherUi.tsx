@@ -1,14 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  Linking,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  TextInput,
-  View,
-} from 'react-native';
+import { Linking, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
 
@@ -19,6 +10,7 @@ import type { PlannerTheme } from './plannerTheme';
 import { wxDuration, wxIconName, wxTagText, wxTone, wxUvKey, type WxTone } from './weather';
 import { wxSvg } from './weatherIcons';
 import { WxChart } from './WxChart';
+import { Switch } from '@/ui/Switch';
 
 /** I colori dei tag (planner_griglia.css): sfondo e testo per tinta; al buio lo sfondo è il testo diluito. */
 export function wxToneColors(pt: PlannerTheme, t: WxTone): { bg: string; fg: string } {

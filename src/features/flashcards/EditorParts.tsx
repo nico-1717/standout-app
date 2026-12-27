@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
-import { Pressable, Switch, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
 import { rgba } from '@/features/grades/ui';
 
 import { Glyph, type CatTones } from './deckUi';
+import { Switch } from '@/ui/Switch';
 
 /* The pieces shared by the card editors (study card, language word): the same look in both. */
 

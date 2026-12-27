@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, Pressable, ScrollView, Share, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -38,6 +38,7 @@ import {
   useTrn,
   useUi,
 } from '@/features/market/MarketUi';
+import { Switch } from '@/ui/Switch';
 
 /**
  * Offrire nel Mercato (public/market/sell.php): cosa → quale mazzo o quale PDF → i dettagli → prezzo (bloccato a 0 €),

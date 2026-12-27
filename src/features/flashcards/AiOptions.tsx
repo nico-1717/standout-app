@@ -5,7 +5,7 @@
  * style and effort are used by «Improve with AI», so an improved card is written the same way.
  */
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
@@ -13,6 +13,7 @@ import { Sheet } from '@/features/habits/Sheet';
 import { habitsTheme } from '@/features/habits/habitsTheme';
 
 import { PanelChip } from './InsertSection';
+import { Switch } from '@/ui/Switch';
 
 export const STYLE_FIELDS = {
   registro: ['auto', 'tecnico', 'discorsivo', 'misto'],

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, Switch, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { DateTimeField } from '@/ui/DateTimeField';
@@ -10,6 +10,7 @@ import { GOAL_KINDS, PRIORITIES, type Goal, type GoalKind, type Priority } from 
 import { hours } from './format';
 import type { GoalInput } from './repo';
 import { Choices, HoursInput, NumberField, Row, Stepper, usePlanTheme } from './ui';
+import { Switch } from '@/ui/Switch';
 
 interface Draft {
   kind: GoalKind;

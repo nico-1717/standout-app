@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -11,6 +11,7 @@ import { findGroup, groupExams } from '@/features/grades/logic';
 import { Pill, Stepper, trimNum } from '@/features/grades/parts';
 import { DateTimeField } from '@/ui/DateTimeField';
 import { Card, Field, Header, PrimaryButton, SectionLabel, TextButton } from '@/ui/kit';
+import { Switch } from '@/ui/Switch';
 
 const toNum = (s: string): number | null => {
   const n = parseFloat(s.replace(',', '.'));

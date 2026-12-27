@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Switch, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
@@ -7,6 +7,7 @@ import { useTheme } from '@/core/theme/ThemeProvider';
 import { Card, Field } from '@/ui/kit';
 
 import { validTime } from './plan';
+import { Switch } from '@/ui/Switch';
 
 /** Impostazioni › Promemoria: due interruttori e l'ora di quello delle abitudini. Restano su questo telefono. */
 export function RemindersCard() {

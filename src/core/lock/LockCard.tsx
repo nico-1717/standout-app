@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Switch, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
 import { Card, SectionLabel } from '@/ui/kit';
 
 import { useAppLock } from './AppLock';
+import { Switch } from '@/ui/Switch';
 
 /** Impostazioni › Sicurezza: il blocco con Face ID / impronta / codice. Spento di default. */
 export function LockCard() {

@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -17,6 +17,7 @@ import {
 } from '@/features/grades/logic';
 import { Pill, Stepper, trimNum } from '@/features/grades/parts';
 import { Card, Field, Header, PrimaryButton, SectionLabel, TextButton, bigNumber } from '@/ui/kit';
+import { Switch } from '@/ui/Switch';
 
 function GroupForm({
   group,

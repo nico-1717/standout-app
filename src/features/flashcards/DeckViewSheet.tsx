@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -7,6 +7,7 @@ import { useTheme } from '@/core/theme/ThemeProvider';
 import { FC_VIEW_STATUSES, type FcViewStatus } from '@/core/settings/localPrefs';
 
 import { Glyph } from './deckUi';
+import { Switch } from '@/ui/Switch';
 
 export const STATUS_LABELS: Record<FcViewStatus, string> = {
   all: 'fc.vis_tutte_carte',
