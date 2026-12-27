@@ -404,9 +404,12 @@ test('the save button always answers: with the autosave on and nothing new it sa
   expect(screen.queryByTestId('lw-dirty')).toBeNull();
   await fireEvent.press(screen.getByTestId('lw-save'));
   expect(screen.getByTestId('lw-last-saved')).toHaveTextContent('saving…');
+  // the wheel turns in the button, as on the website
+  expect(screen.getByTestId('lw-saving')).toBeTruthy();
   await waitFor(() =>
     expect(screen.getByTestId('lw-last-saved')).toHaveTextContent(/^\d\d:\d\d:\d\d$/),
   );
+  expect(screen.queryByTestId('lw-saving')).toBeNull();
 });
 
 describe('New word page (insert mode, as the website)', () => {

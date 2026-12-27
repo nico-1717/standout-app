@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
+import { Alert, Animated, Easing, Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import * as ExpoRouter from 'expo-router';
 
@@ -144,14 +144,48 @@ export function BarIcon({
   );
 }
 
-/** How long «saving…» stays in sight after a tap: on the phone the save itself takes no time. */
-const SAVING_MS = 450;
+/** How long the save is in sight, one turn of the little wheel: on the phone the save itself takes no time. */
+const SAVING_MS = 700;
+
+/** The little wheel that takes the place of the icon while saving (.ns-spin): one turn every 0.7 seconds. */
+function Wheel({ testID }: { testID: string }) {
+  const [turn] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    const spin = Animated.loop(
+      Animated.timing(turn, {
+        toValue: 1,
+        duration: SAVING_MS,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    );
+    spin.start();
+    return () => spin.stop();
+  }, [turn]);
+  return (
+    <Animated.View
+      testID={testID}
+      style={{
+        width: 16,
+        height: 16,
+        borderRadius: 8,
+        borderWidth: 2.2,
+        borderColor: 'rgba(255,255,255,.35)',
+        borderTopColor: '#fff',
+        transform: [
+          { rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) },
+        ],
+      }}
+    />
+  );
+}
 
 /**
  * La pastiglia del salvataggio, uguale per la carta e per l'esempio: l'interruttore «salva da solo» con l'ora dell'ultimo
  * salvataggio, e il tasto verde (col pallino arancione quando c'è qualcosa da salvare). I testID partono da `prefix`.
  * As on the website (fc_autosave_bar.js) the button always answers a tap: it saves even when the autosave already did
- * (Nico: «it doesn't take my click»), says «saving…», then the time with the seconds.
+ * (Nico: «it doesn't take my click»), shows the wheel and «saving…», then the time with the seconds.
+ * A save made by the autosave shows them too.
  */
 export function SaveBox({
   prefix,
@@ -171,6 +205,12 @@ export function SaveBox({
   const th = useTheme();
   const { t } = useTranslation();
   const [saving, setSaving] = useState(false);
+  // a new time is a save just made, whoever asked for it
+  const [seen, setSeen] = useState(savedAt);
+  if (savedAt !== seen) {
+    setSeen(savedAt);
+    if (savedAt) setSaving(true);
+  }
   useEffect(() => {
     if (!saving) return;
     const timer = setTimeout(() => setSaving(false), SAVING_MS);
@@ -250,10 +290,15 @@ export function SaveBox({
           alignItems: 'center',
           justifyContent: 'center',
           backgroundColor: th.green,
+          opacity: saving ? 0.55 : 1,
           transform: [{ scale: pressed ? 0.92 : 1 }],
         })}
       >
-        <Glyph name="save" size={18} color="#fff" stroke={2.2} />
+        {saving ? (
+          <Wheel testID={`${prefix}-saving`} />
+        ) : (
+          <Glyph name="save" size={18} color="#fff" stroke={2.2} />
+        )}
         {dirty ? (
           <View
             testID={`${prefix}-dirty`}
