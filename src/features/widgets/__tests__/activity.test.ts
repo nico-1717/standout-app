@@ -1,7 +1,7 @@
 import { DONE_SHOWN_MS, pomodoroActivityProps as propsOf } from '../activity';
 import type { Session } from '@/features/pomodoro/logic';
 import { stamp } from '@/features/pomodoro/logic';
-import type { CurrentBreak } from '@/features/pomodoro/settings';
+import { DEFAULT_POMODORO_SETTINGS, type CurrentBreak } from '@/features/pomodoro/settings';
 
 const START = new Date(2026, 10, 18, 9, 0, 0);
 const base: Session = {
@@ -24,7 +24,7 @@ const pomodoroActivityProps = (
   done: Session | null = null,
 ) =>
   propsOf(
-    { active, done, settings: { current_break: brk, last_break_duration_min: 5 } },
+    { active, done, settings: { ...DEFAULT_POMODORO_SETTINGS, current_break: brk } },
     (id) => (id === 'lc' ? { name: 'LeetCode', color: '#ff9500' } : null),
     now,
   );

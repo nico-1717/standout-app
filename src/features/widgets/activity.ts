@@ -6,7 +6,7 @@ import { endMs } from '@/features/pomodoro/control';
 import { clock, elapsedSeconds, human, remainingSeconds, stampMs } from '@/features/pomodoro/logic';
 import { zeroMs } from '@/features/pomodoro/notes';
 import type { PomodoroRepo } from '@/features/pomodoro/repo';
-import type { PomodoroSettings } from '@/features/pomodoro/settings';
+import { lengthsFor, type PomodoroSettings } from '@/features/pomodoro/settings';
 
 import { pomodoroActivity } from './widgets';
 
@@ -61,7 +61,7 @@ export function pomodoroActivityProps(
   st: {
     active: ReturnType<PomodoroRepo['active']>;
     done: ReturnType<PomodoroRepo['lastCompleted']>;
-    settings: Pick<PomodoroSettings, 'current_break' | 'last_break_duration_min'>;
+    settings: PomodoroSettings;
   },
   projectOf: (id: string | null) => ActivityProject | null,
   nowMs: number,
@@ -70,7 +70,9 @@ export function pomodoroActivityProps(
   const brk = settings.current_break;
   const words = {
     add: i18n.t('pomodoro.la_aggiungi'),
-    pause: i18n.t('pomodoro.la_pausa', { n: settings.last_break_duration_min }),
+    pause: i18n.t('pomodoro.la_pausa', {
+      n: lengthsFor(settings, (session ?? st.done)?.project_uuid ?? null)[1],
+    }),
     start: i18n.t('pomodoro.la_inizia'),
     ready: i18n.t('pomodoro.la_pronto'),
   };

@@ -1,6 +1,6 @@
 import { elapsedSeconds, remainingSeconds, stamp, stampMs, type Session } from './logic';
 import type { PomodoroRepo } from './repo';
-import type { CurrentBreak, PomodoroSettings } from './settings';
+import { lengthsFor, type CurrentBreak, type PomodoroSettings } from './settings';
 
 /** What the buttons of the notifications and of the Live Activity can do. */
 export const ACTIONS = [
@@ -14,6 +14,7 @@ export const ACTIONS = [
   'start',
   'breakmore',
   'breakend',
+  'goal',
 ] as const;
 export type PomodoroAction = (typeof ACTIONS)[number];
 
@@ -66,10 +67,14 @@ export function runAction(d: ControlDeps, action: PomodoroAction, about: string)
   const over = done?.uuid === about ? done : null;
   const myBreak = brk?.start_time === about ? brk : null;
 
-  const takeBreak = () => {
-    const min = d.settings().last_break_duration_min;
-    d.update({ current_break: newBreak(min, now) });
-    return true;
+  /** a timer on the project studied last, as long as that project wants */
+  const startLast = () => {
+    const project = repo.latest()?.project_uuid ?? null;
+    return !!repo.start({
+      mode: 0,
+      plannedMin: lengthsFor(d.settings(), project)[0],
+      projectUuid: project,
+    });
   };
 
   switch (action) {
@@ -92,16 +97,12 @@ export function runAction(d: ControlDeps, action: PomodoroAction, about: string)
     case 'break':
       if (!over || brk) return settled;
       repo.archive(over.uuid);
-      return takeBreak();
+      d.update({ current_break: newBreak(lengthsFor(d.settings(), over.project_uuid)[1], now) });
+      return true;
     case 'start': {
       if (!myBreak || active) return settled;
       d.update({ current_break: null });
-      const last = repo.latest();
-      repo.start({
-        mode: 0,
-        plannedMin: d.settings().last_pomodoro_duration_min,
-        projectUuid: last?.project_uuid ?? null,
-      });
+      startLast();
       return true;
     }
     case 'breakmore': {
@@ -120,6 +121,11 @@ export function runAction(d: ControlDeps, action: PomodoroAction, about: string)
       if (!myBreak) return settled;
       d.update({ current_break: null });
       return true;
+    case 'goal':
+      // the reminder of the daily goal: it is about a day, and it is worth only on that day
+      if (active || brk || about !== stamp(now).slice(0, 10)) return settled;
+      if (done) repo.archive(done.uuid);
+      return startLast() || settled;
   }
 }
 

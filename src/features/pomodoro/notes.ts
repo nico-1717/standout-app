@@ -1,13 +1,14 @@
 import type { PomodoroAction } from './control';
 import { endMs } from './control';
-import { elapsedSeconds, human, stamp, stampMs, type Session } from './logic';
-import type { CurrentBreak } from './settings';
+import { elapsedSeconds, human, remainingSeconds, stamp, stampMs, type Session } from './logic';
+import { shortMinutes } from './pageLogic';
+import type { CurrentBreak, PomodoroPrefs } from './settings';
 
 /**
  * The notifications of the Pomodoro, decided only from what is running now: no database and no phone here. The phone side
  * (alarm.ts) makes what is scheduled equal to this list after every change.
  */
-export type NoteKind = 'end' | 'still' | 'break' | 'paused' | 'watch';
+export type NoteKind = 'end' | 'still' | 'break' | 'paused' | 'watch' | 'goal';
 
 export interface PomodoroNote {
   /** always starts with «pomodoro-», so that the reminders leave it alone */
@@ -16,7 +17,7 @@ export interface PomodoroNote {
   at: number;
   title: string;
   body: string;
-  /** the session, or the start of the break */
+  /** the session, the start of the break, or the day of the goal */
   about: string;
 }
 
@@ -28,6 +29,7 @@ export interface NoteState {
   last: Session | null;
   secondsOn: (day: string) => number;
   nameOf: (project: string | null) => string | null;
+  prefs: PomodoroPrefs;
 }
 
 type T = (key: string, o?: Record<string, string | number>) => string;
@@ -55,15 +57,16 @@ export function pomodoroNotes(st: NoteState, nowMs: number, t: T): PomodoroNote[
           : (ending.planned_duration_min ?? 0) * 60;
       const today =
         st.secondsOn(ending.start_time.slice(0, 10)) + (ending.end_time !== null ? 0 : secs);
-      out.push({
-        id: 'pomodoro-end',
-        kind: 'end',
-        at,
-        title: t('pomodoro.nt_finito', { nome: name(ending.project_uuid), dur: human(secs) }),
-        body: t('pomodoro.nt_finito_testo', { oggi: human(today) }),
-        about: ending.uuid,
-      });
-      for (const n of STILL_AFTER_MIN)
+      if (st.prefs.nEnd)
+        out.push({
+          id: 'pomodoro-end',
+          kind: 'end',
+          at,
+          title: t('pomodoro.nt_finito', { nome: name(ending.project_uuid), dur: human(secs) }),
+          body: t('pomodoro.nt_finito_testo', { oggi: human(today) }),
+          about: ending.uuid,
+        });
+      for (const n of st.prefs.nStill ? STILL_AFTER_MIN : [])
         out.push({
           id: `pomodoro-still-${n}`,
           kind: 'still',
@@ -75,7 +78,9 @@ export function pomodoroNotes(st: NoteState, nowMs: number, t: T): PomodoroNote[
     }
   }
 
-  if (st.active?.status === 'pausa') {
+  if (!st.prefs.nStill) {
+    // he does not want to be asked
+  } else if (st.active?.status === 'pausa') {
     const from = st.active.resume_time ? stampMs(st.active.resume_time) : NaN;
     if (Number.isFinite(from))
       out.push({
@@ -99,7 +104,7 @@ export function pomodoroNotes(st: NoteState, nowMs: number, t: T): PomodoroNote[
       });
   }
 
-  if (st.brk && !st.active) {
+  if (st.brk && !st.active && st.prefs.nBreak) {
     const at = stampMs(st.brk.start_time) + st.brk.planned_duration_min * 60_000;
     const next = st.nameOf(st.last?.project_uuid ?? null);
     if (Number.isFinite(at))
@@ -113,6 +118,55 @@ export function pomodoroNotes(st: NoteState, nowMs: number, t: T): PomodoroNote[
           : t('pomodoro.torna_al_lavoro'),
         about: st.brk.start_time,
       });
+  }
+  out.push(...goalNotes(st, nowMs, t));
+  return out;
+}
+
+/** How many days ahead the goal is reminded, for who does not open the app. */
+export const GOAL_DAYS = 3;
+
+/** The goal of the day, only if at that time it will not be reached and he is not studying. */
+function goalNotes(st: NoteState, nowMs: number, t: T): PomodoroNote[] {
+  const { goal, remind } = st.prefs;
+  if (!goal) return [];
+  const out: PomodoroNote[] = [];
+  const now = new Date(nowMs);
+  for (let k = 0; k < GOAL_DAYS; k++) {
+    const d = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + k,
+      Number(remind.slice(0, 2)),
+      Number(remind.slice(3)),
+    );
+    const about = stamp(d).slice(0, 10);
+    const base = { id: `pomodoro-goal-${k}`, kind: 'goal' as const, at: d.getTime(), about };
+    if (k > 0) {
+      out.push({
+        ...base,
+        title: t('pomodoro.pp_obiettivo'),
+        body: t('pomodoro.nt_obiettivo_dom', { tot: shortMinutes(goal * 60) }),
+      });
+      continue;
+    }
+    const s = st.active;
+    const left = s ? remainingSeconds(s, nowMs) : null;
+    const ahead = Math.max(0, (base.at - nowMs) / 1000);
+    if (s && s.status !== 'pausa' && (left === null || left > ahead)) continue; // studying right then
+    const done =
+      st.secondsOn(about) +
+      (s ? elapsedSeconds(s, nowMs) + (s.status === 'pausa' ? 0 : Math.max(0, left ?? 0)) : 0);
+    const missing = goal * 60 - done;
+    if (missing < 60) continue;
+    out.push({
+      ...base,
+      title: t('pomodoro.nt_obiettivo', { dur: shortMinutes(missing + 59) }),
+      body: t('pomodoro.nt_obiettivo_testo', {
+        fatto: shortMinutes(done),
+        tot: shortMinutes(goal * 60),
+      }),
+    });
   }
   return out;
 }
@@ -158,6 +212,10 @@ export function noteButtons(
     watch: [
       { action: 'keep', label: t('pomodoro.nt_b_continua') },
       { action: 'correct', label: t('pomodoro.nt_b_smesso') },
+    ],
+    goal: [
+      { action: 'goal', label: t('pomodoro.nt_b_via', { n: minutes.focus }) },
+      { action: 'keep', label: t('pomodoro.nt_b_non_oggi') },
     ],
   };
 }

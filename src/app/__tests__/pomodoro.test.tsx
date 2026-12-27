@@ -9,7 +9,7 @@ import { DEFAULT_POMODORO_SETTINGS, type PomodoroSettings } from '@/features/pom
 import { ProjectsRepo } from '@/features/projects/repo';
 import { TasksRepo } from '@/features/tasks/repo';
 import { upsertRow } from '@/core/sync/rows';
-import { stamp } from '@/features/pomodoro/logic';
+import { elapsedSeconds, stamp } from '@/features/pomodoro/logic';
 
 import PomodoroScreen, { ErrorBoundary as PomodoroBoundary } from '../(tabs)/pomodoro';
 
@@ -41,6 +41,8 @@ jest.mock('expo-updates', () => ({
   isEmbeddedLaunch: false,
   createdAt: new Date('2026-11-17T20:00:00Z'),
 }));
+// the real one clears with the true timers what it has set with the fake ones, and Node never comes back
+jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
@@ -171,10 +173,10 @@ describe('Pomodoro screen', () => {
     expect(pomodoro.complete(id)).toBe(true);
     await renderIt();
     const chip = screen.getByTestId('done-overtime');
-    expect(chip).toHaveTextContent(/^\+ 0[45]:\d\d$/);
+    expect(screen.getByTestId('done-extra')).toHaveTextContent(/^\+ 0[45]:\d\d$/);
     const before = pomodoro.lastCompleted()!.duration_seconds ?? 0;
     expect(before).toBe(25 * 60);
-    fireEvent.press(chip);
+    await fireEvent.press(chip);
     const after = pomodoro.lastCompleted()!.duration_seconds ?? 0;
     expect(after).toBeGreaterThanOrEqual(before + 4 * 60);
     expect(mockChanged).toHaveBeenCalled();
@@ -348,31 +350,6 @@ describe('Pomodoro screen', () => {
     expect(mockSettings.current_break).toMatchObject({ planned_duration_min: 5 });
   });
 
-  test('adding extra time asks what now: keep going, take a break, or end', async () => {
-    const { db, pomodoro } = setup();
-    const done = {
-      mode: 0,
-      start_time: '2030-01-01 10:00:00',
-      end_time: '2030-01-01 10:25:00',
-      status: 'completato',
-      duration_seconds: 1500,
-      planned_duration_min: 25,
-    };
-    upsertRow(db, 'pomodoro_sessions', {
-      uuid: 's3',
-      resume_time: null,
-      project_uuid: null,
-      is_manual: 0,
-      updated_at: null,
-      ...done,
-    });
-    await renderIt();
-    await fireEvent.press(screen.getByTestId('done-overtime'));
-    expect(screen.getByTestId('extend-choice')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('extend-choice-end'));
-    expect(pomodoro.get('s3')!.status).toBe('archiviato');
-  });
-
   test('a finished pomodoro offers a break, more time, or to close it', async () => {
     const { db, pomodoro } = setup();
     upsertRow(db, 'pomodoro_sessions', {
@@ -389,7 +366,7 @@ describe('Pomodoro screen', () => {
       updated_at: null,
     });
     await renderIt();
-    expect(screen.getByTestId('pomodoro-clock').props.children).toBe('25:00');
+    expect(screen.getByTestId('done-length')).toHaveTextContent('25m');
     await fireEvent.press(screen.getByTestId('done-close'));
     expect(pomodoro.get('s2')!.status).toBe('archiviato');
   });
@@ -500,7 +477,7 @@ describe('Pomodoro screen', () => {
     };
     await renderIt();
     expect(screen.getByTestId('pomodoro-clock').props.children).toBe('00:00');
-    expect(screen.getByTestId('pomodoro-status').props.children).not.toMatch(/NaN/);
+    expect(screen.queryByText(/NaN/)).toBeNull();
   });
 
   test('a break shows the drawing and one short tip; when it is over the tip goes away', async () => {
@@ -534,21 +511,181 @@ describe('Pomodoro screen', () => {
     expect(screen.getByTestId('break-scene')).toBeTruthy();
   });
 
-  test('saves a custom duration and deletes it again', async () => {
-    const { pomodoro } = setup();
-    const { rerender } = await renderIt();
-    await fireEvent.press(screen.getByTestId('pomodoro-dial'));
-    await fireEvent.press(screen.getByTestId('dur-add-pomodoro'));
-    await fireEvent.changeText(screen.getByTestId('dur-input'), '40');
-    await fireEvent.press(screen.getByTestId('dur-save'));
-    expect(pomodoro.presets('pomodoro')).toEqual([25, 40, 50]);
-    await rerender(
+  const again = (view: Awaited<ReturnType<typeof renderIt>>) =>
+    view.rerender(
       <ThemeProvider>
         <PomodoroScreen />
       </ThemeProvider>,
     );
-    await fireEvent.press(screen.getByTestId('dur-del-pomodoro-40'));
-    expect(pomodoro.presets('pomodoro')).toEqual([25, 50]);
+  /** a tap on the ring at that minute of the turn */
+  const turnTo = async (minute: number) => {
+    const a = (minute / 60) * 2 * Math.PI;
+    const [x, y] = [125 + 111 * Math.sin(a), 125 - 111 * Math.cos(a)];
+    const e = {
+      nativeEvent: {
+        locationX: x,
+        locationY: y,
+        pageX: x,
+        pageY: y,
+        touches: [],
+        changedTouches: [],
+      },
+      touchHistory: {
+        touchBank: [
+          {
+            touchActive: true,
+            startPageX: x,
+            startPageY: y,
+            startTimeStamp: 0,
+            currentPageX: x,
+            currentPageY: y,
+            currentTimeStamp: 1,
+            previousPageX: x,
+            previousPageY: y,
+            previousTimeStamp: 0,
+          },
+        ],
+        numberActiveTouches: 1,
+        indexOfSingleActiveTouch: 0,
+        mostRecentTimeStamp: 1,
+      },
+    };
+    const ring = screen.getByTestId('turn-ring');
+    expect(ring.props.onStartShouldSetResponder(e)).toBe(true);
+    await act(async () => ring.props.onResponderGrant(e));
+    await act(async () => ring.props.onResponderRelease(e));
+  };
+
+  test('a new length is set with the ring; held down, a length changes or goes away, built-in ones too', async () => {
+    const { pomodoro } = setup();
+    const view = await renderIt();
+    await fireEvent.press(screen.getByTestId('pomodoro-dial'));
+    await fireEvent.press(screen.getByTestId('dur-add-pomodoro'));
+    await turnTo(40);
+    expect(screen.getByTestId('turn-value')).toHaveTextContent('40m');
+    await fireEvent.press(screen.getByTestId('ring-save'));
+    expect(pomodoro.presets('pomodoro')).toEqual([25, 40, 50]);
+    await again(view);
+    expect(screen.getByTestId('dur-pomodoro-40').props.accessibilityState.selected).toBe(true);
+    // 25 becomes 35
+    await fireEvent(screen.getByTestId('dur-pomodoro-25'), 'longPress');
+    await turnTo(35);
+    await fireEvent.press(screen.getByTestId('ring-save'));
+    expect(mockSettings.prefs.hideF).toEqual([25]);
+    await again(view);
+    expect(screen.queryByTestId('dur-pomodoro-25')).toBeNull();
+    expect(screen.getByTestId('dur-pomodoro-35')).toBeTruthy();
+    await fireEvent(screen.getByTestId('dur-pomodoro-40'), 'longPress');
+    await fireEvent.press(screen.getByTestId('ring-remove'));
+    expect(pomodoro.presets('pomodoro')).toEqual([25, 35, 50]);
+  });
+
+  test('«always» keeps the lengths for that project, and leaves the usual ones as they were', async () => {
+    const { pomodoro, projects } = setup();
+    const a = projects.create({ name: 'LeetCode' })!;
+    mockParams = { project: a };
+    const view = await renderIt();
+    await fireEvent.press(screen.getByTestId('pomodoro-dial'));
+    await fireEvent.press(screen.getByTestId('dur-pomodoro-50'));
+    await fireEvent.press(screen.getByTestId('dur-pausa-10'));
+    await fireEvent.press(screen.getByTestId('dur-always'));
+    await fireEvent.press(screen.getByTestId('dur-confirm'));
+    expect(mockSettings.prefs.len).toEqual({ [a]: [50, 10] });
+    expect(mockSettings.last_pomodoro_duration_min).toBe(25);
+    await again(view);
+    expect(screen.getByTestId('pomodoro-clock')).toHaveTextContent('50:00');
+    await fireEvent.press(screen.getByTestId('pomodoro-start'));
+    expect(pomodoro.active()).toMatchObject({ planned_duration_min: 50 });
+    expect(mockSettings.last_pomodoro_duration_min).toBe(25);
+  });
+
+  test('«until»: the timer is as long as needed, only this time', async () => {
+    const { pomodoro } = setup();
+    await renderIt();
+    await fireEvent.press(screen.getByTestId('pomodoro-dial'));
+    await fireEvent.press(screen.getByTestId('dur-until-1'));
+    await fireEvent.press(screen.getByTestId('dur-confirm'));
+    expect(screen.getByTestId('pomodoro-sub')).toHaveTextContent(/^until \d\d:(00|15|30|45)$/);
+    await fireEvent.press(screen.getByTestId('pomodoro-start'));
+    const s = pomodoro.active()!;
+    expect(s.planned_duration_min).toBeGreaterThanOrEqual(24);
+    expect(s.planned_duration_min).toBeLessThanOrEqual(41);
+    expect(mockSettings.last_pomodoro_duration_min).toBe(25);
+  });
+
+  test('«I started earlier»: the timer has already run for that long', async () => {
+    const { pomodoro } = setup();
+    await renderIt();
+    await fireEvent.press(screen.getByTestId('pomodoro-early'));
+    await fireEvent.press(screen.getByTestId('early-more'));
+    expect(screen.getByTestId('early-ago')).toHaveTextContent('15m ago');
+    await fireEvent.press(screen.getByTestId('early-start'));
+    const s = pomodoro.active()!;
+    expect(Math.round(elapsedSeconds(s, Date.now()) / 60)).toBe(15);
+  });
+
+  test('the projects studied last start with one tap, each with its own length', async () => {
+    const { db, pomodoro, projects } = setup();
+    const a = projects.create({ name: 'LeetCode' })!;
+    const b = projects.create({ name: 'English' })!;
+    for (const [uuid, p, min, h] of [
+      ['r1', a, 50, '08'],
+      ['r2', b, 25, '09'],
+    ] as const)
+      upsertRow(db, 'pomodoro_sessions', {
+        uuid,
+        mode: 0,
+        start_time: `2026-01-05 ${h}:00:00`,
+        end_time: `2026-01-05 ${h}:50:00`,
+        status: 'archiviato',
+        resume_time: null,
+        duration_seconds: min * 60,
+        planned_duration_min: min,
+        project_uuid: p,
+        is_manual: 0,
+        updated_at: null,
+      });
+    await renderIt();
+    expect(screen.getByTestId(`recent-${b}`)).toHaveTextContent(/English/);
+    await fireEvent.press(screen.getByTestId(`recent-start-${a}`));
+    expect(pomodoro.active()).toMatchObject({ project_uuid: a, planned_duration_min: 50 });
+    expect(mockSettings.last_pomodoro_duration_min).toBe(25);
+  });
+
+  test('a forgotten pause asks how it went', async () => {
+    const { db, pomodoro } = setup();
+    openSession(db, 's1', 42, {
+      mode: 0,
+      planned_duration_min: 50,
+      status: 'pausa',
+      duration_seconds: 600,
+      resume_time: stamp(new Date(Date.now() - 32 * 60000)),
+    });
+    const view = await renderIt();
+    expect(screen.getByTestId('pomodoro-forgotten')).toHaveTextContent(/Paused for 32m/);
+    expect(screen.queryByTestId('pomodoro-stop')).toBeNull();
+    await fireEvent.press(screen.getByTestId('forgotten-count'));
+    expect(pomodoro.get('s1')).toMatchObject({ status: null });
+    expect(Math.round(pomodoro.get('s1')!.duration_seconds / 60)).toBe(42);
+    db.run(
+      "UPDATE pomodoro_sessions SET status = 'pausa', duration_seconds = 600, resume_time = ? WHERE uuid = 's1'",
+      [stamp(new Date(Date.now() - 32 * 60000))],
+    );
+    mockVersion += 1;
+    await again(view);
+    await fireEvent.press(screen.getByTestId('forgotten-end'));
+    expect(pomodoro.get('s1')).toMatchObject({ status: 'interrotto', duration_seconds: 600 });
+  });
+
+  test('goal and reminders are kept', async () => {
+    setup();
+    const view = await renderIt();
+    await fireEvent.press(screen.getByTestId('pomodoro-goal'));
+    await fireEvent.press(screen.getByTestId('goal-more'));
+    await again(view);
+    expect(screen.getByTestId('goal-value')).toHaveTextContent('2h 30m');
+    await fireEvent.press(screen.getByTestId('goal-nStill'));
+    expect(mockSettings.prefs).toMatchObject({ goal: 150, nStill: false });
   });
 
   test('the project sheet searches, and creates a project on the fly and links it', async () => {
@@ -564,20 +701,29 @@ describe('Pomodoro screen', () => {
     expect(mockChanged).toHaveBeenCalled();
   });
 
-  test('the header button switches between ring and hourglass and keeps the choice', async () => {
-    setup();
-    const { rerender } = await renderIt();
-    expect(screen.queryByTestId('hourglass')).toBeNull();
-    fireEvent.press(screen.getByTestId('pomodoro-view'));
-    expect(mockUpdate).toHaveBeenCalledWith({ last_display_style: 'clessidra' });
-    await rerender(
-      <ThemeProvider>
-        <PomodoroScreen />
-      </ThemeProvider>,
-    );
+  test('three views while it runs: ring, hourglass without the time, big time', async () => {
+    const { pomodoro } = setup();
+    pomodoro.start({ mode: 0, plannedMin: 25 });
+    const view = await renderIt();
+    expect(screen.getByTestId('pomodoro-ring')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('pomodoro-view'));
+    expect(mockUpdate).toHaveBeenLastCalledWith({ last_display_style: 'clessidra' });
+    await again(view);
     expect(screen.getByTestId('hourglass')).toBeTruthy();
-    expect(screen.getByTestId('pomodoro-clock')).toBeTruthy();
-    fireEvent.press(screen.getByTestId('pomodoro-view'));
+    expect(screen.queryByTestId('pomodoro-clock')).toBeNull();
+    expect(screen.queryByText(/until/)).toBeNull();
+    await fireEvent.press(screen.getByTestId('pomodoro-view'));
+    await again(view);
+    expect(screen.queryByTestId('hourglass')).toBeNull();
+    expect(screen.getByTestId('pomodoro-clock')).toHaveTextContent(/^2[45]:\d\d$/);
+    // the buttons go away by themselves, a tap brings them back
+    await act(async () => {
+      jest.advanceTimersByTime(6000);
+    });
+    await act(async () => undefined);
+    await fireEvent.press(screen.getByTestId('pomodoro-wake'));
+    expect(screen.queryByTestId('pomodoro-wake')).toBeNull();
+    await fireEvent.press(screen.getByTestId('pomodoro-view'));
     expect(mockUpdate).toHaveBeenLastCalledWith({ last_display_style: 'cerchio' });
   });
 });

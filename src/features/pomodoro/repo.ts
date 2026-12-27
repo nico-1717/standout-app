@@ -109,6 +109,23 @@ export class PomodoroRepo {
     );
   }
 
+  /** The projects studied last, with the length of their last timer (sessions written by hand have any length). */
+  recentProjects(limit = 4): { uuid: string; minutes: number | null }[] {
+    const out = new Map<string, number | null>();
+    for (const s of this.db.all<Session>(
+      `SELECT ${COLS} FROM pomodoro_sessions WHERE project_uuid IN (SELECT uuid FROM projects) ORDER BY start_time DESC LIMIT 200`,
+    )) {
+      const p = s.project_uuid!;
+      if (!out.has(p) && out.size >= limit) continue;
+      const min =
+        s.mode === 0 && !s.is_manual && s.planned_duration_min !== null
+          ? num(s.planned_duration_min, 0) || null
+          : null;
+      if (!out.get(p)) out.set(p, min);
+    }
+    return [...out].map(([uuid, minutes]) => ({ uuid, minutes }));
+  }
+
   /** The seconds of the closed sessions that started on a day («YYYY-MM-DD»). */
   secondsOn(day: string): number {
     const r = this.db.all<{ n: number | null }>(
@@ -159,13 +176,19 @@ export class PomodoroRepo {
   }
 
   /** Avvia. `plannedMin` solo per il Pomodoro a tempo (1..600). Ritorna l'uuid, o null se ce n'è già una aperta. */
-  start(input: { mode: 0 | 1; plannedMin?: number; projectUuid?: string | null }): string | null {
+  start(input: {
+    mode: 0 | 1;
+    plannedMin?: number;
+    projectUuid?: string | null;
+    /** «I started earlier»: how many seconds ago */
+    agoSec?: number;
+  }): string | null {
     if (this.active()) return null;
     const mode = input.mode;
     const planned =
       mode === 0 ? Math.min(600, Math.max(1, Math.round(input.plannedMin ?? 25) || 25)) : null;
     const uuid = this.newId();
-    const startTime = stamp(this.now());
+    const startTime = stamp(new Date(this.now().getTime() - Math.max(0, input.agoSec ?? 0) * 1000));
     const project = input.projectUuid ?? null;
     this.db.transaction(() => {
       upsertRow(this.db, 'pomodoro_sessions', {
@@ -219,6 +242,22 @@ export class PomodoroRepo {
     const s = this.get(uuid);
     if (!s || s.end_time !== null || s.status !== 'pausa') return false;
     this.patch(uuid, { status: null, resume_time: stamp(this.now()) });
+    return true;
+  }
+
+  /** «I kept studying»: the forgotten pause counts as study too, and the session goes on. */
+  countPause(uuid: string): boolean {
+    const s = this.get(uuid);
+    if (!s || s.end_time !== null || s.status !== 'pausa') return false;
+    const from = s.resume_time ? stampMs(s.resume_time) : NaN;
+    const extra = Number.isFinite(from)
+      ? Math.max(0, Math.floor((this.now().getTime() - from) / 1000))
+      : 0;
+    this.patch(uuid, {
+      status: null,
+      duration_seconds: s.duration_seconds + extra,
+      resume_time: stamp(this.now()),
+    });
     return true;
   }
 

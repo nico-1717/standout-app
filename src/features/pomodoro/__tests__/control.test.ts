@@ -5,7 +5,12 @@ import { newBreak, parseTarget, runAction, targetOf, type PomodoroAction } from 
 import { stamp } from '../logic';
 import { noteButtons, pomodoroNotes, keyOf } from '../notes';
 import { PomodoroRepo } from '../repo';
-import { DEFAULT_POMODORO_SETTINGS, type PomodoroSettings } from '../settings';
+import {
+  DEFAULT_POMODORO_SETTINGS,
+  DEFAULT_PREFS,
+  type PomodoroPrefs,
+  type PomodoroSettings,
+} from '../settings';
 
 const T0 = new Date(2026, 10, 18, 9, 0, 0).getTime();
 const MIN = 60_000;
@@ -15,7 +20,10 @@ function setup() {
   migrate(db);
   let now = T0;
   let n = 0;
-  let settings: PomodoroSettings = DEFAULT_POMODORO_SETTINGS;
+  let settings: PomodoroSettings = {
+    ...DEFAULT_POMODORO_SETTINGS,
+    prefs: { ...DEFAULT_PREFS, goal: 0 },
+  };
   const repo = new PomodoroRepo(
     db,
     7,
@@ -38,6 +46,7 @@ function setup() {
     },
     run: (a: PomodoroAction, about: string) => runAction(deps, a, about),
     brk: () => settings.current_break,
+    prefs: (p: Partial<PomodoroPrefs>) => deps.update({ prefs: { ...settings.prefs, ...p } }),
     setBreak: (min: number) => deps.update({ current_break: newBreak(min, new Date(now)) }),
     notes: () =>
       pomodoroNotes(
@@ -47,6 +56,7 @@ function setup() {
           brk: settings.current_break,
           last: repo.latest(),
           secondsOn: (d) => repo.secondsOn(d),
+          prefs: settings.prefs,
           nameOf: (p) => (p === 'lc' ? 'LeetCode' : null),
         },
         now,
@@ -220,6 +230,50 @@ describe('which notifications there are', () => {
     expect(rest).toEqual([]);
     expect(n).toMatchObject({ id: 'pomodoro-break', body: 'nt_pausa_finita_testo LeetCode' });
     expect((n!.at - T0) / MIN).toBe(30);
+  });
+
+  test('the goal of the day: how much is missing, then the next days', () => {
+    const x = setup(); // 9:00
+    x.prefs({ goal: 120, remind: '20:30' });
+    const id = x.repo.start({ mode: 0, plannedMin: 80, projectUuid: 'lc' })!;
+    const goal = () => x.notes().filter((n) => n.kind === 'goal');
+    // the running timer will be over by then: it counts whole
+    expect(goal().map((n) => n.title)).toEqual([
+      'nt_obiettivo 40m',
+      'pp_obiettivo',
+      'pp_obiettivo',
+    ]);
+    expect(goal()[0]).toMatchObject({ body: 'nt_obiettivo_testo 1h 20m,2h', about: '2026-11-18' });
+    x.at(80);
+    x.repo.complete(id);
+    expect((goal()[0]!.at - T0) / MIN).toBe(11.5 * 60);
+    // reached: only the next days are left
+    x.prefs({ goal: 60 });
+    expect(goal().map((n) => n.id)).toEqual(['pomodoro-goal-1', 'pomodoro-goal-2']);
+    x.prefs({ goal: 0 });
+    expect(goal()).toEqual([]);
+  });
+
+  test('its button starts the last project, only on that day and only if nothing is running', () => {
+    const x = setup();
+    x.prefs({ len: { lc: [40, 10] } });
+    const id = x.repo.start({ mode: 0, plannedMin: 25, projectUuid: 'lc' })!;
+    expect(x.run('goal', '2026-11-18')).toBe(false);
+    x.at(30);
+    x.repo.complete(id);
+    expect(x.run('goal', '2026-11-17')).toBe(false);
+    expect(x.run('goal', '2026-11-18')).toBe(true);
+    expect(x.repo.active()).toMatchObject({ project_uuid: 'lc', planned_duration_min: 40 });
+    expect(x.repo.get(id)!.status).toBe('archiviato');
+  });
+
+  test('each kind can be turned off', () => {
+    const x = setup();
+    x.prefs({ nEnd: false });
+    x.repo.start({ mode: 0, plannedMin: 25 });
+    expect(x.notes().map((n) => n.kind)).toEqual(['still', 'still']);
+    x.prefs({ nStill: false });
+    expect(x.notes()).toEqual([]);
   });
 
   test('every kind has its buttons, at most three', () => {

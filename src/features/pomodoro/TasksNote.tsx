@@ -10,7 +10,7 @@ import type { Task, TasksRepo } from '@/features/tasks/repo';
 const SAGE = '#A9C3AE';
 
 /**
- * Il post-it del Pomodoro (pomodoro.php): un tastino tondo in basso a destra che apre un foglietto inclinato con il timer
+ * Il post-it del Pomodoro (pomodoro.php): il tasto con le spunte in alto apre un foglietto inclinato con il timer
  * in piccolo e le attività da fare durante il timer. Con un progetto si vedono le sue attività; senza, solo quelle scritte
  * qui in questa sessione (il sito parte «davvero vuoto»). Le nuove attività prendono il progetto, il giorno di oggi e l'ora
  * di adesso. A pomodoro finito il foglietto si apre da solo e chiede cosa farne.
@@ -29,14 +29,13 @@ export function TasksNote(p: {
   /** il timer in piccolo in cima al foglietto */
   time: string;
   fraction: number;
-  /** il colore del tastino quando il foglietto è aperto (l'accento del pomodoro) */
-  accent: string;
-  /** distanza dal fondo (barra di navigazione) */
-  bottom: number;
+  /** lo apre il tasto con le spunte in alto nella pagina */
+  open: boolean;
+  setOpen: (open: boolean) => void;
 }) {
   const th = useTheme();
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const { open, setOpen } = p;
   const [title, setTitle] = useState('');
   const [answered, setAnswered] = useState<string | null>(null);
 
@@ -86,38 +85,6 @@ export function TasksNote(p: {
 
   return (
     <>
-      <Pressable
-        testID="pomo-note-toggle"
-        accessibilityRole="button"
-        accessibilityLabel={t('pomodoro.attivita')}
-        accessibilityState={{ expanded: shown }}
-        onPress={() => setOpen(!open)}
-        style={({ pressed }) => ({
-          position: 'absolute',
-          right: 16,
-          bottom: p.bottom,
-          zIndex: 6,
-          width: 46,
-          height: 46,
-          borderRadius: 23,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: shown ? p.accent : th.surface2,
-          boxShadow: '0 8px 22px -10px rgba(0,0,0,.5)',
-          transform: [{ scale: pressed ? 0.9 : 1 }],
-        })}
-      >
-        <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
-          <Path
-            d="M4 7l2.2 2.2L10 5.5M4 17l2.2 2.2L10 15.5M13 7.5h7M13 17.5h7"
-            stroke={shown ? '#fff' : th.text2}
-            strokeWidth={2.2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </Svg>
-      </Pressable>
-
       <Modal visible={shown} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <View style={styles.backdrop}>
           <Pressable

@@ -56,7 +56,7 @@ export function syncNotes(
 
 /** Signed out: the Pomodoro of who was here must not ring any more. */
 export const clearNotes = (): Promise<void> =>
-  syncNotes([], { end: [], still: [], break: [], paused: [], watch: [] }, '');
+  syncNotes([], { end: [], still: [], break: [], paused: [], watch: [], goal: [] }, '');
 
 let registered = '';
 async function registerCategories(buttons: Record<NoteKind, NoteButton[]>): Promise<void> {

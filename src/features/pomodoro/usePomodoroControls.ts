@@ -12,7 +12,7 @@ import { drainTaps, listenForTaps, pushTap, syncNotes, type NoteTap } from './al
 import { parseTarget, runAction, settle } from './control';
 import { noteButtons, pomodoroNotes } from './notes';
 import type { PomodoroRepo } from './repo';
-import { PomodoroSettingsStore, type PomodoroSettings } from './settings';
+import { lengthsFor, PomodoroSettingsStore, type PomodoroSettings } from './settings';
 
 interface Data {
   db: SqlDb;
@@ -35,6 +35,10 @@ export function showPomodoro(data: Data, nowMs: number = Date.now()): void {
   const projects = new Map(data.projects.all().map((p) => [p.uuid, p]));
   const { pomodoro } = data;
   syncPomodoroActivity(pomodoro, s, (id) => (id ? (projects.get(id) ?? null) : null), nowMs);
+  const [focus, pause] = lengthsFor(
+    s,
+    (pomodoro.active() ?? pomodoro.latest())?.project_uuid ?? null,
+  );
   const t = (k: string, o?: Record<string, string | number>) => i18n.t(k, o);
   void syncNotes(
     pomodoroNotes(
@@ -44,12 +48,13 @@ export function showPomodoro(data: Data, nowMs: number = Date.now()): void {
         brk: s.current_break,
         last: pomodoro.latest(),
         secondsOn: (day) => pomodoro.secondsOn(day),
+        prefs: s.prefs,
         nameOf: (id) => (id ? (projects.get(id)?.name ?? null) : null),
       },
       nowMs,
       t,
     ),
-    noteButtons({ focus: s.last_pomodoro_duration_min, pause: s.last_break_duration_min }, t),
+    noteButtons({ focus, pause }, t),
     t('pomodoro.timer'),
   );
 }

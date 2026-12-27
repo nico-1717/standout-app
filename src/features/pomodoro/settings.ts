@@ -9,13 +9,42 @@ export interface CurrentBreak {
   project_uuid: string | null;
 }
 
+export type DisplayStyle = 'cerchio' | 'clessidra' | 'tempo';
+
+/** What has no column of its own on the website (lib/pomodoro_prefs.php): goal, notifications, the length of each project. */
+export interface PomodoroPrefs {
+  /** minutes to study in a day, 0 = no goal */
+  goal: number;
+  /** «HH:MM» */
+  remind: string;
+  nEnd: boolean;
+  nStill: boolean;
+  nBreak: boolean;
+  /** project → [focus, break] in minutes */
+  len: Record<string, [number, number]>;
+  /** built-in lengths he has removed */
+  hideF: number[];
+  hideB: number[];
+}
+export const DEFAULT_PREFS: PomodoroPrefs = {
+  goal: 120,
+  remind: '20:30',
+  nEnd: true,
+  nStill: true,
+  nBreak: true,
+  len: {},
+  hideF: [],
+  hideB: [],
+};
+
 /** Le ultime scelte del Pomodoro (pomodoro_settings) e la pausa in corso: /api/v1/pomodoro/settings. */
 export interface PomodoroSettings {
   last_mode: 0 | 1;
   last_pomodoro_duration_min: number;
   last_break_duration_min: number;
-  last_display_style: 'cerchio' | 'clessidra';
+  last_display_style: DisplayStyle;
   current_break: CurrentBreak | null;
+  prefs: PomodoroPrefs;
 }
 
 export const DEFAULT_POMODORO_SETTINGS: PomodoroSettings = {
@@ -24,6 +53,7 @@ export const DEFAULT_POMODORO_SETTINGS: PomodoroSettings = {
   last_break_duration_min: 5,
   last_display_style: 'cerchio',
   current_break: null,
+  prefs: DEFAULT_PREFS,
 };
 
 export interface PomodoroSettingsApi {
@@ -50,14 +80,57 @@ function cleanBreak(v: unknown): CurrentBreak | null {
   };
 }
 
+const isMin = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 600;
+export function cleanPrefs(raw: unknown): PomodoroPrefs {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const flag = (k: 'nEnd' | 'nStill' | 'nBreak') =>
+    typeof r[k] === 'boolean' ? (r[k] as boolean) : DEFAULT_PREFS[k];
+  const list = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter(isMin))] : []);
+  const len: PomodoroPrefs['len'] = {};
+  if (r.len && typeof r.len === 'object')
+    for (const [k, v] of Object.entries(r.len))
+      if (Array.isArray(v) && isMin(v[0]) && isMin(v[1])) len[k] = [v[0], v[1]];
+  return {
+    goal:
+      typeof r.goal === 'number' && Number.isInteger(r.goal) && r.goal >= 0 && r.goal <= 960
+        ? r.goal
+        : DEFAULT_PREFS.goal,
+    remind:
+      typeof r.remind === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(r.remind)
+        ? r.remind
+        : DEFAULT_PREFS.remind,
+    nEnd: flag('nEnd'),
+    nStill: flag('nStill'),
+    nBreak: flag('nBreak'),
+    len,
+    hideF: list(r.hideF),
+    hideB: list(r.hideB),
+  };
+}
+
+/** [focus, break] of a project: its own if it has them, otherwise the usual ones. */
+export function lengthsFor(s: PomodoroSettings, project: string | null): [number, number] {
+  return (
+    (project ? s.prefs.len[project] : undefined) ?? [
+      s.last_pomodoro_duration_min,
+      s.last_break_duration_min,
+    ]
+  );
+}
+
 export function cleanPomodoroSettings(raw: unknown): PomodoroSettings {
   const r = (raw ?? {}) as Record<string, unknown>;
   return {
     last_mode: r.last_mode === 1 ? 1 : 0,
     last_pomodoro_duration_min: mins(r.last_pomodoro_duration_min, D.last_pomodoro_duration_min),
     last_break_duration_min: mins(r.last_break_duration_min, D.last_break_duration_min),
-    last_display_style: r.last_display_style === 'clessidra' ? 'clessidra' : 'cerchio',
+    last_display_style:
+      r.last_display_style === 'clessidra' || r.last_display_style === 'tempo'
+        ? r.last_display_style
+        : 'cerchio',
     current_break: cleanBreak(r.current_break),
+    prefs: cleanPrefs(r.prefs),
   };
 }
 
@@ -118,6 +191,8 @@ export class PomodoroSettingsStore {
     const stillDirty = new Set(this.dirty());
     const local = this.read();
     const srv = cleanPomodoroSettings(server);
+    // the website cannot keep them yet (its column is missing): the ones here stay
+    if (!(server as Partial<PomodoroSettings>).prefs) srv.prefs = local.prefs;
     const merged = cleanPomodoroSettings(
       Object.fromEntries(
         (Object.keys(srv) as (keyof PomodoroSettings)[]).map((k) => [
