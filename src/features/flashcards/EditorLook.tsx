@@ -595,19 +595,50 @@ const Dot = ({ label, color, size = 10.5 }: { label: string; color: string; size
 const howMany = (t: (k: string, o?: Record<string, unknown>) => string, n: number) =>
   t(n === 1 ? 'fc.mfc_una_sottocarta' : 'fc.vis_n_sottocarte', { n });
 
-/** The sub-cards of a card, each opening its own page, and «Add a sub-card». */
+/** A dashed row under the sub-cards: one more way to have another (.fc-figlio-nuovo). */
+function NewRow(p: { testID: string; dot: string; label: string; onPress: () => void }) {
+  const th = useTheme();
+  return (
+    <Pressable
+      testID={p.testID}
+      accessibilityRole="button"
+      onPress={p.onPress}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        paddingVertical: 9,
+        paddingHorizontal: 11,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderStyle: 'dashed',
+        borderColor: th.hairline2,
+        opacity: pressed ? 0.6 : 1,
+      })}
+    >
+      <Dot label={p.dot} color={th.blue} size={p.dot === '+' ? 14 : 11} />
+      <Text style={{ color: th.blue, fontSize: 13, lineHeight: 18.8, fontWeight: '700' }}>
+        {p.label}
+      </Text>
+    </Pressable>
+  );
+}
+
+/** The sub-cards of a card, each opening its own page, «Add a sub-card» and «Choose existing cards». */
 export function SubCardsSection({
   prefix,
   cards,
   onOpen,
   onAdd,
+  onPick,
 }: {
   prefix: string;
   cards: readonly FamilyCard[];
   onOpen: (uuid: string) => void;
   onAdd: () => void;
+  /** «Choose existing cards» */
+  onPick: () => void;
 }) {
-  const th = useTheme();
   const { t } = useTranslation();
   return (
     <Fold
@@ -623,28 +654,18 @@ export function SubCardsSection({
           onPress={() => onOpen(c.uuid)}
         />
       ))}
-      <Pressable
+      <NewRow
         testID={`${prefix}-kid-add`}
-        accessibilityRole="button"
+        dot="+"
+        label={t('fc.mfc_aggiungi_sottocarta')}
         onPress={onAdd}
-        style={({ pressed }) => ({
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 10,
-          paddingVertical: 9,
-          paddingHorizontal: 11,
-          borderRadius: 12,
-          borderWidth: 1,
-          borderStyle: 'dashed',
-          borderColor: th.hairline2,
-          opacity: pressed ? 0.6 : 1,
-        })}
-      >
-        <Dot label="+" color={th.blue} size={14} />
-        <Text style={{ color: th.blue, fontSize: 13, lineHeight: 18.8, fontWeight: '700' }}>
-          {t('fc.mfc_aggiungi_sottocarta')}
-        </Text>
-      </Pressable>
+      />
+      <NewRow
+        testID={`${prefix}-kid-pick`}
+        dot="✓"
+        label={t('fc.mfc_scegli_esistenti')}
+        onPress={onPick}
+      />
     </Fold>
   );
 }

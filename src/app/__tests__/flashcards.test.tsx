@@ -1538,6 +1538,25 @@ describe('card page', () => {
     expect(flashcards.card(c)!.answer_desc).toBeNull();
   });
 
+  test('«Choose existing cards»: the chosen card becomes a child card of this one', async () => {
+    const { flashcards } = setup();
+    const deck = flashcards.createDeck({ name: 'Chem' })!;
+    const c = flashcards.addCard(deck, 'q', 'a')!;
+    const one = flashcards.addCard(deck, 'acid', 'gives H+')!;
+    const two = flashcards.addCard(deck, 'base', 'takes H+')!;
+    mockParams = { id: c };
+    await render(wrap(<CardScreen />));
+    await fireEvent.press(screen.getByTestId('fcc-pick-sub'));
+    await fireEvent.press(screen.getByTestId(`fcc-pick-${two}`));
+    // tapping again takes it away
+    await fireEvent.press(screen.getByTestId(`fcc-pick-${one}`));
+    await fireEvent.press(screen.getByTestId(`fcc-pick-${one}`));
+    expect(screen.getByTestId('fcc-pick-ok')).toHaveTextContent('Add 1 sub-card');
+    await fireEvent.press(screen.getByTestId('fcc-pick-ok'));
+    expect(flashcards.subcards(c).map((s) => s.question_desc)).toEqual(['base']);
+    expect(flashcards.cards(deck).map((x) => x.uuid)).toEqual([c, one]);
+  });
+
   test('child cards: add, open, delete; the parent becomes a father', async () => {
     const { flashcards } = setup();
     const deck = flashcards.createDeck({ name: 'Chem' })!;

@@ -6,6 +6,8 @@ import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
+import { plainText } from '@/features/flashcards/cardList';
+import { PickSubCards } from '@/features/flashcards/PickSubCards';
 import { docHasContent, docToPlain, parseDoc } from '@/features/flashcards/doc';
 import { DocView } from '@/features/flashcards/DocView';
 import { Glyph, catTones } from '@/features/flashcards/deckUi';
@@ -71,6 +73,7 @@ export default function CardScreen() {
   // una carta nuova esiste dal primo salvataggio: da lì in poi è una carta come le altre
   const [born, setBorn] = useState<{ kind: 'card' | 'sub'; id: string } | null>(null);
   const [moving, setMoving] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [deleting, setDeleting] = useState(false);
   // una carta nuova: la foto e il suono scelti aspettano il primo salvataggio, poi le si attaccano
   const [staged, setStaged] = useState<
@@ -662,6 +665,13 @@ export default function CardScreen() {
                 glyph="plus"
                 onPress={() => router.push({ pathname: '/fc-card', params: { parent: cid } })}
               />
+              <PillButton
+                testID="fcc-pick-sub"
+                label={t('fc.mfc_scegli_esistenti')}
+                tone={tone}
+                glyph="check"
+                onPress={() => setPicking(true)}
+              />
             </View>
           ) : null}
 
@@ -708,6 +718,30 @@ export default function CardScreen() {
           ) : null}
         </ScrollView>
       </BarDockProvider>
+      {picking && cid && data.deckId ? (
+        <PickSubCards
+          prefix="fcc"
+          ht={ht}
+          cards={data.decks
+            .flatMap((d) => repo.cards(d.uuid))
+            .filter((c) => c.uuid !== cid)
+            .map((c) => ({
+              uuid: c.uuid,
+              deck: c.category_uuid,
+              front: plainText(c.question_desc),
+              back: plainText(c.answer_desc),
+              no: c.is_father ? 'mother' : undefined,
+            }))}
+          decks={data.decks}
+          here={data.deckId}
+          onAdd={(uuids) => {
+            repo.joinCards(cid, uuids);
+            setPicking(false);
+            changed();
+          }}
+          onClose={() => setPicking(false)}
+        />
+      ) : null}
       {moving ? (
         <Sheet
           visible

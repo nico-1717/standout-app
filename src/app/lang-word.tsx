@@ -24,12 +24,13 @@ import {
   SubCardsSection,
   type FamilyCard,
 } from '@/features/flashcards/EditorLook';
+import { PickSubCards } from '@/features/flashcards/PickSubCards';
 import { type LeaveAct, useLeaveGuard } from '@/features/flashcards/SaveBar';
 import { Sheet } from '@/features/habits/Sheet';
 import { habitsTheme } from '@/features/habits/habitsTheme';
 import { ExamplesBlock, type ExampleStore } from '@/features/languages/ExamplesBlock';
 import { langName, langVoice } from '@/features/languages/langs';
-import type { WordExample, WordText } from '@/features/languages/repo';
+import { CHILD_TRANSLATION_MAX, type WordExample, type WordText } from '@/features/languages/repo';
 import { RoundFlag } from '@/features/languages/VocabCardBody';
 import { WordAiBox, type WordAiFill } from '@/features/languages/WordAiBox';
 import { ImageCompare } from '@/features/media/ImageCompare';
@@ -112,6 +113,7 @@ function WordPage() {
   const [edits, setEdits] = useState<Partial<Record<string, string>>>({});
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [moving, setMoving] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // leaving with something written and not saved: saved with the autosave on, otherwise asked (useLeaveGuard)
   const leaveAct = useRef<LeaveAct | null>(null);
@@ -690,6 +692,7 @@ function WordPage() {
               cards={kids.map(asCard)}
               onOpen={(uuid) => open({ id: uuid })}
               onAdd={() => open({ parent: id })}
+              onPick={() => setPicking(true)}
             />
           )}
 
@@ -705,6 +708,34 @@ function WordPage() {
           )}
         </ScrollView>
       </BarDockProvider>
+      {picking ? (
+        <PickSubCards
+          prefix="lw"
+          ht={ht}
+          cards={decks
+            .flatMap((d) => repo.words(d.uuid))
+            .filter((w) => w.uuid !== id)
+            .map((w) => ({
+              uuid: w.uuid,
+              deck: w.category_uuid,
+              front: w.word,
+              back: w.translation ?? '',
+              no: w.is_father
+                ? 'mother'
+                : (w.translation ?? '').length > CHILD_TRANSLATION_MAX
+                  ? 'long'
+                  : undefined,
+            }))}
+          decks={decks}
+          here={word.category_uuid}
+          onAdd={(uuids) => {
+            repo.joinWords(id, uuids);
+            setPicking(false);
+            changed();
+          }}
+          onClose={() => setPicking(false)}
+        />
+      ) : null}
       {moving ? (
         <Sheet
           visible

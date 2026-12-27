@@ -17,6 +17,9 @@ const foldChar = (c: string): string =>
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
 
+/** A text without case and accents, to look for words in it. */
+export const foldText = foldChar;
+
 /** The search box's text as the words to mark (folded: no case, no accents). */
 export const markWords = (text: string): string[] =>
   foldChar(text.trim())

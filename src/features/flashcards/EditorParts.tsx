@@ -98,7 +98,7 @@ export function PillButton({
   testID: string;
   label: string;
   tone: CatTones;
-  glyph?: 'plus';
+  glyph?: 'plus' | 'check';
   disabled?: boolean;
   onPress: () => void;
 }) {

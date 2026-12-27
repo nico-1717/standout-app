@@ -787,6 +787,52 @@ describe('Word page', () => {
     expect(screen.queryByTestId('lw-kid-add')).toBeNull();
   });
 
+  test('«Choose existing cards»: several words, from any deck, become sub-cards in the order they were tapped', async () => {
+    const { languages, w, deck } = word();
+    const course = languages.deck(deck)!.course_uuid;
+    const other = languages.createDeck(course, { name: 'Bakery' })!;
+    const near = languages.addWord(deck, { word: 'Brötchen', translation: 'panino' })!;
+    const mother = languages.addWord(deck, { word: 'Käse', translation: 'formaggio' })!;
+    languages.addChild(mother, { word: 'Käsebrot', translation: 'panino al formaggio' });
+    const long = languages.addWord(deck, { word: 'lang', translation: 'x'.repeat(256) })!;
+    const far = languages.addWord(other, { word: 'Vollkornbrot', translation: 'pane integrale' })!;
+    languages.addExample(far, false, 'Ein Vollkornbrot, bitte.');
+    await render(wrap(<LangWordScreen />));
+    await fireEvent.changeText(screen.getByTestId('lw-meaning'), 'not saved yet');
+    await fireEvent.press(screen.getByTestId('lw-kid-pick'));
+
+    // this deck only, without the card itself; those that cannot be chosen say why
+    expect(screen.getByTestId(`lw-pick-${near}`)).toBeTruthy();
+    expect(screen.queryByTestId(`lw-pick-${w}`)).toBeNull();
+    expect(screen.queryByTestId(`lw-pick-${far}`)).toBeNull();
+    expect(screen.getByTestId(`lw-pick-${mother}`)).toBeDisabled();
+    expect(screen.getByTestId(`lw-pick-${mother}`)).toHaveTextContent(/Has its own sub-cards/);
+    expect(screen.getByTestId(`lw-pick-${long}`)).toBeDisabled();
+    expect(screen.getByTestId('lw-pick-ok')).toBeDisabled();
+
+    // searching looks in every deck, accents aside
+    await fireEvent.changeText(screen.getByTestId('lw-pick-search'), 'BROT');
+    await fireEvent.press(screen.getByTestId(`lw-pick-${far}`));
+    await fireEvent.press(screen.getByTestId(`lw-pick-${near}`));
+    expect(screen.getByTestId('lw-pick-ok')).toHaveTextContent('Add 2 sub-cards');
+    // the one of the other deck stays in sight when the search is cleared
+    await fireEvent.changeText(screen.getByTestId('lw-pick-search'), '');
+    expect(screen.getByTestId(`lw-pick-${far}`)).toBeChecked();
+    await fireEvent.changeText(screen.getByTestId('lw-pick-search'), 'zzz');
+    expect(screen.getByTestId('lw-pick-none')).toHaveTextContent('No card found');
+
+    await fireEvent.press(screen.getByTestId('lw-pick-ok'));
+    expect(screen.queryByTestId('lw-pick-list')).toBeNull();
+    const kids = languages.children(w);
+    expect(kids.map((k) => k.word)).toEqual(['Vollkornbrot', 'Brötchen']);
+    expect(languages.examples(kids[0]!.uuid)).toHaveLength(1);
+    expect(languages.word(near)).toBeNull();
+    expect(languages.word(far)).toBeNull();
+    expect(languages.word(mother)).toBeTruthy();
+    // what was being written is still there
+    expect(screen.getByTestId('lw-meaning').props.value).toBe('not saved yet');
+  });
+
   test('«Sibling card»: what was written is saved, then an empty card of the same deck takes its place', async () => {
     const { languages, w, deck } = word();
     mockReplace.mockClear();
