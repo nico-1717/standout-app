@@ -415,6 +415,7 @@ export function SessionSheet({
             fontSize: onDay ? 30 : 46,
             fontWeight: '700',
             letterSpacing: onDay ? -1 : -1.6,
+            paddingRight: onDay ? 1 : 1.6,
             fontVariant: ['tabular-nums'],
           }}
         >

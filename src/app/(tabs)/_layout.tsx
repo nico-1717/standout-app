@@ -9,6 +9,7 @@ import { listenForAskTap } from '@/features/planner/smartPendingNotify';
 import { PomodoroBar } from '@/features/pomodoro/PomodoroBar';
 import { AppTabBar } from '@/ui/AppTabBar';
 import { BAR_ITEMS } from '@/ui/barItems';
+import { usePageFloor } from '@/ui/PageFloor';
 import { BAR_IDS } from '@/core/settings/bar';
 import { TAB_COLOR, TabIcon, type TabIconKind } from '@/ui/TabIcon';
 
@@ -27,17 +28,25 @@ export default function TabsLayout() {
   const th = useTheme();
   const { t } = useTranslation();
   const router = useRouter();
+  const floor = usePageFloor();
   useEffect(() => listenForAskTap(() => router.navigate('/planner')), [router]);
   // NON usare `href: null` (= `hidden`): in questa versione di Expo Router chi ci naviga viene rimandato alla Home.
   // Le schede non hanno un bottone proprio: la barra è la nostra (AppTabBar), con tutte le pagine.
   return (
     <Tabs
-      tabBar={(props) => (
-        <View style={{ backgroundColor: th.floatingBar ? th.bg : undefined }}>
-          {props.state.routes[props.state.index]?.name === 'pomodoro' ? null : <PomodoroBar />}
-          <AppTabBar {...props} />
-        </View>
-      )}
+      tabBar={(props) => {
+        const pomodoro = props.state.routes[props.state.index]?.name === 'pomodoro';
+        return (
+          <View
+            style={{
+              backgroundColor: th.floatingBar ? (pomodoro && floor) || th.bg : undefined,
+            }}
+          >
+            {pomodoro ? null : <PomodoroBar />}
+            <AppTabBar {...props} />
+          </View>
+        );
+      }}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: th.brand,

@@ -6,6 +6,7 @@ import '@/core/i18n';
 import { ThemeProvider } from '@/core/theme/ThemeProvider';
 import { PomodoroRepo } from '@/features/pomodoro/repo';
 import { DEFAULT_POMODORO_SETTINGS, type PomodoroSettings } from '@/features/pomodoro/settings';
+import { PlanRepo } from '@/features/plan/repo';
 import { ProjectsRepo } from '@/features/projects/repo';
 import { TasksRepo } from '@/features/tasks/repo';
 import { upsertRow } from '@/core/sync/rows';
@@ -650,6 +651,47 @@ describe('Pomodoro screen', () => {
     await fireEvent.press(screen.getByTestId(`recent-start-${a}`));
     expect(pomodoro.active()).toMatchObject({ project_uuid: a, planned_duration_min: 50 });
     expect(mockSettings.last_pomodoro_duration_min).toBe(25);
+  });
+
+  test('what is to do every day comes first, with the minutes missing, until it is done', async () => {
+    const { db, pomodoro, projects } = setup();
+    const english = projects.create({ name: 'English' })!;
+    const listening = projects.create({ name: 'listening', parent: english })!;
+    const old = projects.create({ name: 'LeetCode' })!;
+    const plan = new PlanRepo(db, 7);
+    Object.assign(mockServices as object, { plan });
+    plan.saveGoal(listening, { kind: 'daily', minutes: 20 });
+    const session = (uuid: string, project: string, day: string, min: number) =>
+      upsertRow(db, 'pomodoro_sessions', {
+        uuid,
+        mode: 0,
+        start_time: `${day} 00:00:01`,
+        end_time: `${day} 00:30:00`,
+        status: 'archiviato',
+        resume_time: null,
+        duration_seconds: min * 60,
+        planned_duration_min: 50,
+        project_uuid: project,
+        is_manual: 0,
+        updated_at: null,
+      });
+    session('s1', old, '2026-01-05', 50);
+    const view = await renderIt();
+    expect(screen.getByTestId(`recent-${listening}`)).toHaveTextContent(
+      'listeningEvery day · English',
+    );
+    expect(screen.getByLabelText('Start listening, 20m')).toBeTruthy();
+    expect(screen.getByTestId(`recent-${old}`)).toBeTruthy();
+    const today = stamp(new Date()).slice(0, 10);
+    session('s2', listening, today, 8);
+    mockVersion += 1;
+    await again(view);
+    await fireEvent.press(screen.getByTestId(`recent-start-${listening}`));
+    expect(pomodoro.active()).toMatchObject({ project_uuid: listening, planned_duration_min: 12 });
+    expect(mockSettings.last_pomodoro_duration_min).toBe(25);
+    db.run('DELETE FROM pomodoro_sessions WHERE end_time IS NULL');
+    session('s2', listening, today, 18);
+    expect(plan.dailyToDo(today)).toEqual([]);
   });
 
   test('a forgotten pause asks how it went', async () => {

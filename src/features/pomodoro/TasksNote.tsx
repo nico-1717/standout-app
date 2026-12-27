@@ -240,7 +240,13 @@ export function TasksNote(p: {
                     returnKeyType="done"
                     placeholder={t('todo.tn_ph_todo')}
                     placeholderTextColor="#9A958C"
-                    style={{ flex: 1, color: '#262523', fontSize: 15, paddingVertical: 0 }}
+                    style={{
+                      flex: 1,
+                      color: '#262523',
+                      fontSize: 15,
+                      height: 44,
+                      paddingVertical: 0,
+                    }}
                   />
                   <Pressable
                     testID="pomo-note-add"

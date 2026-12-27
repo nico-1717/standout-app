@@ -122,6 +122,8 @@ export function Ring({
             fontSize: size * (time.length > 6 ? 0.185 : 0.23),
             fontWeight: '700',
             letterSpacing: -size * 0.009,
+            // the iPhone cuts the last digit by as much as the letters are closer
+            paddingRight: size * 0.009,
           },
           nums,
         ]}
@@ -182,6 +184,7 @@ export function BigTime({
               lineHeight: size * 1.1,
               fontWeight: '700',
               letterSpacing: -size * 0.05,
+              paddingRight: size * 0.05,
             },
             nums,
           ]}
@@ -608,6 +611,7 @@ export function Finish(p: {
             lineHeight: big * 1.1,
             fontWeight: '700',
             letterSpacing: -big * 0.045,
+            paddingRight: big * 0.045,
           },
           nums,
         ]}
@@ -645,6 +649,7 @@ export function Finish(p: {
               fontSize: 34,
               fontWeight: '700',
               letterSpacing: -1,
+              paddingRight: 1,
             },
             nums,
           ]}

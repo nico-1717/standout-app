@@ -269,7 +269,10 @@ export function TurnRing({
         <Text
           testID="turn-value"
           maxFontSizeMultiplier={1}
-          style={[{ color: c.t, fontSize: 48, fontWeight: '700', letterSpacing: -2 }, nums]}
+          style={[
+            { color: c.t, fontSize: 48, fontWeight: '700', letterSpacing: -2, paddingRight: 2 },
+            nums,
+          ]}
         >
           {short(value * 60)}
         </Text>
@@ -586,6 +589,7 @@ export function EarlierSheet({
             fontSize: 42,
             fontWeight: '700',
             letterSpacing: -1.4,
+            paddingRight: 1.4,
             textAlign: 'center',
           },
           nums,

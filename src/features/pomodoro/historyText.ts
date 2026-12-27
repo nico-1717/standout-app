@@ -45,11 +45,27 @@ export interface Words {
   span: (start: number, length: number) => string;
 }
 
+const formats = new Map<string, Intl.DateTimeFormat>();
+const written = new Map<string, string>();
+/** Writing a date is slow on the phone, and the history writes the same ones again and again: they are kept. */
+function dateText(g: string, loc: string, o: Intl.DateTimeFormatOptions): string {
+  const how = loc + JSON.stringify(o);
+  const key = g + how;
+  let text = written.get(key);
+  if (text === undefined) {
+    let f = formats.get(how);
+    if (!f) formats.set(how, (f = new Intl.DateTimeFormat(loc, o)));
+    text = f.format(new Date(`${g}T12:00:00`));
+    if (written.size > 4000) written.clear();
+    written.set(key, text);
+  }
+  return text;
+}
+
 export function makeWords(t: TFunction, lang: string, today: string, projects: Project[]): Words {
   const all = byId(projects);
   const loc = lang.startsWith('it') ? 'it-IT' : 'en-GB';
-  const date = (g: string, o: Intl.DateTimeFormatOptions) =>
-    new Date(`${g}T12:00:00`).toLocaleDateString(loc, o);
+  const date = (g: string, o: Intl.DateTimeFormatOptions) => dateText(g, loc, o);
   const month = (g: string) => date(g, { month: 'long' });
   const year = (g: string) => (g.slice(0, 4) !== today.slice(0, 4) ? ` ${g.slice(0, 4)}` : '');
   const weekdayName = (g: string) => cap(date(g, { weekday: 'long' }));

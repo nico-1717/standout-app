@@ -676,6 +676,8 @@ export default function PomodoroHistory() {
                   color: c.t,
                   fontSize: 16.5,
                   fontWeight: '500',
+                  // with no height of its own the iPhone writes the placeholder too low and cuts it
+                  height: 46,
                   paddingVertical: 0,
                 }}
               />

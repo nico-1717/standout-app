@@ -716,7 +716,14 @@ export function ProjectTree(
           placeholderTextColor={c.t3}
           autoCorrect={false}
           returnKeyType="search"
-          style={{ flex: 1, color: c.t, fontSize: 16.5, fontWeight: '500', paddingVertical: 0 }}
+          style={{
+            flex: 1,
+            color: c.t,
+            fontSize: 16.5,
+            fontWeight: '500',
+            height: 44,
+            paddingVertical: 0,
+          }}
         />
       </View>
 

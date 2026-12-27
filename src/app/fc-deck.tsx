@@ -1511,6 +1511,7 @@ export default function DeckScreen() {
                   color: th.text,
                   fontSize: 14,
                   fontWeight: '600',
+                  height: 36,
                   paddingVertical: 0,
                 }}
               />

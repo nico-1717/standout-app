@@ -56,6 +56,7 @@ import { ProjectSheet } from '@/features/projects/ProjectSheet';
 import { askPermission } from '@/features/reminders/notifier';
 import { Avatar } from '@/ui/Avatar';
 import { Text } from '@/ui/CappedText';
+import { PageFloor } from '@/ui/PageFloor';
 import { ScreenError } from '@/ui/ScreenError';
 
 const VIEWS: DisplayStyle[] = ['cerchio', 'clessidra', 'tempo'];
@@ -243,7 +244,11 @@ export default function PomodoroScreen() {
     const week = services.pomodoro
       .between(monday(today), addDays(today, 1))
       .filter((s) => s.end_time !== null);
-    return { week, today: week.filter((s) => s.start_time.slice(0, 10) === today) };
+    return {
+      week,
+      today: week.filter((s) => s.start_time.slice(0, 10) === today),
+      daily: services.plan?.dailyToDo(today) ?? [],
+    };
   }, [services, version, today]);
 
   if (!services || !data || !day) return null;
@@ -500,23 +505,28 @@ export default function PomodoroScreen() {
 
   const nextView = VIEWS[(VIEWS.indexOf(style) + 1) % VIEWS.length]!;
   const sum = (l: Session[]) => l.reduce((n, s) => n + s.duration_seconds, 0);
-  const recents: Recent[] = data.recent
-    .filter((r) => r.uuid !== project)
-    .slice(0, 2)
-    .flatMap((r) => {
-      const p = find(r.uuid);
-      return p
-        ? [
-            {
-              uuid: r.uuid,
-              name: p.name,
-              above: aboveOf(r.uuid),
-              dot: tints(p.color).dot,
-              minutes: prefs.len[r.uuid]?.[0] ?? r.minutes ?? usual[0],
-            },
-          ]
-        : [];
-    });
+  const suggestion = (id: string, min: number, everyDay: boolean): Recent[] => {
+    const p = find(id);
+    if (!p || id === project) return [];
+    const above = aboveOf(id);
+    return [
+      {
+        uuid: id,
+        name: p.name,
+        above: everyDay ? [t('piano.tipo_daily'), above].filter(Boolean).join(' · ') : above,
+        dot: tints(p.color).dot,
+        minutes: min,
+      },
+    ];
+  };
+  // first what is to do every day and is still missing today, then the projects studied last
+  const toDo = day.daily.flatMap((d) => suggestion(d.project, d.minutes, true)).slice(0, 3);
+  const recents = [
+    ...toDo,
+    ...data.recent
+      .filter((r) => !toDo.some((d) => d.uuid === r.uuid))
+      .flatMap((r) => suggestion(r.uuid, prefs.len[r.uuid]?.[0] ?? r.minutes ?? usual[0], false)),
+  ].slice(0, Math.max(2, toDo.length));
 
   const popupEl = (() => {
     const accent = tint.a;
@@ -670,6 +680,7 @@ export default function PomodoroScreen() {
       onTouchStart={runningBig ? wake : undefined}
     >
       {focused ? <StatusBar style="light" /> : null}
+      <PageFloor color={page[2]} />
       {autoParam === '1' && fromPlan && !active && !brk ? (
         <AutoStart go={() => void start({ remember: true })} />
       ) : null}
@@ -686,7 +697,8 @@ export default function PomodoroScreen() {
       <LinearGradient
         pointerEvents="none"
         colors={page}
-        locations={[0, 0.55, 1]}
+        // the last colour on the whole bottom edge: the space behind the bar goes on with it
+        locations={[0, 0.55, 0.95]}
         start={{ x: 0.37, y: 0 }}
         end={{ x: 0.63, y: 1 }}
         style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}

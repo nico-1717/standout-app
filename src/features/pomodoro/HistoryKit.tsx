@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { startTransition, useOptimistic, type ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -227,7 +227,10 @@ export function SoftSwitch<T extends string>({
   );
 }
 
-/** Text tabs with a blue line under the open one. */
+/**
+ * Text tabs with a blue line under the open one. The words are far apart: the space around each one is its own, so
+ * that there is no point of the row where a tap does nothing. The line moves at once, what is below comes after.
+ */
 export function LineTabs<T extends string>({
   options,
   value,
@@ -242,48 +245,68 @@ export function LineTabs<T extends string>({
   center?: boolean;
 }) {
   const c = useThin();
+  const [now, setNow] = useOptimistic(value);
+  const last = options.length - 1;
   return (
     <View
       accessibilityRole="tablist"
       style={{
         flexDirection: 'row',
-        justifyContent: center ? 'center' : 'space-between',
+        justifyContent: 'center',
         gap: center ? 28 : 0,
         paddingHorizontal: 4,
         borderBottomWidth: 1,
         borderBottomColor: c.line,
       }}
     >
-      {options.map(([v, label]) => {
-        const on = v === value;
+      {options.map(([v, label], i) => {
+        const on = v === now;
+        const side = i === 0 || i === last;
         return (
           <Pressable
             key={v}
             testID={`${testID}-${v}`}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
-            onPress={() => onChange(v)}
-            style={{ minHeight: 44, justifyContent: 'center' }}
+            // up to the edges of the screen, where the first and the last word are
+            hitSlop={
+              center
+                ? 14
+                : { top: 2, bottom: 4, left: i === 0 ? 20 : 0, right: i === last ? 20 : 0 }
+            }
+            onPress={() =>
+              startTransition(() => {
+                setNow(v);
+                onChange(v);
+              })
+            }
+            style={{
+              // half a share at the sides: the words stay as far apart as with «space-between»
+              flexGrow: center ? 0 : side ? 0.5 : 1,
+              alignItems: center || !side ? 'center' : i ? 'flex-end' : 'flex-start',
+            }}
           >
-            <Text
-              maxFontSizeMultiplier={1.2}
-              style={{ color: on ? c.t : c.t3, fontSize: 14.5, fontWeight: on ? '800' : '600' }}
-            >
-              {label}
-            </Text>
-            {on ? (
-              <View
-                style={{
-                  position: 'absolute',
-                  left: 0,
-                  right: 0,
-                  bottom: -1,
-                  height: 2,
-                  borderRadius: 2,
-                  backgroundColor: c.blue,
-                }}
-              />
-            ) : null}
+            <View style={{ minHeight: 44, justifyContent: 'center' }}>
+              <Text
+                maxFontSizeMultiplier={1.2}
+                style={{ color: on ? c.t : c.t3, fontSize: 14.5, fontWeight: on ? '800' : '600' }}
+              >
+                {label}
+              </Text>
+              {on ? (
+                <View
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    right: 0,
+                    bottom: -1,
+                    height: 2,
+                    borderRadius: 2,
+                    backgroundColor: c.blue,
+                  }}
+                />
+              ) : null}
+            </View>
           </Pressable>
         );
       })}

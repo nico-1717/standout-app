@@ -6,6 +6,7 @@ import { deleteRow, patchRow, upsertRow } from '@/core/sync/rows';
 import type { WireValue } from '@/core/sync/types';
 import { perUserUuid, planDayUuid, planGoalUuid, planPaintUuid } from '@/core/sync/uuid5';
 
+import { dailyTasks, type DailyTask } from './daily';
 import {
   GOAL_KINDS,
   PRIORITIES,
@@ -337,6 +338,22 @@ export class PlanRepo {
       s.add(r.d);
     }
     return out;
+  }
+
+  /** The «every day» projects still to do on a day, with the minutes missing (the Pomodoro page proposes them). */
+  dailyToDo(day: string): DailyTask[] {
+    const goals = this.goals();
+    if (![...goals.values()].some((g) => g.kind === 'daily')) return [];
+    const seconds = new Map(
+      this.db
+        .all<{ p: string; s: number | null }>(
+          `SELECT project_uuid AS p, SUM(duration_seconds) AS s FROM pomodoro_sessions
+            WHERE project_uuid IS NOT NULL AND substr(start_time,1,10) = ? GROUP BY project_uuid`,
+          [day],
+        )
+        .map((r) => [r.p, Number(r.s ?? 0)]),
+    );
+    return dailyTasks(this.nodes(), goals, this.painted(day), seconds, day);
   }
 
   /** I blocchi di studio messi a mano da una data in poi: giorno → progetto → minuti. */
