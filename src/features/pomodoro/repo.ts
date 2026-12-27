@@ -100,6 +100,24 @@ export class PomodoroRepo {
     return last && last.status === 'completato' ? last : null;
   }
 
+  /** The most recent session, open or closed: its project is the one to go on with. */
+  latest(): Session | null {
+    return clean(
+      this.db.all<Session>(
+        `SELECT ${COLS} FROM pomodoro_sessions ORDER BY start_time DESC, uuid DESC LIMIT 1`,
+      )[0],
+    );
+  }
+
+  /** The seconds of the closed sessions that started on a day («YYYY-MM-DD»). */
+  secondsOn(day: string): number {
+    const r = this.db.all<{ n: number | null }>(
+      `SELECT SUM(duration_seconds) AS n FROM pomodoro_sessions WHERE end_time IS NOT NULL AND substr(start_time,1,10) = ?`,
+      [day],
+    )[0];
+    return Math.max(0, num(r?.n, 0));
+  }
+
   /** La più recente chiusa d'ufficio e non ancora segnalata: di lei parla l'avviso. */
   abandonedNotice(): Session | null {
     return (
@@ -258,6 +276,26 @@ export class PomodoroRepo {
     const extra = Math.max(0, Math.floor((nowMs - stampMs(s.end_time)) / 1000));
     const end = stampMs(s.end_time) > nowMs ? s.end_time : stamp(this.now());
     this.patch(uuid, { duration_seconds: s.duration_seconds + extra, end_time: end });
+    return true;
+  }
+
+  /**
+   * «5 more minutes»: a completed session runs again, for `minutes` from now. `counted` = the time since it ended was study too;
+   * otherwise it starts again from where it had ended.
+   */
+  reopen(uuid: string, minutes: number, counted: boolean): boolean {
+    const s = this.get(uuid);
+    if (!s || s.status !== 'completato' || s.end_time === null || this.active()) return false;
+    const nowMs = this.now().getTime();
+    const extra = counted ? Math.max(0, Math.floor((nowMs - stampMs(s.end_time)) / 1000)) : 0;
+    const secs = s.duration_seconds + extra;
+    this.patch(uuid, {
+      end_time: null,
+      status: null,
+      duration_seconds: secs,
+      resume_time: stamp(this.now()),
+      planned_duration_min: Math.min(600, Math.round(secs / 60) + minutes),
+    });
     return true;
   }
 

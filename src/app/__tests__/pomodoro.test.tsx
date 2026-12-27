@@ -44,10 +44,6 @@ jest.mock('expo-updates', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-jest.mock('@/features/pomodoro/alarm', () => ({
-  scheduleAlarm: jest.fn(async () => undefined),
-  cancelAlarm: jest.fn(async () => undefined),
-}));
 jest.mock('@/features/reminders/notifier', () => ({ askPermission: jest.fn(async () => true) }));
 jest.mock('@/core/app/AppProvider', () => ({
   useApp: () => ({

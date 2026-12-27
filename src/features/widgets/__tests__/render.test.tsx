@@ -11,7 +11,8 @@ const proxy = new Proxy(
       if (k === '_Fragment') return (p: unknown) => ({ t: 'Fragment', p });
       names.add(k);
       if (/^[A-Z]/.test(k)) return (p: unknown) => ({ t: k, p });
-      if (k === 'shapes') return { capsule: () => ({}), roundedRectangle: () => ({}) };
+      if (k === 'shapes')
+        return { capsule: () => ({}), circle: () => ({}), roundedRectangle: () => ({}) };
       return (...a: unknown[]) => ({ n: k, a });
     },
   },
@@ -25,7 +26,10 @@ jest.mock('expo-widgets', () => ({
     sources[name] = fn;
     return { updateSnapshot: jest.fn(), getTimeline: jest.fn(async () => []) };
   },
-  createLiveActivity: () => ({ start: jest.fn() }),
+  createLiveActivity: (name: string, fn: string) => {
+    sources[name] = fn;
+    return { start: jest.fn(), getInstances: () => [] };
+  },
 }));
 jest.mock('@expo/ui/swift-ui', () => {
   const el = (t: string) => (p: unknown) => ({ t, p });
@@ -294,4 +298,57 @@ it('draws every layout without crashing', () => {
   }) as { pending: unknown[] }[];
   expect(slipTaps).toHaveLength(2);
   expect(slipTaps[1]!.pending).toEqual([{ id: 'q1', done: true }]);
+});
+
+describe('the Live Activity of the Pomodoro', () => {
+  const words = { add: 'Add', pause: 'Break 5m', start: 'Start now', ready: 'Ready?' };
+  const base = {
+    kind: 'focus',
+    paused: false,
+    about: 's1',
+    name: 'LeetCode',
+    color: '#ff9500',
+    note: 'until 09:25',
+    doneNote: '25 min done',
+    clockText: '20:00',
+    startMs: 0,
+    anchorMs: 1_500_000,
+    tip: '',
+    words,
+  };
+  /** the buttons drawn in a part of the activity */
+  const targets = (props: object, isStale = false, part = 'banner') => {
+    const out: string[] = [];
+    const visit = (n: unknown): void => {
+      if (Array.isArray(n)) n.forEach(visit);
+      else if (n && typeof n === 'object') {
+        const o = n as { t?: unknown; p?: Record<string, unknown> };
+        if (o.p) {
+          if (o.t === 'Button') out.push(String(o.p.target));
+          visit(o.p.children);
+        }
+      }
+    };
+    const all = captured['PomodoroActivity']!(props, { colorScheme: 'dark', isStale });
+    visit((all as Record<string, unknown>)[part]);
+    return out;
+  };
+  it('running: pause and stop; in pause: go on and stop', () => {
+    expect(targets(base)).toEqual(['pause:s1', 'stop:s1']);
+    expect(targets(base, false, 'expandedTrailing')).toEqual(['pause:s1', 'stop:s1']);
+    expect(targets({ ...base, paused: true })).toEqual(['resume:s1', 'stop:s1']);
+    expect(targets({ ...base, kind: 'stopwatch' })).toEqual(['pause:s1', 'stop:s1']);
+  });
+  it('finished, also with the app closed: add the time or take a break', () => {
+    expect(targets({ ...base, kind: 'done' })).toEqual(['add:s1', 'break:s1']);
+    expect(targets(base, true)).toEqual(['add:s1', 'break:s1']);
+    expect(targets(base, true, 'expandedBottom')).toEqual(['add:s1', 'break:s1']);
+  });
+  it('break: start now, before and after its end', () => {
+    const brk = { ...base, kind: 'break', about: '2026-11-18 09:00:00', tip: 'Drink' };
+    for (const stale of [false, true])
+      expect(targets(brk, stale)).toEqual(['start:2026-11-18 09:00:00']);
+    const s = JSON.stringify(captured['PomodoroActivity']!(brk, { isStale: true }));
+    expect(s).toContain('Ready?');
+  });
 });

@@ -89,7 +89,8 @@ import {
 } from '@/features/habits/habitSettings';
 import { HabitCategoriesRepo, HabitsRepo } from '@/features/habits/repo';
 import { localToday } from '@/features/tasks/groups';
-import { syncPomodoroActivity } from '@/features/widgets/activity';
+import { clearNotes, takeResponse } from '@/features/pomodoro/alarm';
+import { usePomodoroControls } from '@/features/pomodoro/usePomodoroControls';
 import { syncWidgets } from '@/features/widgets/sync';
 import { PillsRepo, localStamp } from '@/features/pills/repo';
 import { TasksRepo } from '@/features/tasks/repo';
@@ -540,7 +541,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!services) return;
     const refresh = () => void syncWidgets(services, () => setVersion((x) => x + 1));
     const timer = setTimeout(refresh, 400);
-    syncPomodoroActivity(services.pomodoro, pomodoroSettings.current_break);
     const sub = AppState.addEventListener('change', (st) => {
       if (st === 'active' || st === 'background' || st === 'inactive') refresh();
     });
@@ -570,7 +570,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void registerPillCategory(i18n.t('planner.presa')).catch(() => {});
     listenForTaken(() => setTakenTick((n) => n + 1));
-    void takenSinceLaunch()
+    void takenSinceLaunch(takeResponse)
       .then(() => setTakenTick((n) => n + 1))
       .catch(() => {});
   }, [settings.lang]);
@@ -634,6 +634,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [services],
   );
+  // the notifications and the Live Activity of the Pomodoro, with what their buttons do
+  usePomodoroControls({
+    data: services,
+    version,
+    settings: pomodoroSettings,
+    lang: settings.lang,
+    update: updatePomodoroSettings,
+    changed,
+  });
   const updateGradeSettings = useCallback(
     (patch: Partial<GradeSettings>) => {
       const store = gradeSettingsStore.current;
@@ -701,6 +710,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       await phoneNotifier('')
         .cancelAll()
         .catch(() => undefined);
+      await clearNotes();
       return { blocked: 0 };
     },
     [auth, services],

@@ -58,8 +58,11 @@ export function listenForTaken(onTaken: () => void): void {
 }
 
 /** La risposta che ha lanciato l'app (se la si è aperta toccando «Presa» da chiusa). */
-export async function takenSinceLaunch(): Promise<void> {
+export async function takenSinceLaunch(
+  also?: (last: Notifications.NotificationResponse) => void,
+): Promise<void> {
   const last = await Notifications.getLastNotificationResponseAsync();
+  if (last) also?.(last);
   const slot = last ? slotOfResponse(last) : null;
   if (slot) pendingTaken.push(slot);
   if (last) Notifications.clearLastNotificationResponse();

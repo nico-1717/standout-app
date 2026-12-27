@@ -1,6 +1,7 @@
-import { pomodoroActivityProps } from '../activity';
+import { DONE_SHOWN_MS, pomodoroActivityProps as propsOf } from '../activity';
 import type { Session } from '@/features/pomodoro/logic';
 import { stamp } from '@/features/pomodoro/logic';
+import type { CurrentBreak } from '@/features/pomodoro/settings';
 
 const START = new Date(2026, 10, 18, 9, 0, 0);
 const base: Session = {
@@ -15,6 +16,18 @@ const base: Session = {
   project_uuid: null,
   is_manual: 0,
 };
+
+const pomodoroActivityProps = (
+  active: Session | null,
+  brk: CurrentBreak | null,
+  now: number,
+  done: Session | null = null,
+) =>
+  propsOf(
+    { active, done, settings: { current_break: brk, last_break_duration_min: 5 } },
+    (id) => (id === 'lc' ? { name: 'LeetCode', color: '#ff9500' } : null),
+    now,
+  );
 
 describe('widgets: Pomodoro on the lock screen', () => {
   it('counts down to the planned end', () => {
@@ -49,6 +62,29 @@ describe('widgets: Pomodoro on the lock screen', () => {
     expect(p.kind).toBe('break');
     expect(p.clockText).toBe('04:00');
     expect(p.anchorMs).toBe(START.getTime() + 5 * 60_000);
+  });
+
+  it('has the name and the colour of the project, and when it ends', () => {
+    const p = pomodoroActivityProps({ ...base, project_uuid: 'lc' }, null, START.getTime())!;
+    expect(p).toMatchObject({ name: 'LeetCode', color: '#ff9500', about: 's1' });
+    expect(p.note).toContain('09:25');
+    expect(p.doneNote).toContain('25 min');
+  });
+
+  it('stays when the timer is finished, with the extra time from the end, then goes away', () => {
+    const end = START.getTime() + 25 * 60_000;
+    const done: Session = {
+      ...base,
+      status: 'completato',
+      end_time: stamp(new Date(end)),
+      duration_seconds: 1500,
+    };
+    expect(pomodoroActivityProps(null, null, end + 134_000, done)).toMatchObject({
+      kind: 'done',
+      anchorMs: end,
+      about: 's1',
+    });
+    expect(pomodoroActivityProps(null, null, end + DONE_SHOWN_MS, done)).toBeNull();
   });
 
   it('is null when nothing is running', () => {

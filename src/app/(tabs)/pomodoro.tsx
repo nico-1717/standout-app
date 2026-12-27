@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
 import { askPermission } from '@/features/reminders/notifier';
-import { cancelAlarm, scheduleAlarm } from '@/features/pomodoro/alarm';
+import { newBreak } from '@/features/pomodoro/control';
 import {
   clock,
   elapsedSeconds,
@@ -136,10 +136,7 @@ export default function PomodoroScreen() {
       const s = p.active();
       if (s && s.status !== 'pausa') {
         const left = remainingSeconds(s, nowMs);
-        if (left !== null && left <= 0 && p.complete(s.uuid)) {
-          void cancelAlarm();
-          changed();
-        }
+        if (left !== null && left <= 0 && p.complete(s.uuid)) changed();
       }
     },
     [services, changed],
@@ -165,18 +162,6 @@ export default function PomodoroScreen() {
   const nameOf = (id: string | null) => data.projects.find((p) => p.uuid === id)?.name ?? null;
   const colorOf = (id: string | null) => data.projects.find((p) => p.uuid === id)?.color ?? null;
 
-  const alarmText = (title: string) => ({
-    channel: t('pomodoro.timer'),
-    title,
-    body: t('pomodoro.torna_al_lavoro'),
-  });
-  const armAlarm = (s: Session | null) => {
-    if (!s || s.mode !== 0 || s.status === 'pausa') return;
-    const left = remainingSeconds(s, Date.now());
-    if (left !== null && left > 0)
-      void scheduleAlarm(new Date(Date.now() + left * 1000), alarmText(t('pomodoro.concluso')));
-  };
-
   const start = async (projectOverride?: string | null) => {
     void askPermission();
     const projectUuid = projectOverride !== undefined ? projectOverride : project;
@@ -190,41 +175,22 @@ export default function PomodoroScreen() {
     updatePomodoroSettings(
       mode === 0 ? { last_mode: 0, last_pomodoro_duration_min: minutes } : { last_mode: 1 },
     );
-    armAlarm(services.pomodoro.get(id));
     changed();
   };
   const pause = (s: Session) => {
     services.pomodoro.pause(s.uuid);
-    void cancelAlarm();
     changed();
   };
   const resume = (s: Session) => {
     services.pomodoro.resume(s.uuid);
-    armAlarm(services.pomodoro.get(s.uuid));
     changed();
   };
   const startBreak = (min: number) => {
     void askPermission();
-    updatePomodoroSettings({
-      last_break_duration_min: min,
-      current_break: {
-        start_time: new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
-          .toISOString()
-          .slice(0, 19)
-          .replace('T', ' '),
-        planned_duration_min: min,
-        project_uuid: null,
-      },
-    });
-    void scheduleAlarm(new Date(Date.now() + min * 60000), {
-      channel: t('pomodoro.timer'),
-      title: t('pomodoro.pausa_finita'),
-      body: t('pomodoro.torna_al_lavoro'),
-    });
+    updatePomodoroSettings({ last_break_duration_min: min, current_break: newBreak(min) });
   };
   const endBreak = () => {
     updatePomodoroSettings({ current_break: null });
-    void cancelAlarm();
   };
   const closePopup = () => {
     setPopup(null);
@@ -233,7 +199,6 @@ export default function PomodoroScreen() {
   /** Chiude la sessione (salvata, o scartata se `drop`) e dice com'è andata; `poi` = subito la pausa (doInterrompi). */
   const finishSession = (s: Session, drop: boolean, poi: boolean) => {
     services.pomodoro.stop(s.uuid, drop);
-    void cancelAlarm();
     closePopup();
     changed();
     toast.show(t(drop ? 'pomodoro.sessione_scartata' : 'pomodoro.sessione_salvata'));

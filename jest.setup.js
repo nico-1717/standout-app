@@ -85,4 +85,5 @@ jest.mock('expo-widgets', () => ({
     getTimeline: jest.fn(async () => []),
   }),
   createLiveActivity: () => ({ start: jest.fn(), getInstances: () => [] }),
+  addUserInteractionListener: () => ({ remove: jest.fn() }),
 }));

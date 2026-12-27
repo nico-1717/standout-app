@@ -16,6 +16,7 @@ import {
 import {
   background,
   buttonStyle,
+  clipShape,
   containerBackground,
   font,
   foregroundStyle,
@@ -25,9 +26,11 @@ import {
   lineLimit,
   minimumScaleFactor,
   monospacedDigit,
+  multilineTextAlignment,
   offset,
   opacity,
   padding,
+  progressViewStyle,
   rotationEffect,
   shapes,
   strikethrough,
@@ -1811,99 +1814,218 @@ const PomodoroActivity = (
   environment: { colorScheme?: 'light' | 'dark'; isStale?: boolean },
 ) => {
   'widget';
-  const orange = props.kind === 'break' ? '#30D158' : '#FF9F0A';
-  const done = environment.isStale === true && props.kind !== 'stopwatch';
+  // the time is over: known from the app, or by the system alone when the app is closed
+  const over = environment.isStale === true && !props.paused;
+  const done = props.kind === 'done' || (over && props.kind === 'focus');
+  const ready = over && props.kind === 'break';
+  const upwards = done || props.kind === 'stopwatch';
+  const color = props.color;
   const range = {
-    lower: new Date(props.kind === 'stopwatch' ? props.anchorMs : props.startMs),
-    upper: new Date(props.kind === 'stopwatch' ? props.anchorMs + 36000000 : props.anchorMs),
+    lower: new Date(upwards ? props.anchorMs : props.startMs),
+    upper: new Date(upwards ? props.anchorMs + 36000000 : props.anchorMs),
   };
-  const counts = props.kind !== 'stopwatch';
-  // while paused (or when time is up) the clock is plain text: a running timer would keep going
-  const clockText = done ? '00:00' : props.clockText;
-  const timer =
-    props.paused || done ? (
-      <Text
+  const note = done ? props.doneNote : ready ? '' : props.note;
+
+  /** the time: a running one is drawn by the system, a stopped one is plain text */
+  const time = (size: number, tone: string, width: number, alignment: 'leading' | 'trailing') => {
+    const look = [
+      font({ size, weight: 'bold', design: 'rounded' }),
+      foregroundStyle(tone),
+      monospacedDigit(),
+      lineLimit(1),
+      minimumScaleFactor(0.6),
+    ];
+    if (ready) return <Text modifiers={look}>{props.words.ready}</Text>;
+    if (props.paused) return <Text modifiers={look}>{props.clockText}</Text>;
+    return (
+      <HStack spacing={0}>
+        {done ? <Text modifiers={look}>+</Text> : null}
+        <Text
+          timerInterval={range}
+          countsDown={!upwards}
+          modifiers={[
+            ...look,
+            multilineTextAlignment(alignment),
+            frame({ maxWidth: width, alignment }),
+          ]}
+        />
+      </HStack>
+    );
+  };
+
+  const round = (
+    action: string,
+    icon: 'pause.fill' | 'play.fill' | 'stop.fill',
+    tone: string,
+    back: string,
+    size: number,
+  ) => (
+    <Button target={action + ':' + props.about} modifiers={[buttonStyle('plain')]}>
+      <Image
+        systemName={icon}
         modifiers={[
-          font({ size: 34, weight: 'bold', design: 'rounded' }),
-          foregroundStyle(orange),
-          monospacedDigit(),
-        ]}
-      >
-        {clockText}
-      </Text>
-    ) : (
-      <Text
-        timerInterval={range}
-        countsDown={counts}
-        modifiers={[
-          font({ size: 34, weight: 'bold', design: 'rounded' }),
-          foregroundStyle(orange),
-          monospacedDigit(),
-          frame({ maxWidth: 150, alignment: 'leading' }),
+          font({ size: 17, weight: 'bold' }),
+          foregroundStyle(tone),
+          frame({ width: size, height: size }),
+          background(back, shapes.circle()),
         ]}
       />
-    );
-  const small = (size: number) =>
-    props.paused || done ? (
-      <Text
-        modifiers={[font({ size, weight: 'semibold' }), foregroundStyle(orange), monospacedDigit()]}
-      >
-        {clockText}
-      </Text>
-    ) : (
-      <Text
-        timerInterval={range}
-        countsDown={counts}
-        modifiers={[
-          font({ size, weight: 'semibold' }),
-          foregroundStyle(orange),
-          monospacedDigit(),
-          frame({ width: 52 }),
-        ]}
-      />
-    );
-  const label = done ? props.doneText : props.paused ? props.pausedText : props.title;
-  return {
-    banner: (
-      <VStack
-        alignment="leading"
-        spacing={6}
-        modifiers={[padding({ all: 14 }), widgetURL('standout:///pomodoro')]}
-      >
-        <HStack>
-          <Text modifiers={[font({ size: 13, weight: 'bold' }), foregroundStyle(orange)]}>
-            {label}
-          </Text>
-          <Spacer />
-          <Text modifiers={[font({ size: 12 }), foregroundStyle('secondary')]}>
-            {props.subtitle}
-          </Text>
-        </HStack>
-        {timer}
-        {props.kind !== 'stopwatch' && !props.paused && !done ? (
-          <ProgressView timerInterval={range} countsDown={false} modifiers={[tint(orange)]} />
-        ) : null}
-      </VStack>
-    ),
-    compactLeading: (
-      <Circle modifiers={[frame({ width: 14, height: 14 }), foregroundStyle(orange)]} />
-    ),
-    compactTrailing: small(14),
-    minimal: <Circle modifiers={[frame({ width: 14, height: 14 }), foregroundStyle(orange)]} />,
-    expandedLeading: (
+    </Button>
+  );
+  const wide = (action: string, label: string, tone: string, back: string) => (
+    <Button target={action + ':' + props.about} modifiers={[buttonStyle('plain')]}>
       <Text
         modifiers={[
-          font({ size: 13, weight: 'bold' }),
-          foregroundStyle(orange),
-          padding({ leading: 6 }),
+          font({ size: 15, weight: 'bold' }),
+          foregroundStyle(tone),
+          lineLimit(1),
+          minimumScaleFactor(0.7),
+          frame({ maxWidth: 10000, minHeight: 44 }),
+          background(back, shapes.capsule()),
         ]}
       >
         {label}
       </Text>
+    </Button>
+  );
+  const who = (
+    <HStack spacing={7}>
+      <Circle modifiers={[frame({ width: 9, height: 9 }), foregroundStyle(color)]} />
+      <Text
+        modifiers={[font({ size: 15, weight: 'bold' }), foregroundStyle('primary'), lineLimit(1)]}
+      >
+        {props.name}
+      </Text>
+      {note ? (
+        <Text
+          modifiers={[
+            font({ size: 13, weight: 'semibold' }),
+            foregroundStyle('secondary'),
+            lineLimit(1),
+          ]}
+        >
+          {note}
+        </Text>
+      ) : null}
+    </HStack>
+  );
+  const buttons = (size: number) =>
+    done ? null : props.kind === 'break' ? (
+      <Button target={'start:' + props.about} modifiers={[buttonStyle('plain')]}>
+        <Text
+          modifiers={[
+            font({ size: 15, weight: 'bold' }),
+            foregroundStyle(ready ? '#00343D' : 'primary'),
+            lineLimit(1),
+            padding({ horizontal: 18 }),
+            frame({ minHeight: size }),
+            background(ready ? color : '#8E8E9347', shapes.capsule()),
+          ]}
+        >
+          {props.words.start}
+        </Text>
+      </Button>
+    ) : (
+      <HStack spacing={10}>
+        {props.paused
+          ? round('resume', 'play.fill', 'primary', '#8E8E9347', size)
+          : round('pause', 'pause.fill', 'primary', '#8E8E9347', size)}
+        {round('stop', 'stop.fill', '#FF6961', '#FF69612E', size)}
+      </HStack>
+    );
+  const choices = done ? (
+    <HStack spacing={9}>
+      {wide('add', props.words.add, 'primary', '#8E8E9347')}
+      {wide('break', props.words.pause, '#00343D', '#40C8E0')}
+    </HStack>
+  ) : null;
+  // the system writes the time again under its own bar: only the bar is kept
+  const bar =
+    upwards || ready || props.paused ? null : (
+      <ProgressView
+        timerInterval={range}
+        countsDown={false}
+        modifiers={[tint(color), frame({ height: 5, alignment: 'top' }), clipShape('rectangle')]}
+      />
+    );
+  const ring =
+    upwards || ready || props.paused ? (
+      <Image
+        systemName={
+          props.paused
+            ? 'pause.fill'
+            : done
+              ? 'checkmark'
+              : ready
+                ? 'cup.and.saucer.fill'
+                : 'stopwatch.fill'
+        }
+        modifiers={[font({ size: 14, weight: 'bold' }), foregroundStyle(color)]}
+      />
+    ) : (
+      <ZStack modifiers={[frame({ width: 22, height: 22 })]}>
+        <Circle modifiers={[frame({ width: 6, height: 6 }), foregroundStyle(color)]} />
+        <ProgressView
+          timerInterval={range}
+          countsDown={false}
+          modifiers={[
+            progressViewStyle('circular'),
+            tint(color),
+            foregroundStyle('#00000000'),
+            frame({ width: 22, height: 22 }),
+          ]}
+        />
+      </ZStack>
+    );
+  const tip =
+    props.kind === 'break' && !ready && props.tip ? (
+      <Text
+        modifiers={[
+          font({ size: 13, weight: 'semibold' }),
+          foregroundStyle('secondary'),
+          lineLimit(2),
+        ]}
+      >
+        {props.tip}
+      </Text>
+    ) : null;
+  const tone = props.kind === 'break' || done ? color : 'primary';
+
+  return {
+    banner: (
+      <VStack
+        alignment="leading"
+        spacing={11}
+        modifiers={[padding({ horizontal: 18, vertical: 15 }), widgetURL('standout:///pomodoro')]}
+      >
+        <HStack spacing={10}>
+          <VStack alignment="leading" spacing={2}>
+            {who}
+            {time(40, tone, 170, 'leading')}
+          </VStack>
+          <Spacer />
+          {buttons(48)}
+        </HStack>
+        {bar}
+        {tip}
+        {choices}
+      </VStack>
     ),
-    expandedTrailing: small(20),
+    compactLeading: ring,
+    compactTrailing: time(14, color, 48, 'trailing'),
+    minimal: ring,
+    expandedLeading: (
+      <VStack alignment="leading" spacing={1} modifiers={[padding({ leading: 6 })]}>
+        {who}
+        {time(32, tone, 130, 'leading')}
+      </VStack>
+    ),
+    expandedTrailing: buttons(44),
     expandedBottom: (
-      <Text modifiers={[font({ size: 12 }), foregroundStyle('secondary')]}>{props.subtitle}</Text>
+      <VStack alignment="leading" spacing={8} modifiers={[padding({ horizontal: 6, top: 6 })]}>
+        {bar}
+        {choices}
+      </VStack>
     ),
   };
 };
