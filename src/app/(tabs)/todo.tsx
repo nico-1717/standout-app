@@ -460,8 +460,8 @@ export default function TodoScreen() {
       <TaskProjectSheet
         visible={projectFor !== null || projectBulk}
         projects={projects}
-        onCreate={(name) => {
-          const id = services?.projects.create({ name }) ?? null;
+        onCreate={(name, parent) => {
+          const id = services?.projects.create({ name, parent }) ?? null;
           if (id) changed();
           return id;
         }}

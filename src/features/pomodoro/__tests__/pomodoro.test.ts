@@ -396,7 +396,7 @@ describe('history', () => {
     expect(m).toMatchObject({ table: 'pomodoro_sessions', op: 'upsert' });
   });
 
-  test('filters: project, none, period, minimum length, sort, and day totals use the START day', () => {
+  test('filters: project, none, period, minimum length and sort', () => {
     const { repo } = setup();
     const { a, b, c } = seed(repo);
     repo.setProjectMany([c], 'p1');
@@ -410,12 +410,6 @@ describe('history', () => {
     expect(repo.history({ from: '2030-02-28', to: '2030-02-28' }).map((s) => s.uuid)).toEqual([b]);
     expect(repo.history({ minMinutes: 45 }).map((s) => s.uuid)).toEqual([c]);
     expect(repo.history({}, 1, 1).map((s) => s.uuid)).toEqual([b]);
-    expect(repo.dayTotals()).toEqual({
-      '2030-03-01': 1800,
-      '2030-02-28': 1800,
-      '2030-02-27': 3600,
-    });
-    expect(repo.historyIds({ project: 'none' }).sort()).toEqual([a, b].sort());
   });
 
   test('an open session is not in the history', () => {
@@ -450,25 +444,43 @@ describe('history', () => {
     expect(repo.get(id)).toBeNull();
   });
 
-  test('insights: today vs yesterday, week, streak that survives an empty today, top hour, week project', () => {
-    const { repo } = setup();
-    repo.addManual({ day: '2030-03-01', from: '09:00', to: '09:30', projectUuid: 'pa' });
-    repo.addManual({ day: '2030-02-28', from: '09:00', to: '10:00', projectUuid: 'pb' });
-    repo.addManual({ day: '2030-02-27', from: '09:00', to: '09:10' });
-    repo.addManual({ day: '2030-02-25', from: '15:00', to: '15:05' });
-    const i = repo.insights('2030-03-01');
-    expect(i.today).toEqual({ n: 1, secs: 1800 });
-    expect(i.yesterday).toEqual({ n: 1, secs: 3600 });
-    expect(i.week).toHaveLength(7);
-    expect(i.week[6]).toEqual({ day: '2030-03-01', n: 1, secs: 1800 });
-    expect(i.week[0]!.day).toBe('2030-02-23');
-    expect(i.streak).toBe(3);
-    expect(i.topHour).toBe(9);
-    expect(i.weekProject).toEqual({ uuid: 'pb', secs: 3600 });
-    expect(i.month['2030-03-01']).toEqual({ n: 1, secs: 1800 });
-    // oggi vuoto: la serie parte da ieri
-    expect(repo.insights('2030-03-02').streak).toBe(3);
-    expect(repo.insights('2030-03-05').streak).toBe(0);
+  test('several corrected together start from what they were; nothing asked puts everything back', () => {
+    const { db, repo } = setup();
+    const a = repo.addManual({ day: '2030-03-01', from: '09:00', to: '09:25' })!;
+    const b = repo.addManual({ day: '2030-03-02', from: '23:40', to: '23:55' })!;
+    db.run(
+      `UPDATE pomodoro_sessions SET start_time = '2030-03-01 09:00:12', end_time = '2030-03-01 09:26:00',
+         duration_seconds = 1503, status = 'completato', is_manual = 0 WHERE uuid = ?`,
+      [a],
+    );
+    const was = [repo.get(a)!, repo.get(b)!];
+    repo.editMany(was, { project: 'p' });
+    expect(repo.get(a)).toEqual({ ...was[0], project_uuid: 'p' });
+    repo.editMany(was, { shift: 30, stretch: -5 });
+    expect(repo.get(a)).toMatchObject({
+      start_time: '2030-03-01 09:30:12',
+      end_time: '2030-03-01 09:50:15',
+      duration_seconds: 1203,
+      project_uuid: null,
+      is_manual: 1,
+      status: 'archiviato',
+    });
+    expect(repo.get(b)).toMatchObject({
+      start_time: '2030-03-03 00:10:00',
+      end_time: '2030-03-03 00:20:00',
+    });
+    repo.editMany(was, { day: '2030-02-20', stretch: -60 });
+    expect(repo.get(b)).toMatchObject({ start_time: '2030-02-20 23:40:00', duration_seconds: 60 });
+    repo.editMany(was, {});
+    expect([repo.get(a), repo.get(b)]).toEqual(was);
+  });
+
+  test('«it is right»: a session the app had to stop is confirmed as it is', () => {
+    const { db, repo } = setup();
+    const a = repo.addManual({ day: '2030-03-01', from: '09:00', to: '09:25' })!;
+    db.run('UPDATE pomodoro_sessions SET is_manual = 2 WHERE uuid = ?', [a]);
+    repo.confirm(a);
+    expect(repo.get(a)).toMatchObject({ is_manual: 1, duration_seconds: 1500 });
   });
 });
 describe('rows written by the website', () => {

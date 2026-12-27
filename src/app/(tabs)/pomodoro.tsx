@@ -959,8 +959,8 @@ export default function PomodoroScreen() {
           setPicking(false);
           changed();
         }}
-        onCreate={(name) => {
-          const id = services.projects.create({ name });
+        onCreate={(name, parent) => {
+          const id = services.projects.create({ name, parent });
           if (id) changed();
           return id;
         }}

@@ -5,6 +5,8 @@ import { memoryDb } from '@/core/db/__tests__/testDb';
 import { migrate } from '@/core/db/migrations';
 import '@/core/i18n';
 import { ThemeProvider } from '@/core/theme/ThemeProvider';
+import { addDays, monday, monthStart } from '@/features/pomodoro/historyLogic';
+import { historyPrefs } from '@/features/pomodoro/historyPrefs';
 import { PomodoroRepo } from '@/features/pomodoro/repo';
 import { ProjectsRepo } from '@/features/projects/repo';
 import { localToday } from '@/features/tasks/groups';
@@ -15,6 +17,7 @@ let mockServices: unknown;
 let mockVersion = 0;
 const mockChanged = jest.fn(() => {
   mockVersion += 1;
+  mockDraw.forEach((set) => set(mockVersion));
 });
 
 const mockWritten: { name: string; data: unknown }[] = [];
@@ -46,9 +49,21 @@ jest.mock('expo-router', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-jest.mock('@/core/app/AppProvider', () => ({
-  useApp: () => ({ services: mockServices, version: mockVersion, changed: mockChanged }),
-}));
+// as in the app: what is written draws the page again
+const mockDraw = new Set<(v: number) => void>();
+jest.mock('@/core/app/AppProvider', () => {
+  const { useEffect, useState } = jest.requireActual<typeof import('react')>('react');
+  return {
+    useApp: () => {
+      const [version, set] = useState(0);
+      useEffect(() => {
+        mockDraw.add(set);
+        return () => void mockDraw.delete(set);
+      }, []);
+      return { services: mockServices, version, changed: mockChanged };
+    },
+  };
+});
 
 function setup() {
   mockVersion = 0;
@@ -67,363 +82,415 @@ const renderIt = () =>
     </ThemeProvider>,
   );
 
-type Handlers = Record<string, (e: never) => unknown>;
-let clock = 1;
-let lastX = 100;
-const touchX = (x: number, active = true) => {
-  clock += 1;
-  const before = lastX;
-  lastX = x;
-  const t = { pageX: x, pageY: 30, identifier: 0, timestamp: clock, locationX: 0, locationY: 0 };
-  return {
-    nativeEvent: { touches: active ? [t] : [], changedTouches: [t], pageX: x, pageY: 30 },
-    touchHistory: {
-      touchBank: [
-        {
-          touchActive: active,
-          startPageX: 100,
-          startPageY: 30,
-          startTimeStamp: 1,
-          currentPageX: x,
-          currentPageY: 30,
-          currentTimeStamp: clock,
-          previousPageX: before,
-          previousPageY: 30,
-          previousTimeStamp: clock - 1,
-        },
-      ],
-      numberActiveTouches: active ? 1 : 0,
-      indexOfSingleActiveTouch: active ? 0 : -1,
-      mostRecentTimeStamp: clock,
-    },
-  } as never;
-};
-/** Trascina la riga verso destra come un dito (il gesto è lo stesso di projects.test), poi tocca il tasto scoperto. */
-const pressSwipe = async (key: string, id: string) => {
-  const h = screen.getByTestId(`swipe-pan-${id}`).props as Handlers;
-  lastX = 100;
-  await act(async () => {
-    h.onMoveShouldSetResponderCapture!(touchX(100));
-    const end = touchX(300);
-    h.onMoveShouldSetResponderCapture!(end);
-    h.onMoveShouldSetResponder!(end);
-    h.onResponderGrant!(touchX(100));
-    h.onResponderMove!(touchX(300));
-    h.onResponderRelease!(touchX(300, false));
-  });
-  await fireEvent.press(screen.getByTestId(`swipe-${key}-${id}`));
-};
+const row = (id: string) => screen.getByTestId(`hist-row-${id}`);
+const press = (id: string) => fireEvent.press(screen.getByTestId(id));
+const today = localToday();
+const ago = (n: number) => addDays(today, -n);
 
 describe('Pomodoro history', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  test('lists sessions by day with the day total, and the overview counts today', async () => {
-    const { pomodoro } = setup();
-    const today = localToday();
-    pomodoro.addManual({ day: today, from: '09:00', to: '09:30' });
+  test('the list goes by weeks: this one open, the older ones closed with their total', async () => {
+    const { pomodoro, projects } = setup();
+    const a = projects.create({ name: 'Polimi' })!;
+    const k = projects.create({ name: 'Physics', parent: a })!;
+    const now = pomodoro.addManual({ day: today, from: '09:00', to: '09:30', projectUuid: k })!;
+    const old = pomodoro.addManual({ day: ago(14), from: '09:00', to: '10:10', projectUuid: a })!;
     await renderIt();
     expect(screen.getByTestId('hist-title')).toHaveTextContent('All pomodoros');
-    expect(screen.getByTestId(`hist-total-${today}`)).toHaveTextContent('30m');
-    expect(screen.getByTestId('ins-today')).toHaveTextContent('1');
-    expect(screen.getByTestId('ins-today-time')).toHaveTextContent('30m');
-    expect(screen.getByTestId('ins-streak')).toHaveTextContent(/1 day in a row/);
+    expect(row(now)).toHaveTextContent('PhysicsPolimi30m09:00 – 09:30');
+    const week = monday(ago(14));
+    expect(screen.queryByTestId(`hist-row-${old}`)).toBeNull();
+    expect(screen.getByTestId(`hist-week-total-${week}`)).toHaveTextContent('1h 10m');
+    await press(`hist-week-${week}`);
+    expect(row(old)).toBeTruthy();
   });
 
-  test('the day pie splits today by project and the bars are stacked by project', async () => {
+  test('day, week, month and projects; the last view is remembered', async () => {
     const { pomodoro, projects } = setup();
-    const a = projects.create({ name: 'Physics' })!;
-    const today = localToday();
-    pomodoro.addManual({ day: today, from: '09:00', to: '09:30', projectUuid: a });
-    pomodoro.addManual({ day: today, from: '10:00', to: '10:20' });
-    const ins = pomodoro.insights(today);
-    expect(ins.todayProjects).toEqual([
-      { uuid: a, secs: 1800 },
-      { uuid: null, secs: 1200 },
-    ]);
-    expect(ins.weekProjects[today]).toHaveLength(2);
+    const a = projects.create({ name: 'Polimi' })!;
+    const k = projects.create({ name: 'Physics', parent: a })!;
+    const e = projects.create({ name: 'Exercises', parent: k })!;
+    const id = pomodoro.addManual({ day: today, from: '09:00', to: '09:30', projectUuid: e })!;
+    pomodoro.addManual({ day: ago(60), from: '09:00', to: '09:30', projectUuid: k });
+    const first = await renderIt();
+    await press('hist-view-day');
+    expect(screen.getByTestId(`hist-block-${id}`)).toHaveTextContent(
+      /Exercises30m · 09:00 – 09:30/,
+    );
+    expect(screen.getByTestId('day-total')).toHaveTextContent('30m');
+    await press('day-prev');
+    expect(screen.queryByTestId(`hist-block-${id}`)).toBeNull();
+    await press('day-next');
+    await press('hist-view-week');
+    expect(screen.getByTestId('week-total')).toHaveTextContent('30m');
+    await press('week-prev');
+    expect(screen.getByTestId('week-total')).toHaveTextContent('0m');
+    await press('hist-view-month');
+    await press('hist-view-projects');
+    // what is in Exercises counts in Physics
+    expect(screen.getByTestId(`group-${k}`)).toHaveTextContent('PhysicsPolimi30m');
+    await press('projects-span');
+    await press('span-all');
+    expect(screen.getByTestId(`group-${k}`)).toHaveTextContent('PhysicsPolimi1h 0m');
+    await first.unmount();
     await renderIt();
-    expect(screen.getByTestId('ins-pie')).toBeTruthy();
-    expect(screen.getByTestId('ins-pie-caption')).toHaveTextContent('Physics and 1 more');
+    expect(screen.getByTestId('projects-span')).toBeTruthy();
   });
 
-  test('the import button opens the import page', async () => {
-    setup();
-    mockPush.mockClear();
+  test('the search understands a project and a day; each can be taken away', async () => {
+    const { pomodoro, projects } = setup();
+    const k = projects.create({ name: 'Physics' })!;
+    const a = pomodoro.addManual({ day: today, from: '09:00', to: '09:30', projectUuid: k })!;
+    const b = pomodoro.addManual({ day: ago(30), from: '09:00', to: '09:30', projectUuid: k })!;
+    const c = pomodoro.addManual({ day: today, from: '11:00', to: '11:30' })!;
     await renderIt();
-    await fireEvent.press(screen.getByTestId('hist-import'));
-    expect(mockPush).toHaveBeenCalledWith('/pomodoro-import');
+    await fireEvent.changeText(screen.getByTestId('hist-search'), 'physics today');
+    expect(screen.getByTestId('found-count')).toHaveTextContent('1 session');
+    expect(row(a)).toBeTruthy();
+    expect(screen.queryByTestId(`hist-row-${c}`)).toBeNull();
+    await press('chip-q-date');
+    expect(screen.getByTestId('hist-search').props.value).toBe('physics');
+    expect(row(b)).toBeTruthy();
+    await press('hist-search-clear');
+    expect(row(c)).toBeTruthy();
   });
 
-  test('with nothing today there is no pie', async () => {
-    setup();
+  test('the filter counts while one chooses; a view can be saved, used and deleted', async () => {
+    const { db, pomodoro, projects } = setup();
+    const k = projects.create({ name: 'Physics' })!;
+    const a = pomodoro.addManual({ day: today, from: '09:00', to: '09:20', projectUuid: k })!;
+    const b = pomodoro.addManual({ day: today, from: '10:00', to: '11:20', projectUuid: k })!;
+    const c = pomodoro.addManual({ day: today, from: '12:00', to: '12:20' })!;
     await renderIt();
-    expect(screen.queryByTestId('ins-pie')).toBeNull();
+    await press('hist-filter');
+    expect(screen.getByTestId('sheet-sub')).toHaveTextContent('3 sessions · 2h 0m');
+    expect(screen.getByTestId(`filter-project-${k}`)).toHaveTextContent('Physics2');
+    await press(`filter-project-${k}`);
+    await press('length-u30');
+    expect(screen.getByTestId('sheet-sub')).toHaveTextContent('1 session · 20m');
+    await press('filter-views');
+    await fireEvent.changeText(screen.getByTestId('view-name'), 'Short physics');
+    await press('view-save');
+    expect(historyPrefs.saved(db)).toHaveLength(1);
+    await press('views-done');
+    await press('filter-done');
+    expect(screen.getByTestId('hist-filter-count')).toHaveTextContent('2');
+    expect(row(a)).toBeTruthy();
+    expect(screen.queryByTestId(`hist-row-${b}`)).toBeNull();
+    await press('hist-reset');
+    expect(row(c)).toBeTruthy();
+    await press('hist-filter');
+    await press('filter-views');
+    await press('view-Short physics');
+    await press('views-edit');
+    await press('view-Short physics');
+    expect(historyPrefs.saved(db)).toEqual([]);
+    await press('views-done');
+    // the filters it put on are still on
+    expect(screen.getByTestId('sheet-sub')).toHaveTextContent('1 session · 20m');
+    await press('filter-reset');
+    await press('when-custom');
+    await press(`cal-${monthStart(today)}`);
+    await press(`cal-${today}`);
+    expect(screen.getByTestId('sheet-sub')).toHaveTextContent('3 sessions · 2h 0m');
   });
 
-  const setTime = (id: string, h: number, m: number) =>
-    fireEvent(screen.getByTestId(id), 'valueChange', {}, new Date(2030, 0, 1, h, m));
+  test('to check: the project proposed, another one, and the session the app had to stop', async () => {
+    const { db, pomodoro, projects } = setup();
+    const k = projects.create({ name: 'Physics' })!;
+    const e = projects.create({ name: 'English' })!;
+    pomodoro.addManual({ day: today, from: '08:00', to: '08:30', projectUuid: k });
+    const a = pomodoro.addManual({ day: today, from: '09:00', to: '09:30' })!;
+    const b = pomodoro.addManual({ day: today, from: '10:00', to: '10:30' })!;
+    const c = pomodoro.addManual({ day: today, from: '11:00', to: '11:50', projectUuid: e })!;
+    db.run('UPDATE pomodoro_sessions SET is_manual = 2 WHERE uuid = ?', [c]);
+    await renderIt();
+    expect(screen.getByTestId('hist-check')).toHaveTextContent('3 to check');
+    await press('hist-check');
+    expect(screen.getByTestId(`check-guess-${a}`)).toHaveTextContent('It was Physics');
+    await press(`check-guess-${a}`);
+    expect(pomodoro.get(a)!.project_uuid).toBe(k);
+    await press(`check-other-${b}`);
+    await press(`project-pick-${e}`);
+    expect(pomodoro.get(b)!.project_uuid).toBe(e);
+    await press(`check-ok-${c}`);
+    expect(pomodoro.get(c)!.is_manual).toBe(1);
+    expect(screen.queryByTestId('hist-check')).toBeNull();
+  });
 
-  test('a new session is ready: the last 25 minutes; a project, then Save', async () => {
+  const setTime = (h: number, m: number) =>
+    fireEvent(screen.getByTestId('draft-wheel'), 'valueChange', {}, new Date(2030, 0, 1, h, m));
+
+  test('a new session is ready: the last 25 minutes; a project, then Add', async () => {
     const { pomodoro, projects } = setup();
     const proj = projects.create({ name: 'Physics' })!;
     await renderIt();
-    await fireEvent.press(screen.getByTestId('hist-add'));
-    expect(screen.getByTestId('draft-project-name')).toHaveTextContent('No project');
+    await press('hist-add');
+    expect(screen.getByTestId('draft-length')).toHaveTextContent('25m');
+    expect(screen.getByTestId('draft-project-note')).toHaveTextContent('No project');
     expect(screen.queryByTestId('draft-reset')).toBeNull();
-    await fireEvent.press(screen.getByTestId('draft-project'));
-    await fireEvent.press(screen.getByTestId(`project-pick-${proj}`));
-    await fireEvent.press(screen.getByTestId('draft-save'));
+    await press('draft-project-more');
+    await press(`project-pick-${proj}`);
+    await press('draft-save');
     const [s] = pomodoro.history({});
     expect(s).toMatchObject({ duration_seconds: 1500, project_uuid: proj, is_manual: 1, mode: 0 });
-    expect(screen.queryByTestId('session-panel')).toBeNull();
+    expect(screen.queryByTestId('session-sheet')).toBeNull();
   });
 
   test('added from a project, from the filter or from the timer: the project is already chosen', async () => {
     const { projects } = setup();
     const a = projects.create({ name: 'Physics' })!;
     const b = projects.create({ name: 'English' })!;
+    const chosen = (id: string) =>
+      screen.getByTestId(`pill-${id}`).props.accessibilityState.selected as boolean;
     mockParams = { project: a };
     const fromProject = await renderIt();
     expect(screen.getByTestId('hist-title')).toHaveTextContent('Pomodoros · Physics');
-    await fireEvent.press(screen.getByTestId('hist-add'));
-    expect(screen.getByTestId('draft-project-name')).toHaveTextContent('Physics');
+    await press('hist-add');
+    expect(chosen(a)).toBe(true);
     await fromProject.unmount();
 
     mockParams = { timer: a };
     await renderIt();
-    await fireEvent.press(screen.getByTestId('hist-add'));
-    expect(screen.getByTestId('draft-project-name')).toHaveTextContent('Physics');
-    await fireEvent.press(screen.getByTestId('hist-add'));
-    await fireEvent.press(screen.getByTestId('hist-filter-project'));
-    await fireEvent.press(screen.getByTestId(`project-pick-${b}`));
-    await fireEvent.press(screen.getByTestId('hist-add'));
-    expect(screen.getByTestId('draft-project-name')).toHaveTextContent('English');
+    await press('hist-add');
+    expect(chosen(a)).toBe(true);
+    expect(screen.getByTestId('draft-project-note')).toHaveTextContent('from the timer');
+    await press('draft-cancel');
+    await press('hist-filter');
+    await press('filter-project-more');
+    await press(`project-pick-${b}`);
+    await press('filter-done');
+    await press('hist-add');
+    expect(chosen(b)).toBe(true);
+  });
+
+  test('the same hours on many days; the ones that overlap can be skipped', async () => {
+    const { pomodoro } = setup();
+    // in the middle of the month, whatever day the tests run
+    const m = addDays(monthStart(today), -20).slice(0, 8);
+    pomodoro.addManual({ day: `${m}12`, from: '09:10', to: '09:40' });
+    await renderIt();
+    await press('hist-add');
+    await press('draft-start');
+    await setTime(9, 0);
+    await press('draft-many');
+    await press('month-prev');
+    await press(`cal-${m}11`);
+    await press(`cal-${m}12`);
+    await press(`cal-${m}13`);
+    expect(screen.getByTestId('draft-save')).toHaveTextContent('Add 4');
+    expect(screen.getByTestId('sheet-sub')).toHaveTextContent('4 sessions · 1h 40m');
+    await press(`skip-${m}12`);
+    await press('draft-save');
+    expect(pomodoro.history({}).map((s) => s.start_time)).toEqual([
+      `${today} 09:00:00`,
+      `${m}13 09:00:00`,
+      `${m}12 09:10:00`,
+      `${m}11 09:00:00`,
+    ]);
   });
 
   test('a correction saves by itself; Reset puts back everything, measured seconds included', async () => {
     const { db, pomodoro, projects } = setup();
     const proj = projects.create({ name: 'Physics' })!;
-    const id = pomodoro.addManual({ day: '2030-01-05', from: '14:00', to: '14:50' })!;
+    const id = pomodoro.addManual({ day: ago(1), from: '14:00', to: '14:50' })!;
     // as the timer writes it
     db.run(
-      `UPDATE pomodoro_sessions SET start_time = '2030-01-05 14:00:12', end_time = '2030-01-05 14:50:14',
+      `UPDATE pomodoro_sessions SET start_time = ?, end_time = ?,
          duration_seconds = 3002, planned_duration_min = 50, status = 'completato', is_manual = 0 WHERE uuid = ?`,
-      [id],
+      [`${ago(1)} 14:00:12`, `${ago(1)} 14:50:14`, id],
     );
     const before = pomodoro.get(id)!;
+    mockParams = { edit: id };
     await renderIt();
-    await fireEvent.press(screen.getByTestId(`hist-row-${id}`));
-    expect(screen.queryByTestId('draft-save')).toBeNull();
-    expect(screen.getByTestId('draft-status')).toHaveTextContent('Saves by itself');
+    expect(screen.getByTestId('sheet-sub')).toHaveTextContent('Saves by itself');
     expect(screen.getByTestId('draft-reset').props.accessibilityState.disabled).toBe(true);
 
     // only the project: the measured times stay, and it does not become «manual»
-    await fireEvent.press(screen.getByTestId('draft-project'));
-    await fireEvent.press(screen.getByTestId(`project-pick-${proj}`));
-    expect(pomodoro.get(id)).toMatchObject({
-      ...before,
-      project_uuid: proj,
-    });
-    expect(screen.getByTestId('draft-status')).toHaveTextContent(/^Saved at \d\d:\d\d:\d\d$/);
+    await press('draft-project-more');
+    await press(`project-pick-${proj}`);
+    expect(pomodoro.get(id)).toMatchObject({ ...before, project_uuid: proj });
+    expect(screen.getByTestId('sheet-sub')).toHaveTextContent(/^Saved at \d\d:\d\d:\d\d$/);
 
     // a new start moves the end, a new end changes the length
-    await setTime('draft-from', 13, 0);
+    await press('draft-start');
+    await setTime(13, 0);
     expect(pomodoro.get(id)).toMatchObject({
-      start_time: '2030-01-05 13:00:00',
-      end_time: '2030-01-05 13:50:00',
+      start_time: `${ago(1)} 13:00:00`,
+      end_time: `${ago(1)} 13:50:00`,
       is_manual: 1,
     });
-    await setTime('draft-to', 14, 15);
+    await press('draft-end');
+    await setTime(14, 15);
     expect(pomodoro.get(id)!.duration_seconds).toBe(75 * 60);
-    expect(screen.getByTestId(`hist-row-${id}`)).toHaveTextContent(/13:00 – 14:15.*1h 15m/);
+    await press('draft-minus');
+    expect(pomodoro.get(id)!.duration_seconds).toBe(70 * 60);
+    await press('draft-day-next');
+    expect(pomodoro.get(id)!.start_time).toBe(`${today} 13:00:00`);
+    expect(screen.getByTestId('draft-day-next').props.accessibilityState.disabled).toBe(true);
 
-    await fireEvent.press(screen.getByTestId('draft-reset'));
+    await press('draft-reset');
     expect(pomodoro.get(id)).toMatchObject({ ...before });
     expect(screen.getByTestId('draft-reset').props.accessibilityState.disabled).toBe(true);
-    await fireEvent.press(screen.getByTestId('draft-done'));
-    expect(screen.queryByTestId('session-panel')).toBeNull();
+    await press('draft-done');
+    expect(screen.queryByTestId('session-sheet')).toBeNull();
   });
 
-  test('while one is corrected the others are only to look at', async () => {
+  test('on the day: dragging moves it in steps of five minutes and writes only when it is left', async () => {
     const { pomodoro } = setup();
-    const a = pomodoro.addManual({ day: '2030-01-05', from: '09:00', to: '09:30' })!;
-    const b = pomodoro.addManual({ day: '2030-01-05', from: '10:00', to: '10:30' })!;
-    await renderIt();
-    await fireEvent.press(screen.getByTestId(`hist-row-${a}`));
-    await fireEvent.press(screen.getByTestId(`hist-row-${b}`));
-    await setTime('draft-to', 9, 45);
-    expect(pomodoro.get(a)!.duration_seconds).toBe(2700);
-    expect(pomodoro.get(b)!.duration_seconds).toBe(1800);
-  });
-
-  test('opened on the session the app had to close: straight to its correction', async () => {
-    const { pomodoro } = setup();
-    const id = pomodoro.addManual({ day: '2030-01-05', from: '09:00', to: '09:30' })!;
+    const id = pomodoro.addManual({ day: today, from: '14:00', to: '14:50' })!;
     mockParams = { edit: id };
     await renderIt();
-    expect(screen.getByTestId('draft-reset')).toBeTruthy();
-  });
-
-  test('a tap on the project changes only the project', async () => {
-    const { pomodoro, projects } = setup();
-    const a = projects.create({ name: 'Polimi' })!;
-    const k = projects.create({ name: 'Physics', parent: a })!;
-    const id = pomodoro.addManual({ day: '2030-01-05', from: '09:00', to: '09:30' })!;
-    await renderIt();
-    expect(screen.getByTestId(`hist-project-${id}`)).toHaveTextContent('+ link project');
-    await fireEvent.press(screen.getByTestId(`hist-project-${id}`));
-    await fireEvent.changeText(screen.getByTestId('project-search'), 'Phy');
-    await fireEvent.press(screen.getByTestId(`project-pick-${k}`));
-    expect(pomodoro.get(id)!.project_uuid).toBe(k);
-    expect(screen.getByTestId(`hist-project-${id}`)).toHaveTextContent('Polimi  •  Physics', {
-      exact: false,
-    });
-    expect(screen.queryByTestId('session-panel')).toBeNull();
-  });
-
-  test('only sessions written by hand or closed by the app carry a label', async () => {
-    const { db, pomodoro } = setup();
-    const id = (h: string) =>
-      pomodoro.addManual({ day: '2030-01-05', from: `${h}:00`, to: `${h}:30` })!;
-    const [timer, hand, auto] = [id('09'), id('10'), id('11')];
-    db.run('UPDATE pomodoro_sessions SET is_manual = 0 WHERE uuid = ?', [timer!]);
-    db.run('UPDATE pomodoro_sessions SET is_manual = 2 WHERE uuid = ?', [auto!]);
-    await renderIt();
-    expect(screen.getByTestId(`hist-row-${timer}`)).not.toHaveTextContent(/manual|automatic/);
-    expect(screen.getByTestId(`hist-row-${hand}`)).toHaveTextContent(/manual/);
-    expect(screen.getByTestId(`hist-row-${auto}`)).toHaveTextContent(/automatic/);
+    await press('draft-tab-day');
+    let clock = 1;
+    const touch = (y: number, active = true) => {
+      clock += 1;
+      const one = { pageX: 9, pageY: y, identifier: 0, timestamp: clock };
+      return {
+        nativeEvent: { touches: active ? [one] : [], changedTouches: [one], pageX: 9, pageY: y },
+        touchHistory: {
+          touchBank: [
+            {
+              touchActive: active,
+              startPageX: 9,
+              startPageY: 300,
+              startTimeStamp: 1,
+              currentPageX: 9,
+              currentPageY: y,
+              currentTimeStamp: clock,
+              previousPageX: 9,
+              previousPageY: 300,
+              previousTimeStamp: clock - 1,
+            },
+          ],
+          numberActiveTouches: active ? 1 : 0,
+          indexOfSingleActiveTouch: active ? 0 : -1,
+          mostRecentTimeStamp: clock,
+        },
+      } as never;
+    };
+    const drag = async (testID: string, dy: number) => {
+      const get = () => screen.getByTestId(testID).props as Record<string, (e: never) => unknown>;
+      await act(async () => {
+        get().onResponderGrant!(touch(300));
+      });
+      await act(async () => {
+        get().onResponderMove!(touch(300 + dy));
+      });
+      const middle = pomodoro.get(id)!.start_time;
+      await act(async () => {
+        get().onResponderRelease!(touch(300 + dy, false));
+      });
+      return middle;
+    };
+    expect(await drag('line-block', -66)).toBe(`${today} 14:00:00`);
+    expect(pomodoro.get(id)!.start_time).toBe(`${today} 13:00:00`);
+    await drag('line-bottom', 11);
+    expect(pomodoro.get(id)!.duration_seconds).toBe(3600);
+    expect(screen.getByTestId('line-hours')).toHaveTextContent('13:00 – 14:00');
   });
 
   test('deleting from the correction asks once', async () => {
     const { pomodoro } = setup();
-    const id = pomodoro.addManual({ day: localToday(), from: '09:00', to: '09:30' })!;
-    await renderIt();
-    await fireEvent.press(screen.getByTestId(`hist-row-${id}`));
-    await fireEvent.press(screen.getByTestId('draft-delete'));
-    expect(pomodoro.get(id)).not.toBeNull();
-    await fireEvent.press(screen.getByTestId('row-delete-choice-yes'));
-    expect(pomodoro.get(id)).toBeNull();
-    expect(screen.queryByTestId('session-panel')).toBeNull();
-  });
-
-  test('filters by project and "none"; select all then assign a project, unlink, delete', async () => {
-    const { pomodoro, projects } = setup();
-    const proj = projects.create({ name: 'Chem' })!;
-    const day = localToday();
-    const a = pomodoro.addManual({ day, from: '08:00', to: '08:30', projectUuid: proj })!;
-    const b = pomodoro.addManual({ day, from: '10:00', to: '10:30' })!;
-    const c = pomodoro.addManual({ day, from: '12:00', to: '12:30' })!;
-    await renderIt();
-    await fireEvent.press(screen.getByTestId('hist-filter-project'));
-    await fireEvent.press(screen.getByTestId('project-pick-none'));
-    expect(screen.queryByTestId(`hist-row-${a}`)).toBeNull();
-    expect(screen.getByTestId(`hist-row-${b}`)).toBeTruthy();
-
-    await fireEvent.press(screen.getByTestId('hist-select'));
-    await fireEvent.press(screen.getByTestId('bulk-all'));
-    await fireEvent.press(screen.getByTestId('bulk-set'));
-    await fireEvent.press(screen.getByTestId(`project-pick-${proj}`));
-    expect(pomodoro.get(b)!.project_uuid).toBe(proj);
-    expect(pomodoro.get(c)!.project_uuid).toBe(proj);
-    expect(pomodoro.get(a)!.project_uuid).toBe(proj);
-
-    await fireEvent.press(screen.getByTestId('hist-reset'));
-    await fireEvent.press(screen.getByTestId('hist-select'));
-    await fireEvent.press(screen.getByTestId(`hist-row-${a}`));
-    await fireEvent.press(screen.getByTestId('bulk-unlink'));
-    expect(pomodoro.get(a)!.project_uuid).toBeNull();
-
-    await fireEvent.press(screen.getByTestId('hist-select'));
-    await fireEvent.press(screen.getByTestId(`hist-row-${b}`));
-    await fireEvent.press(screen.getByTestId('bulk-delete'));
-    expect(pomodoro.get(b)).not.toBeNull();
-    await fireEvent.press(screen.getByTestId('row-delete-choice-yes'));
-    expect(pomodoro.get(b)).toBeNull();
-  });
-
-  test('opened from a project, it shows that project and its sub-projects until reset', async () => {
-    const { pomodoro, projects } = setup();
-    const a = projects.create({ name: 'A' })!;
-    const k = projects.create({ name: 'K', parent: a })!;
-    const x = projects.create({ name: 'X' })!;
-    const day = localToday();
-    const sa = pomodoro.addManual({ day, from: '08:00', to: '08:30', projectUuid: a })!;
-    const sk = pomodoro.addManual({ day, from: '09:00', to: '09:30', projectUuid: k })!;
-    const sx = pomodoro.addManual({ day, from: '10:00', to: '10:30', projectUuid: x })!;
-    mockParams = { project: a };
-    await renderIt();
-    expect(screen.getByTestId(`hist-row-${sa}`)).toBeTruthy();
-    expect(screen.getByTestId(`hist-row-${sk}`)).toBeTruthy();
-    expect(screen.queryByTestId(`hist-row-${sx}`)).toBeNull();
-    await fireEvent.press(screen.getByTestId('hist-scope-clear'));
-    expect(screen.getByTestId(`hist-row-${sx}`)).toBeTruthy();
-  });
-
-  test('loads more past twenty', async () => {
-    const { pomodoro } = setup();
-    for (let i = 0; i < 22; i += 1) {
-      const m = String(i).padStart(2, '0');
-      pomodoro.addManual({
-        day: '2030-01-05',
-        from: `10:${m}`,
-        to: `10:${m === '59' ? '59' : String(i + 1).padStart(2, '0')}`,
-      });
-    }
-    await renderIt();
-    expect(screen.getByTestId('hist-more')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('hist-more'));
-    expect(screen.queryByTestId('hist-more')).toBeNull();
-  });
-
-  test('swiping a row shows Edit and Delete; Delete asks once and then removes the session', async () => {
-    const { pomodoro } = setup();
-    const today = localToday();
     const id = pomodoro.addManual({ day: today, from: '09:00', to: '09:30' })!;
     await renderIt();
-    expect(screen.getByTestId(`swipe-edit-${id}`)).toBeTruthy();
-    await pressSwipe('delete', id);
-    expect(screen.getByTestId('row-delete-choice')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('row-delete-choice-cancel'));
+    await fireEvent.press(row(id));
+    await press('draft-delete');
     expect(pomodoro.get(id)).not.toBeNull();
-    await pressSwipe('delete', id);
-    await fireEvent.press(screen.getByTestId('row-delete-choice-yes'));
+    await press('confirm-yes');
     expect(pomodoro.get(id)).toBeNull();
+    expect(screen.queryByTestId('hist-sheet')).toBeNull();
   });
 
-  test('the Edit swipe button opens the correction panel on that row', async () => {
-    const { pomodoro } = setup();
-    const id = pomodoro.addManual({ day: localToday(), from: '09:00', to: '09:30' })!;
+  test('several together: project, day, start and length; Reset; delete', async () => {
+    const { pomodoro, projects } = setup();
+    const proj = projects.create({ name: 'Chem' })!;
+    const a = pomodoro.addManual({ day: today, from: '08:00', to: '08:30' })!;
+    const b = pomodoro.addManual({ day: today, from: '10:00', to: '10:30' })!;
+    const was = [pomodoro.get(a), pomodoro.get(b)];
     await renderIt();
-    await pressSwipe('edit', id);
+    await press('hist-menu');
+    await press('hist-select');
+    expect(screen.getByTestId('pick-edit').props.accessibilityState.disabled).toBe(true);
+    await press('pick-all');
+    expect(screen.getByTestId('pick-count')).toHaveTextContent('2 selected');
+    await press('pick-edit');
+    await press('many-project');
+    await press(`project-pick-${proj}`);
+    await press('many-shift-plus');
+    await press('many-stretch-minus');
+    await press('many-date');
+    await press(`cal-${monthStart(today)}`);
+    const first = monthStart(today);
+    expect(pomodoro.get(b)).toMatchObject({
+      start_time: `${first} 10:05:00`,
+      duration_seconds: 1500,
+      project_uuid: proj,
+    });
+    expect(screen.getByTestId(`many-now-${a}`)).toHaveTextContent(/Chem08:05 – 08:30$/);
+    await press('many-reset');
+    expect([pomodoro.get(a), pomodoro.get(b)]).toEqual(was);
+    await press('many-delete');
+    await press('confirm-no');
+    expect(pomodoro.get(a)).not.toBeNull();
+    await press('pick-delete');
+    await press('confirm-yes');
+    expect(pomodoro.history({})).toEqual([]);
+    expect(screen.getByTestId('hist-title')).toBeTruthy();
+  });
+
+  test('only one selected: «Edit» is its correction', async () => {
+    const { pomodoro } = setup();
+    const id = pomodoro.addManual({ day: today, from: '09:00', to: '09:30' })!;
+    await renderIt();
+    await press('hist-menu');
+    await press('hist-select');
+    await fireEvent.press(row(id));
+    await press('pick-edit');
     expect(screen.getByTestId('draft-done')).toBeTruthy();
   });
 
-  test('opened from a project, a button starts a pomodoro on it', async () => {
-    const { projects } = setup();
-    const a = projects.create({ name: 'Physics' })!;
+  test('opened from a project: only it and its sub-projects, and a button that starts a pomodoro', async () => {
+    const { pomodoro, projects } = setup();
+    const a = projects.create({ name: 'A' })!;
+    const k = projects.create({ name: 'K', parent: a })!;
+    const o = projects.create({ name: 'X' })!;
+    const add = (from: string, p: string) =>
+      pomodoro.addManual({ day: today, from: `${from}:00`, to: `${from}:30`, projectUuid: p })!;
+    const [sa, sk, so] = [add('08', a), add('09', k), add('10', o)];
     mockParams = { project: a };
     await renderIt();
-    await fireEvent.press(screen.getByTestId('hist-go'));
+    expect(row(sa!)).toBeTruthy();
+    expect(row(sk!)).toBeTruthy();
+    expect(screen.queryByTestId(`hist-row-${so}`)).toBeNull();
+    await press('hist-go');
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/pomodoro', params: { project: a } });
   });
 
-  test('without a project there is no start button', async () => {
+  test('without a project there is no start button, and an empty history says so', async () => {
     setup();
     await renderIt();
     expect(screen.queryByTestId('hist-go')).toBeNull();
+    expect(screen.getByTestId('hist-empty')).toBeTruthy();
   });
 
-  test('Export asks for the format and shares an .xlsx or .csv of the whole history', async () => {
+  test('import opens its page; export asks for the format and shares the whole history', async () => {
     const { pomodoro } = setup();
-    pomodoro.addManual({ day: localToday(), from: '09:00', to: '09:30' });
+    pomodoro.addManual({ day: today, from: '09:00', to: '09:30' });
     mockWritten.length = 0;
     await renderIt();
-    await fireEvent.press(screen.getByTestId('hist-export'));
-    await fireEvent.press(screen.getByTestId('export-choice-xlsx'));
+    await press('hist-menu');
+    await press('hist-import');
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/pomodoro-import'));
+    await press('hist-menu');
+    await press('hist-export');
+    await press('export-xlsx');
     await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(1));
     expect(mockWritten[0]!.name).toMatch(/^Pomodoro_record_\d{8}\.xlsx$/);
-    await fireEvent.press(screen.getByTestId('hist-export'));
-    await fireEvent.press(screen.getByTestId('export-choice-csv'));
+    await press('hist-menu');
+    await press('hist-export');
+    await press('export-csv');
     await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(2));
     expect(mockWritten[1]!.name).toMatch(/\.csv$/);
     expect(String(mockWritten[1]!.data)).toContain('Date,StartTime,EndTime,Type,Title');

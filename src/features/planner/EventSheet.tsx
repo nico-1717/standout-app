@@ -21,7 +21,8 @@ import type { DefaultNotify } from './settings';
 import { WhenField } from './WhenField';
 import { GuestsField, type PickedPlace } from './BookParts';
 import { mapsUrl, PlaceHits, PlaceStatus, usePlaceSearch, type PlacesApi } from './PlaceSearch';
-import { ContactsSheet, ProjectSheet, SavedPlacesSheet } from './SheetSubs';
+import { ContactsSheet, SavedPlacesSheet } from './SheetSubs';
+import { ProjectSheet } from '@/features/projects/ProjectSheet';
 import type { PlaceHit } from '@/core/account/accountApi';
 import type { BookRepo, Contact, GuestInput, Place } from './book';
 import type { EventView } from './events';
@@ -111,7 +112,7 @@ export function EventSheet(p: {
   /** l'avviso con cui parte un evento nuovo (impostazioni del planner; senza, un'ora prima) */
   defaultNotify?: DefaultNotify;
   /** crea un progetto al volo dal selettore (restituisce il suo uuid) */
-  onCreateProject?: (name: string) => string | null;
+  onCreateProject?: (name: string, parent: string | null) => string | null;
   target: SheetTarget;
   onClose: () => void;
   /** dopo una modifica: la schermata rilegge */
@@ -996,7 +997,8 @@ export function EventSheet(p: {
 
         {subSheet === 'project' ? (
           <ProjectSheet
-            pt={pt}
+            visible
+            title={t('todo.collega_progetto')}
             projects={projects}
             onCreate={p.onCreateProject}
             value={f.project}

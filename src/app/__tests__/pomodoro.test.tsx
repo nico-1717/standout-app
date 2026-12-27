@@ -561,7 +561,8 @@ describe('Pomodoro screen', () => {
     await renderIt();
     await fireEvent.press(screen.getByTestId('pick-project'));
     await fireEvent.changeText(screen.getByTestId('project-search'), 'zzz');
-    await fireEvent.press(screen.getByTestId('project-create-from-search'));
+    await fireEvent.press(screen.getByTestId('project-new'));
+    await fireEvent.press(screen.getByTestId('project-new-save'));
     const made = projects.all().find((x) => x.name === 'zzz');
     expect(made).toBeTruthy();
     expect(mockChanged).toHaveBeenCalled();

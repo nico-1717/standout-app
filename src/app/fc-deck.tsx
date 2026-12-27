@@ -88,7 +88,7 @@ import { CONFLICT_KEY } from '@/features/flashcards/ProjectDeckCard';
 import { Sheet } from '@/features/habits/Sheet';
 import { habitsTheme } from '@/features/habits/habitsTheme';
 import { GRAB_MS } from '@/features/projects/dragLogic';
-import { ProjectPicker } from '@/features/projects/ProjectPicker';
+import { ProjectSheet } from '@/features/projects/ProjectSheet';
 import { ScrollBridgeContext, type ScrollBridge } from '@/features/projects/ScrollBridge';
 import { studyView } from '@/features/flashcards/gameKit';
 import { isTitleCard } from '@/features/flashcards/game';
@@ -2567,27 +2567,23 @@ export default function DeckScreen() {
           />
         ) : null}
         {linkOpen ? (
-          <Sheet
+          <ProjectSheet
             visible
             title={t('fc.vis_collega_progetto')}
-            th={ht}
-            onClose={() => setLinkOpen(false)}
             testID="fcd-link-sheet"
-          >
-            <View style={{ padding: 20, gap: 12 }}>
-              {linkProblem ? (
-                <Text testID="fcd-link-problem" style={{ color: '#FF3B30' }}>
+            projects={services.projects.all()}
+            value={null}
+            noneLabel={false}
+            note={
+              linkProblem ? (
+                <Text testID="fcd-link-problem" style={{ color: '#FF3B30', paddingBottom: 6 }}>
                   {linkProblem}
                 </Text>
-              ) : null}
-              <ProjectPicker
-                projects={services.projects.all()}
-                value={null}
-                hideNone
-                onPick={pickProject}
-              />
-            </View>
-          </Sheet>
+              ) : null
+            }
+            onPick={pickProject}
+            onClose={() => setLinkOpen(false)}
+          />
         ) : null}
       </View>
     </SearchMarkContext.Provider>

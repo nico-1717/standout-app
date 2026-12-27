@@ -1,25 +1,13 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import { useMemo, useRef, useState } from 'react';
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  useWindowDimensions,
-  View,
-  type LayoutChangeEvent,
-  type ScrollViewInstance,
-} from 'react-native';
+import { useMemo, useState } from 'react';
+import { Alert, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
-import Svg, { Path } from 'react-native-svg';
 
 import { useApp } from '@/core/app/AppProvider';
-import { useTheme } from '@/core/theme/ThemeProvider';
-import { TrashIcon } from '@/features/grades/parts';
 import { useToast } from '@/features/market/MarketUi';
-import { ChoiceSheet } from '@/features/pomodoro/ChoiceSheet';
 import {
   buildCsv,
   buildXlsx,
@@ -27,46 +15,79 @@ import {
   exportStem,
   exportTitle,
 } from '@/features/pomodoro/exportFile';
-import { HistBtn, HistBtnRow, HistChip } from '@/features/pomodoro/HistoryParts';
-import { InsightsCarousel } from '@/features/pomodoro/InsightsCarousel';
+import { FilterSheet, SavedViewsSheet } from '@/features/pomodoro/HistoryFilter';
+import { ConfirmDelete, HistSheet, LineTabs, MenuRow } from '@/features/pomodoro/HistoryKit';
+import {
+  addDays,
+  applyFilters,
+  countFilters,
+  dayOf,
+  lengthText,
+  monday,
+  monthEnd,
+  monthStart,
+  NO_FILTERS,
+  search,
+  toCheck,
+  total,
+  withoutPart,
+  type Filters,
+  type Found,
+} from '@/features/pomodoro/historyLogic';
+import { historyPrefs, type HistoryView } from '@/features/pomodoro/historyPrefs';
+import { makeWords } from '@/features/pomodoro/historyText';
+import {
+  CheckBox,
+  DayView,
+  FoundView,
+  ListView,
+  MonthView,
+  ProjectsView,
+  WeekView,
+  type ProjectPeriod,
+} from '@/features/pomodoro/HistoryViews';
 import type { Session } from '@/features/pomodoro/logic';
-import type { HistoryFilter } from '@/features/pomodoro/repo';
-import { PanelField, SessionPanel } from '@/features/pomodoro/SessionPanel';
-import { SessionRow } from '@/features/pomodoro/SessionRow';
-import { draftOf, justDone, shortTime, type SessionDraft } from '@/features/pomodoro/times';
-import { ancestors, subtreeIds } from '@/features/projects/logic';
+import {
+  draftOf,
+  lastMinutes,
+  ManySheet,
+  SessionSheet,
+  type Draft,
+} from '@/features/pomodoro/SessionSheet';
+import { subtreeIds } from '@/features/projects/logic';
 import { ProjectSheet } from '@/features/projects/ProjectSheet';
 import { localToday } from '@/features/tasks/groups';
-import { ActionSwipe } from '@/ui/ActionSwipe';
 import { Text } from '@/ui/CappedText';
-import { DateTimeField } from '@/ui/DateTimeField';
+import { haptic } from '@/ui/motion';
+import { Dot, Ic, IconBtn, TextBtn, useThin, type ThinIcon } from '@/ui/thin';
+import { useAfterClose } from '@/ui/useAfterClose';
 
-const PAGE = 20;
-const GREY = '#8A8A8E';
+/** What is open on top of the page: one window whose content changes. */
+type Open =
+  | { kind: 'filter' }
+  | { kind: 'views' }
+  | { kind: 'menu' }
+  | { kind: 'export' }
+  | { kind: 'span' }
+  | { kind: 'edit'; original: Session }
+  | { kind: 'new'; first: Draft; justDone: boolean; fromTimer: boolean }
+  | { kind: 'many'; originals: Session[] }
+  | { kind: 'delete'; ids: string[] };
 
-type Sort = NonNullable<HistoryFilter['sort']>;
-
-/** The panel on top of the list: a new session, or the correction of `original` (what «Reset» puts back). */
-interface Panel {
-  draft: SessionDraft;
-  original: Session | null;
-  /** something was written since it was opened */
-  touched: boolean;
-  status: string | null;
+interface Pick {
+  value: string | null;
+  title: string;
+  take: (id: string | null) => void;
 }
-
-/** What the project sheet is open for. */
-type Pick =
-  { for: 'filter' } | { for: 'bulk' } | { for: 'panel' } | { for: 'row'; session: Session };
 
 const one = (v: string | string[] | undefined) => (typeof v === 'string' && v ? v : null);
 
 /**
- * The history of the pomodoros, like the website's popup (pomodoro_storico.php): filters that stay in sight, the overview cards, the
- * sessions day by day. Adding starts from the project you come from; a correction saves by itself and «Reset» undoes it.
+ * The history of the pomodoros, like the website's popup (pomodoro_storico.php): one line to search and filter, five ways to look at
+ * it (list by weeks, day, week, month, projects), and the sheets to correct, add on many days and edit several together.
  */
 export default function PomodoroHistory() {
-  const th = useTheme();
+  const c = useThin();
   const { t, i18n } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -83,187 +104,113 @@ export default function PomodoroHistory() {
     /** open straight on the correction of this session (the one the app had to close) */
     edit?: string;
   }>();
+  const scope = one(params.project);
+  const manyScope = one(params.projects);
+  const scoped = !!scope || !!manyScope;
 
-  const [scope, setScope] = useState<string | null>(one(params.project));
-  const [many, setMany] = useState<string[] | null>(one(params.projects)?.split(',') ?? null);
-  const [projectFilter, setProjectFilter] = useState<string>('all');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [sort, setSort] = useState<Sort>('recent');
-  const [periodOpen, setPeriodOpen] = useState(false);
-  const [pages, setPages] = useState(1);
-  const [selecting, setSelecting] = useState(false);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [panel, setPanel] = useState<Panel | null>(() => {
-    const s = one(params.edit) ? services?.pomodoro.get(one(params.edit)!) : null;
-    return s?.end_time ? { draft: draftOf(s), original: s, touched: false, status: null } : null;
+  const [view, setViewState] = useState<HistoryView>(() =>
+    services ? historyPrefs.view(services.db) : 'list',
+  );
+  const [saved, setSavedState] = useState(() => (services ? historyPrefs.saved(services.db) : []));
+  const [text, setText] = useState('');
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [day, setDay] = useState(today);
+  const [span, setSpan] = useState<ProjectPeriod>('week');
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const [open, setOpen] = useState<Open | null>(() => {
+    const id = one(params.edit);
+    const s = id ? services?.pomodoro.get(id) : null;
+    return s?.end_time ? { kind: 'edit', original: s } : null;
   });
   const [pick, setPick] = useState<Pick | null>(null);
-  const [exporting, setExporting] = useState(false);
-  const [swiped, setSwiped] = useState<string | null>(null);
-  const [toDelete, setToDelete] = useState<string[] | null>(null);
-  const win = useWindowDimensions();
-  const list = useRef<ScrollViewInstance>(null);
-  const place = useRef({ offset: 0, height: 0, tapY: null as number | null });
-  /** The panel opens over the list and pushes it down: the row just tapped comes to the middle of what is left. */
-  const onListLayout = (e: LayoutChangeEvent) => {
-    const { height } = e.nativeEvent.layout;
-    const { offset, height: was, tapY } = place.current;
-    place.current.height = height;
-    if (tapY === null || was <= height) return;
-    place.current.tapY = null;
-    const rowY = tapY + (was - height);
-    const y = Math.max(0, offset + rowY - (win.height - height / 2));
-    list.current?.scrollTo({ y, animated: true });
-  };
-
-  const filter: HistoryFilter = useMemo(() => {
-    void version;
-    const all = services?.projects.all() ?? [];
-    return {
-      projects: scope
-        ? subtreeIds(all, scope)
-        : many
-          ? [...new Set(many.flatMap((m) => subtreeIds(all, m)))]
-          : undefined,
-      project: projectFilter === 'all' ? undefined : projectFilter,
-      from: from || undefined,
-      to: to || undefined,
-      sort,
-    };
-  }, [scope, many, services, version, projectFilter, from, to, sort]);
+  const [held, setHeld] = useState(false);
+  const after = useAfterClose();
 
   const data = useMemo(() => {
     void version;
     if (!services) return null;
-    const p = services.pomodoro;
     const projects = services.projects.all();
+    const all = services.pomodoro.history({}, 1_000_000, 0);
+    const ids = scope
+      ? new Set(subtreeIds(projects, scope))
+      : manyScope
+        ? new Set(manyScope.split(',').flatMap((m) => subtreeIds(projects, m)))
+        : null;
     return {
-      list: p.history(filter, PAGE * pages, 0),
-      more: p.history(filter, 1, PAGE * pages).length > 0,
-      totals: p.dayTotals(filter),
-      insights: p.insights(today),
-      projects,
-      byId: new Map(projects.map((x) => [x.uuid, x])),
+      all,
+      mine: ids ? all.filter((s) => s.project_uuid && ids.has(s.project_uuid)) : all,
+      x: makeWords(t, i18n.language || 'it', today, projects),
     };
-  }, [services, version, filter, pages, today]);
+  }, [services, version, scope, manyScope, t, i18n.language, today]);
+  const q = useMemo(() => (data ? search(text, data.x.byId, today) : null), [data, text, today]);
+  const list = useMemo(
+    () => (data ? applyFilters(data.mine, filters, q, data.x.projects, today) : []),
+    [data, filters, q, today],
+  );
   if (!services || !data) return null;
   const repo = services.pomodoro;
+  const { all, mine, x } = data;
 
-  const nameOf = (id: string | null) => (id ? (data.byId.get(id)?.name ?? null) : null);
-  const colorOf = (id: string | null) => (id ? data.byId.get(id)?.color : null) || GREY;
-  const pathOf = (id: string | null) =>
-    id && data.byId.has(id)
-      ? [...ancestors(data.byId, id), data.byId.get(id)!].slice(-3).map((x) => x.name)
-      : [];
-  const inScope = !!scope || !!many;
-  const title = scope
-    ? `${t('pomodoro.storico_pomodori_sep')}${nameOf(scope) ?? ''}`
-    : many
-      ? `${t('pomodoro.storico_pomodori_sep')}${t('progetti.sotto_selezionati')}`
-      : t('pomodoro.storico_tutti');
-
-  const dayLabel = (d: string) =>
-    new Date(`${d}T12:00:00`).toLocaleDateString(i18n.language || 'it', {
-      day: 'numeric',
-      month: 'long',
-      year: d.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric',
-    });
-  const shortDay = (d: string) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '…');
-  const groups: { day: string; rows: Session[] }[] = [];
-  for (const s of data.list) {
-    const day = s.start_time.slice(0, 10);
-    const last = groups[groups.length - 1];
-    if (last && last.day === day) last.rows.push(s);
-    else groups.push({ day, rows: [s] });
-  }
-
-  /* ---- adding and correcting ---- */
-  const openNew = () => {
-    if (panel && !panel.original) {
-      setPanel(null);
-      return;
-    }
-    // the project is already known: the one being looked at, the one of the filter, the one of the timer
-    const known =
-      scope ??
-      (projectFilter !== 'all' && projectFilter !== 'none' ? projectFilter : null) ??
-      (inScope ? null : one(params.timer));
-    setSwiped(null);
-    setPanel({
-      draft: justDone(new Date(), known && data.byId.has(known) ? known : null),
-      original: null,
-      touched: false,
-      status: null,
-    });
+  const setView = (v: HistoryView) => {
+    historyPrefs.setView(services.db, v);
+    setViewState(v);
   };
-  const openEdit = (s: Session, tapY: number | null = null) => {
-    place.current.tapY = tapY;
-    setSwiped(null);
-    setPanel({ draft: draftOf(s), original: s, touched: false, status: null });
+  const close = () => {
+    setOpen(null);
+    setHeld(false);
+    setPick(null);
   };
-  /** Every change of a correction is written at once; with only the project changed the measured times stay as they are. */
-  const change = (draft: SessionDraft) => {
-    if (!panel) return;
-    const o = panel.original;
-    if (!o) {
-      setPanel({ ...panel, draft });
-      return;
-    }
-    const d = panel.draft;
-    const times = draft.day !== d.day || draft.from !== d.from || draft.to !== d.to;
-    if (!times && draft.project === d.project) return;
-    if (times) {
-      const ok = repo.edit(o.uuid, {
-        day: draft.day,
-        from: draft.from,
-        to: draft.to,
-        projectUuid: draft.project,
-      });
-      if (!ok) return;
-    } else repo.setProjectMany([o.uuid], draft.project);
-    setPanel({
-      draft,
-      original: o,
-      touched: true,
-      status: t('pomodoro.storico_salvato_alle', { ora: new Date().toTimeString().slice(0, 8) }),
-    });
+  const link = (s: Session, project: string) => {
+    haptic.success();
+    repo.setProjectMany([s.uuid], project);
     changed();
   };
-  const reset = () => {
-    if (!panel?.original || !panel.touched) return;
-    repo.restore(panel.original);
-    setPanel({
-      draft: draftOf(panel.original),
-      original: panel.original,
-      touched: false,
-      status: t('pomodoro.storico_ripristinata'),
+
+  /* ---- opening ---- */
+  const openEdit = (s: Session) => setOpen({ kind: 'edit', original: s });
+  const openNew = (d?: string, start?: number) => {
+    // the project is already known: the one being looked at, the one of the filter or of the search, the one of the timer
+    const inFilter =
+      filters.project !== 'all' && filters.project !== 'none' ? filters.project : null;
+    const timer = scoped ? null : one(params.timer);
+    const known = scope ?? inFilter ?? q?.project?.id ?? timer;
+    const project = known && x.byId.has(known) ? known : null;
+    const ready = lastMinutes(new Date(), today, project);
+    const first: Draft = !d
+      ? ready
+      : start !== undefined
+        ? { day: d, start, length: 25, project }
+        : d === today
+          ? ready
+          : { ...ready, day: d, start: 540 };
+    setOpen({
+      kind: 'new',
+      first,
+      justDone: !d,
+      fromTimer: !!project && project === timer && project !== scope && project !== inFilter,
     });
-    changed();
   };
-  const add = () => {
-    if (!panel) return;
-    const { draft } = panel;
-    const ok = repo.addManual({
-      day: draft.day,
-      from: draft.from,
-      to: draft.to,
-      projectUuid: draft.project,
-    });
-    if (!ok) {
-      say(t('pomodoro.storico_compila'));
-      return;
-    }
-    setPanel(null);
-    changed();
-    say(t('pomodoro.storico_sessione_aggiunta'));
+  const askProject = (value: string | null, take: (p: string | null) => void, title?: string) =>
+    setPick({ value, take, title: title ?? t('pomodoro.storico_collega') });
+  const toggle = (s: Session) => {
+    if (!picked) return openEdit(s);
+    haptic.select();
+    const next = new Set(picked);
+    if (!next.delete(s.uuid)) next.add(s.uuid);
+    setPicked(next);
+  };
+  const editPicked = () => {
+    const chosen = all.filter((s) => picked?.has(s.uuid));
+    if (chosen.length === 1) {
+      setPicked(null);
+      openEdit(chosen[0]!);
+    } else if (chosen.length) setOpen({ kind: 'many', originals: chosen });
   };
 
-  /** «Esporta»: tutto lo storico in un file (.xlsx come il sito, o .csv) da salvare o condividere. */
-  async function exportFile(format: 'xlsx' | 'csv') {
-    setExporting(false);
+  /** «Export»: the whole history in a file (.xlsx like the website, or .csv) to save or to share. */
+  const exportFile = async (format: 'xlsx' | 'csv') => {
     try {
-      const rows = exportRows(services!.db);
+      const rows = exportRows(services.db);
       if (!rows.length) {
         Alert.alert(t('pomodoro.ph_esporta'), t('pomodoro.storico_nessuna'));
         return;
@@ -281,549 +228,608 @@ export default function PomodoroHistory() {
               : 'text/csv',
         });
       } finally {
-        // la copia nella cache non serve più dopo «Condividi»
+        // the copy in the cache is not needed after «Share»
         try {
           if (file.exists) file.delete();
         } catch {
-          /* già sparita */
+          /* already gone */
         }
       }
     } catch {
       Alert.alert(t('pomodoro.ph_esporta'), t('app.scarica_errore'));
     }
-  }
+  };
+  /** something that opens another window: it waits until the menu is gone */
+  const leave = (action: () => void) => {
+    close();
+    after.run(action);
+  };
 
-  /* ---- selecting several ---- */
-  const toggle = (id: string) =>
-    setSelected((cur) => {
-      const n = new Set(cur);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
+  /* ---- what is on: the search and the filters, each with its little × ---- */
+  const chips: { key: string; color: string | null; label: string; off: () => void }[] = [];
+  const cut = (part: keyof Found) => () => q && setText(withoutPart(q, part));
+  if (q?.project && (q.project.id || !q.project.ids))
+    chips.push({
+      key: 'q-project',
+      color: x.color(q.project.id),
+      label: x.name(q.project.id),
+      off: cut('project'),
     });
-  const stopSelecting = () => {
-    setSelecting(false);
-    setSelected(new Set());
-  };
-  const bulkIds = [...selected];
-  const withSome = (run: () => void) => () =>
-    bulkIds.length ? run() : say(t('pomodoro.storico_serve_sessione'));
+  if (q?.date)
+    chips.push({
+      key: 'q-date',
+      color: null,
+      label: x.range(q.date.from, q.date.to),
+      off: cut('date'),
+    });
+  if (q?.length)
+    chips.push({
+      key: 'q-length',
+      color: x.color(null),
+      label: q.length.words,
+      off: cut('length'),
+    });
+  const set = (n: Partial<Filters>) => setFilters({ ...filters, ...n });
+  if (filters.project !== 'all') {
+    const id = filters.project === 'none' ? null : filters.project;
+    chips.push({
+      key: 'f-project',
+      color: x.color(id),
+      label: x.name(id),
+      off: () => set({ project: 'all' }),
+    });
+  }
+  if (filters.when !== 'all')
+    chips.push({
+      key: 'f-when',
+      color: null,
+      label: x.when(filters),
+      off: () => set({ when: 'all', from: '', to: '' }),
+    });
+  if (filters.length !== 'any')
+    chips.push({
+      key: 'f-length',
+      color: x.color(null),
+      label: x.length(filters),
+      off: () => set({ length: 'any' }),
+    });
+  if (filters.how !== 'any')
+    chips.push({
+      key: 'f-how',
+      color: x.color(null),
+      label: x.how(filters),
+      off: () => set({ how: 'any' }),
+    });
 
-  const onPicked = (id: string | null) => {
-    if (!pick) return;
-    if (pick.for === 'filter') {
-      setProjectFilter(id ?? 'all');
-      setPages(1);
-    } else if (pick.for === 'panel') {
-      if (panel) change({ ...panel.draft, project: id });
-    } else if (pick.for === 'bulk') {
-      repo.setProjectMany(bulkIds, id);
-      stopSelecting();
-      changed();
-      say(t('pomodoro.storico_progetto_assegnato'));
-    } else {
-      repo.setProjectMany([pick.session.uuid], id);
-      changed();
-    }
-    setPick(null);
-  };
-
-  const filtered = !!(from || to) || projectFilter !== 'all' || sort !== 'recent';
-  const chip = (testID: string, label: string, on: boolean, onPress: () => void) => (
-    <HistChip testID={testID} label={label} on={on} onPress={onPress} />
-  );
-  const bulk = (
-    testID: string,
-    label: string,
-    onPress: () => void,
-    tone: 'plain' | 'accent' | 'danger' = 'plain',
-  ) => (
+  const round = (testID: string, icon: ThinIcon, label: string, onPress: () => void) => (
     <Pressable
       testID={testID}
       accessibilityRole="button"
+      accessibilityLabel={label}
       onPress={onPress}
       style={({ pressed }) => ({
-        paddingVertical: 8,
-        paddingHorizontal: 12,
-        borderRadius: 11,
-        backgroundColor:
-          tone === 'accent' ? th.brandSoft : tone === 'danger' ? th.redSoft : th.surface2,
-        transform: [{ scale: pressed ? 0.94 : 1 }],
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: c.full,
+        opacity: pressed ? 0.5 : 1,
       })}
     >
-      <Text
-        style={{
-          color: tone === 'accent' ? th.brand : tone === 'danger' ? th.red : th.text,
-          fontSize: 12,
-          fontWeight: '700',
-        }}
-      >
-        {label}
-      </Text>
+      <Ic name={icon} color={c.t2} size={17} />
     </Pressable>
   );
+  const nFilters = countFilters(filters);
 
-  return (
-    <View style={{ flex: 1, backgroundColor: th.surface }}>
-      {/* the page is a sheet: part of the safe area on top is already covered */}
-      <View
-        style={{
-          paddingTop: Math.max(insets.top - 20, 16),
-          paddingBottom: 8,
-          paddingHorizontal: 16,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 10,
-        }}
-      >
-        <Text
-          testID="hist-title"
-          accessibilityRole="header"
-          numberOfLines={1}
-          style={{ flex: 1, color: th.text, fontSize: 17, fontWeight: '800' }}
-        >
-          {title}
-        </Text>
-        <HistBtnRow>
-          <HistBtn
-            testID="hist-select"
-            icon="select"
-            label={t('pomodoro.ph_seleziona')}
-            active={selecting}
+  /* ---- the page ---- */
+  const rows = { x, list, picked, onPress: toggle };
+  const dayProps = { ...rows, day, onDay: setDay, onAdd: openNew };
+  const mode = picked ? 'pick' : q ? 'found' : view;
+  const spanDays: [string, string] | null =
+    span === 'week'
+      ? [monday(today), addDays(monday(today), 6)]
+      : span === 'month'
+        ? [monthStart(today), monthEnd(today)]
+        : null;
+  const body = () => {
+    if (mode === 'found') return <FoundView {...rows} />;
+    if (mode === 'day') return <DayView {...dayProps} />;
+    if (mode === 'week') return <WeekView {...dayProps} />;
+    if (mode === 'month') return <MonthView {...dayProps} />;
+    if (mode === 'projects') {
+      const fixed = filters.when === 'all' ? null : x.when(filters);
+      return (
+        <ProjectsView
+          key={span}
+          x={x}
+          span={span}
+          fixed={fixed}
+          list={
+            fixed || !spanDays
+              ? list
+              : list.filter((s) => dayOf(s) >= spanDays[0] && dayOf(s) <= spanDays[1])
+          }
+          onSpan={() => setOpen({ kind: 'span' })}
+          onPress={openEdit}
+          onAll={(project) => {
+            set({ project: project ?? 'none', ...(fixed ? {} : { when: span }) });
+            setView('list');
+          }}
+        />
+      );
+    }
+    return (
+      <ListView
+        {...rows}
+        before={
+          picked ? null : (
+            <>
+              {scope ? (
+                <TextBtn
+                  testID="hist-go"
+                  tone="blue"
+                  icon="play"
+                  size={15.5}
+                  label={t('pomodoro.avvia_su_questo')}
+                  onPress={() => router.push({ pathname: '/pomodoro', params: { project: scope } })}
+                  style={{ minHeight: 50, borderBottomWidth: 1, borderBottomColor: c.line }}
+                />
+              ) : null}
+              {nFilters ? null : (
+                <CheckBox
+                  x={x}
+                  list={toCheck(mine, today)}
+                  onLink={link}
+                  onAnother={({ s, guess }) => askProject(guess, (id) => id && link(s, id))}
+                  onConfirm={(s) => {
+                    haptic.success();
+                    repo.confirm(s.uuid);
+                    changed();
+                  }}
+                  onEdit={openEdit}
+                />
+              )}
+            </>
+          )
+        }
+      />
+    );
+  };
+
+  const picker = (
+    <ProjectSheet
+      visible={!!pick}
+      title={pick?.title}
+      projects={x.projects}
+      value={pick?.value ?? null}
+      onCreate={(name, parent) => {
+        const id = services.projects.create({ name, parent });
+        if (id) changed();
+        return id;
+      }}
+      onPick={(id) => {
+        setPick(null);
+        pick?.take(id);
+      }}
+      onClose={() => setPick(null)}
+    />
+  );
+  const sheet = () => {
+    switch (open?.kind) {
+      case 'filter':
+        return (
+          <FilterSheet
+            x={x}
+            f={filters}
+            q={q}
+            list={mine}
+            scoped={scoped}
+            saved={saved.length}
+            onChange={setFilters}
+            onMore={() =>
+              askProject(
+                filters.project === 'none' ? null : filters.project,
+                (id) => set({ project: id ?? 'none' }),
+                t('pomodoro.storico_filtra_progetto'),
+              )
+            }
+            onViews={() => setOpen({ kind: 'views' })}
+            onDone={close}
+          />
+        );
+      case 'views':
+        return (
+          <SavedViewsSheet
+            x={x}
+            f={filters}
+            list={mine}
+            saved={saved}
+            onSaved={(l) => {
+              historyPrefs.setSaved(services.db, l);
+              setSavedState(l);
+            }}
+            onUse={setFilters}
+            onBack={() => setOpen({ kind: 'filter' })}
+          />
+        );
+      case 'menu':
+        return (
+          <>
+            <MenuRow
+              testID="hist-select"
+              label={t('pomodoro.ph_seleziona')}
+              onPress={() => {
+                close();
+                setPicked(new Set());
+              }}
+            />
+            <MenuRow
+              testID="hist-import"
+              label={t('pomodoro.ph_importa')}
+              onPress={() => leave(() => router.push('/pomodoro-import'))}
+            />
+            <MenuRow
+              testID="hist-export"
+              label={t('pomodoro.ph_esporta')}
+              last
+              onPress={() => setOpen({ kind: 'export' })}
+            />
+          </>
+        );
+      case 'export':
+        return (
+          <>
+            <MenuRow
+              testID="export-xlsx"
+              label="Excel (.xlsx)"
+              onPress={() => leave(() => void exportFile('xlsx'))}
+            />
+            <MenuRow
+              testID="export-csv"
+              label="CSV (.csv)"
+              last
+              onPress={() => leave(() => void exportFile('csv'))}
+            />
+          </>
+        );
+      case 'span':
+        return (
+          [
+            ['week', 'pomodoro.st_questa_sett'],
+            ['month', 'pomodoro.st_questo_mese'],
+            ['all', 'pomodoro.st_sempre'],
+          ] as const
+        ).map(([v, label]) => (
+          <MenuRow
+            key={v}
+            testID={`span-${v}`}
+            label={t(label)}
+            icon={v === span ? 'check' : undefined}
+            last={v === 'all'}
             onPress={() => {
-              if (selecting) stopSelecting();
-              else {
-                setPanel(null);
-                setSelecting(true);
-              }
+              setSpan(v);
+              close();
             }}
           />
-          <HistBtn
-            testID="hist-add"
-            icon="add"
-            label={t('pomodoro.ph_aggiungi_manuale')}
-            active={!!panel && !panel.original}
-            onPress={openNew}
+        ));
+      case 'edit':
+        return (
+          <SessionSheet
+            key={open.original.uuid}
+            x={x}
+            repo={repo}
+            sessions={all}
+            original={open.original}
+            first={draftOf(open.original)}
+            onChanged={changed}
+            onPick={askProject}
+            onDelete={() => setOpen({ kind: 'delete', ids: [open.original.uuid] })}
+            onHold={setHeld}
+            onClose={close}
+            onAdded={close}
           />
-          <HistBtn
-            testID="hist-import"
-            icon="import"
-            label={t('pomodoro.ph_importa')}
-            onPress={() => router.push('/pomodoro-import')}
+        );
+      case 'new':
+        return (
+          <SessionSheet
+            x={x}
+            repo={repo}
+            sessions={all}
+            original={null}
+            first={open.first}
+            justDone={open.justDone}
+            fromTimer={open.fromTimer}
+            onChanged={changed}
+            onPick={askProject}
+            onDelete={close}
+            onHold={setHeld}
+            onClose={close}
+            onAdded={(d, n) => {
+              if (d) setDay(d);
+              close();
+              say(
+                n > 1
+                  ? t('pomodoro.st_aggiunte_n', { n })
+                  : t('pomodoro.storico_sessione_aggiunta'),
+              );
+            }}
           />
-          <HistBtn
-            testID="hist-export"
-            icon="export"
-            label={t('pomodoro.ph_esporta')}
-            onPress={() => setExporting(true)}
+        );
+      case 'many':
+        return (
+          <ManySheet
+            x={x}
+            repo={repo}
+            originals={open.originals}
+            sessions={all}
+            onChanged={changed}
+            onPick={askProject}
+            onDelete={() => setOpen({ kind: 'delete', ids: open.originals.map((s) => s.uuid) })}
+            onClose={() => {
+              setPicked(null);
+              close();
+            }}
           />
-          <HistBtn
-            testID="hist-close"
-            icon="close"
-            label={t('comune.chiudi')}
-            onPress={() => router.back()}
+        );
+      case 'delete':
+        return (
+          <ConfirmDelete
+            x={x}
+            n={open.ids.length}
+            onNo={close}
+            onYes={() => {
+              repo.removeMany(open.ids);
+              changed();
+              setPicked(null);
+              close();
+              say(t('pomodoro.st_eliminata'));
+            }}
           />
-        </HistBtnRow>
+        );
+      default:
+        return null;
+    }
+  };
+
+  const nPicked = picked?.size ?? 0;
+  const allPicked = nPicked > 0 && nPicked >= list.length;
+  return (
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      {/* the page is a sheet: part of the safe area on top is already covered */}
+      <View style={{ paddingTop: Math.max(insets.top - 20, 16), paddingHorizontal: 16 }}>
+        {picked ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 52 }}>
+            <View style={{ flex: 1, alignItems: 'flex-start' }}>
+              <TextBtn
+                testID="pick-cancel"
+                label={t('comune.annulla')}
+                onPress={() => setPicked(null)}
+              />
+            </View>
+            <Text testID="pick-count" style={{ color: c.t, fontSize: 17, fontWeight: '800' }}>
+              {t(
+                nPicked === 1 ? 'pomodoro.storico_n_selezionato' : 'pomodoro.storico_n_selezionati',
+                {
+                  n: nPicked,
+                },
+              )}
+            </Text>
+            <View style={{ flex: 1, alignItems: 'flex-end' }}>
+              <TextBtn
+                testID="pick-all"
+                tone="blue"
+                label={t(allPicked ? 'pomodoro.storico_deseleziona' : 'pomodoro.st_tutti')}
+                onPress={() => setPicked(new Set(allPicked ? [] : list.map((s) => s.uuid)))}
+              />
+            </View>
+          </View>
+        ) : (
+          <>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+              <Text
+                testID="hist-title"
+                accessibilityRole="header"
+                numberOfLines={1}
+                style={{
+                  flex: 1,
+                  color: c.t,
+                  fontSize: 20,
+                  fontWeight: '800',
+                  letterSpacing: -0.4,
+                }}
+              >
+                {scope
+                  ? `${t('pomodoro.storico_pomodori_sep')}${x.byId.get(scope)?.name ?? ''}`
+                  : manyScope
+                    ? `${t('pomodoro.storico_pomodori_sep')}${t('progetti.sotto_selezionati')}`
+                    : t('pomodoro.storico_tutti')}
+              </Text>
+              {round('hist-add', 'plus', t('pomodoro.ph_aggiungi_manuale'), () => openNew())}
+              {round('hist-menu', 'dots', t('pomodoro.st_menu'), () => setOpen({ kind: 'menu' }))}
+              {round('hist-close', 'close', t('comune.chiudi'), () => router.back())}
+            </View>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                minHeight: 48,
+                paddingHorizontal: 4,
+                borderBottomWidth: 1,
+                borderBottomColor: text ? c.blue : c.line,
+              }}
+            >
+              <Ic name="search" color={c.t3} />
+              <TextInput
+                testID="hist-search"
+                accessibilityLabel={t('pomodoro.st_cerca')}
+                value={text}
+                onChangeText={setText}
+                placeholder={t('pomodoro.st_cerca')}
+                placeholderTextColor={c.t3}
+                autoCorrect={false}
+                returnKeyType="search"
+                style={{
+                  flex: 1,
+                  color: c.t,
+                  fontSize: 16.5,
+                  fontWeight: '500',
+                  paddingVertical: 0,
+                }}
+              />
+              {text ? (
+                <IconBtn
+                  testID="hist-search-clear"
+                  icon="close"
+                  label={t('pomodoro.storico_azzera')}
+                  onPress={() => setText('')}
+                />
+              ) : null}
+              <IconBtn
+                testID="hist-filter"
+                icon="filter"
+                label={t('pomodoro.st_filtro')}
+                color={nFilters ? c.blue : c.t2}
+                onPress={() => setOpen({ kind: 'filter' })}
+              >
+                {nFilters ? (
+                  <Text
+                    testID="hist-filter-count"
+                    style={{ color: c.blue, fontSize: 14, fontWeight: '800' }}
+                  >
+                    {nFilters}
+                  </Text>
+                ) : null}
+              </IconBtn>
+            </View>
+            <LineTabs
+              testID="hist-view"
+              value={view}
+              onChange={setView}
+              options={[
+                ['list', t('pomodoro.st_lista')],
+                ['day', t('pomodoro.st_giorno')],
+                ['week', t('pomodoro.st_settimana')],
+                ['month', t('pomodoro.st_mese')],
+                ['projects', t('pomodoro.st_progetti')],
+              ]}
+            />
+            {chips.length ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                style={{ flexGrow: 0 }}
+                contentContainerStyle={{
+                  alignItems: 'center',
+                  gap: 18,
+                  paddingTop: 4,
+                  paddingHorizontal: 4,
+                }}
+              >
+                {chips.map((k) => (
+                  <Pressable
+                    key={k.key}
+                    testID={`chip-${k.key}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('pomodoro.st_togli', { nome: k.label })}
+                    onPress={k.off}
+                    style={{ minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 7 }}
+                  >
+                    {k.color ? (
+                      <Dot color={k.color} />
+                    ) : (
+                      <Ic name="calendar" color={c.blue} size={14} />
+                    )}
+                    <Text style={{ color: c.t, fontSize: 14, fontWeight: '700' }}>{k.label}</Text>
+                    <Ic name="close" color={c.t3} size={11} width={3} />
+                  </Pressable>
+                ))}
+                {chips.length > 1 ? (
+                  <TextBtn
+                    testID="hist-reset"
+                    tone="blue"
+                    size={14}
+                    label={t('pomodoro.storico_azzera')}
+                    onPress={() => {
+                      setText('');
+                      setFilters(NO_FILTERS);
+                    }}
+                  />
+                ) : null}
+              </ScrollView>
+            ) : null}
+          </>
+        )}
       </View>
 
       <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={{ flexGrow: 0, flexShrink: 0 }}
-        contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingTop: 6, paddingBottom: 12 }}
+        key={mode}
+        testID="hist-list"
+        style={{ flex: 1 }}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={{
+          paddingTop: 4,
+          paddingHorizontal: 20,
+          paddingBottom: insets.bottom + 24,
+        }}
       >
-        {filtered
-          ? chip('hist-reset', `↺ ${t('pomodoro.storico_azzera')}`, false, () => {
-              setFrom('');
-              setTo('');
-              setProjectFilter('all');
-              setSort('recent');
-              setPeriodOpen(false);
-              setPages(1);
-            })
-          : null}
-        {chip('sort-recent', t('pomodoro.storico_recenti'), sort === 'recent', () =>
-          setSort('recent'),
-        )}
-        {chip('sort-oldest', t('pomodoro.storico_vecchi'), sort === 'oldest', () =>
-          setSort('oldest'),
-        )}
-        {chip('sort-duration', t('pomodoro.durata'), sort === 'duration', () =>
-          setSort('duration'),
-        )}
-        {chip(
-          'hist-period',
-          from || to
-            ? `${t('pomodoro.storico_periodo')}: ${shortDay(from)}–${shortDay(to)}`
-            : t('pomodoro.storico_periodo'),
-          !!(from || to),
-          () => setPeriodOpen(!periodOpen),
-        )}
-        {inScope
-          ? chip('hist-scope-clear', t('pomodoro.storico_tutti'), false, () => {
-              setScope(null);
-              setMany(null);
-              setPages(1);
-            })
-          : chip(
-              'hist-filter-project',
-              projectFilter === 'all'
-                ? t('pomodoro.ph_progetto_tutti')
-                : projectFilter === 'none'
-                  ? t('pomodoro.ph_progetto_nessuno')
-                  : t('pomodoro.ph_progetto_nome', { nome: nameOf(projectFilter) ?? '' }),
-              projectFilter !== 'all',
-              () => setPick({ for: 'filter' }),
-            )}
+        {body()}
       </ScrollView>
-      {periodOpen ? (
-        <View style={{ flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingBottom: 12 }}>
-          <PanelField label={t('pomodoro.storico_dal')}>
-            <DateTimeField
-              kind="date"
-              testID="hist-from"
-              value={from}
-              fallback={today}
-              placeholder="—"
-              clearable
-              onChange={(v) => {
-                setFrom(v);
-                setPages(1);
-              }}
-            />
-          </PanelField>
-          <PanelField label={t('pomodoro.storico_al')}>
-            <DateTimeField
-              kind="date"
-              testID="hist-to"
-              value={to}
-              fallback={today}
-              placeholder="—"
-              clearable
-              onChange={(v) => {
-                setTo(v);
-                setPages(1);
-              }}
-            />
-          </PanelField>
-        </View>
-      ) : null}
 
-      {selecting ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={{ flexGrow: 0, flexShrink: 0, borderTopWidth: 0.5, borderTopColor: th.hairline }}
-          contentContainerStyle={{
+      {picked ? (
+        <View
+          style={{
+            flexDirection: 'row',
             alignItems: 'center',
-            gap: 8,
-            paddingHorizontal: 16,
-            paddingVertical: 8,
+            justifyContent: 'space-between',
+            paddingTop: 8,
+            paddingHorizontal: 20,
+            paddingBottom: insets.bottom + 10,
+            borderTopWidth: 1,
+            borderTopColor: c.line,
+            backgroundColor: c.sheet,
           }}
         >
-          <Text
-            testID="bulk-count"
-            style={{ color: th.text2, fontSize: 12.5, fontWeight: '700', marginRight: 6 }}
-          >
-            {t(
-              bulkIds.length === 1
-                ? 'pomodoro.storico_n_selezionato'
-                : 'pomodoro.storico_n_selezionati',
-              { n: bulkIds.length },
-            )}
+          <TextBtn
+            testID="pick-delete"
+            tone="red"
+            label={t('comune.elimina')}
+            disabled={!nPicked}
+            onPress={() => setOpen({ kind: 'delete', ids: [...picked] })}
+          />
+          <Text style={{ color: c.t3, fontSize: 13, fontWeight: '600' }}>
+            {nPicked ? lengthText(total(all.filter((s) => picked.has(s.uuid)))) : ''}
           </Text>
-          {bulk(
-            'bulk-all',
-            bulkIds.length
-              ? t('pomodoro.storico_deseleziona')
-              : t('pomodoro.storico_seleziona_tutti'),
-            () => setSelected(new Set(bulkIds.length ? [] : repo.historyIds(filter))),
-            'accent',
-          )}
-          {bulk(
-            'bulk-unlink',
-            t('pomodoro.storico_scollega'),
-            withSome(() => {
-              repo.setProjectMany(bulkIds, null);
-              stopSelecting();
-              changed();
-              say(t('pomodoro.storico_fatto'));
-            }),
-          )}
-          {bulk(
-            'bulk-set',
-            t('pomodoro.storico_assegna'),
-            withSome(() => setPick({ for: 'bulk' })),
-          )}
-          {bulk(
-            'bulk-delete',
-            t('comune.elimina'),
-            withSome(() => setToDelete(bulkIds)),
-            'danger',
-          )}
-        </ScrollView>
-      ) : null}
-
-      {panel ? (
-        <SessionPanel
-          draft={panel.draft}
-          editing={!!panel.original}
-          today={today}
-          project={
-            panel.draft.project
-              ? { name: nameOf(panel.draft.project) ?? '', color: colorOf(panel.draft.project) }
-              : null
-          }
-          status={panel.status}
-          canReset={panel.touched}
-          onChange={change}
-          onProject={() => setPick({ for: 'panel' })}
-          onReset={reset}
-          onDone={() => setPanel(null)}
-          onAdd={add}
-          onDelete={() => panel.original && setToDelete([panel.original.uuid])}
-        />
-      ) : null}
-
-      <ScrollView
-        ref={list}
-        testID="hist-list"
-        onLayout={onListLayout}
-        scrollEventThrottle={32}
-        onScroll={(e) => {
-          place.current.offset = e.nativeEvent.contentOffset.y;
-        }}
-        style={{ flex: 1 }}
-        contentContainerStyle={{ paddingTop: 4, paddingBottom: insets.bottom + 24 }}
-      >
-        <InsightsCarousel ins={data.insights} today={today} nameOf={nameOf} colorOf={colorOf} />
-        <View style={{ paddingHorizontal: 12, paddingTop: 4 }}>
-          {scope ? (
-            <Pressable
-              testID="hist-go"
-              accessibilityRole="button"
-              onPress={() => router.push({ pathname: '/pomodoro', params: { project: scope } })}
-              style={({ pressed }) => ({
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 10,
-                marginTop: 4,
-                marginBottom: 10,
-                padding: 12,
-                borderRadius: 14,
-                backgroundColor: th.brand,
-                transform: [{ scale: pressed ? 0.98 : 1 }],
-              })}
-            >
-              <View
-                style={{
-                  width: 26,
-                  height: 26,
-                  borderRadius: 13,
-                  backgroundColor: 'rgba(255,255,255,.22)',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Svg width={15} height={15} viewBox="0 0 24 24">
-                  <Path
-                    d="M8.4 5.2a1 1 0 0 1 1.53-.85l8.2 5.15a1 1 0 0 1 0 1.7l-8.2 5.15a1 1 0 0 1-1.53-.85z"
-                    transform="translate(-1.2 1)"
-                    fill="#fff"
-                  />
-                </Svg>
-              </View>
-              <Text style={{ color: '#fff', fontSize: 14, fontWeight: '700' }}>
-                {t('pomodoro.avvia_su_questo')}
-              </Text>
-            </Pressable>
-          ) : null}
-
-          {groups.length === 0 ? (
-            <Text
-              style={{
-                color: th.text2,
-                fontSize: 14,
-                textAlign: 'center',
-                paddingVertical: 40,
-                paddingHorizontal: 16,
-              }}
-            >
-              {t('pomodoro.storico_nessuna')}
-            </Text>
-          ) : null}
-          {groups.map((g) => (
-            <View key={`${g.day}-${g.rows[0]!.uuid}`}>
-              <Text
-                style={{
-                  color: th.text2,
-                  fontSize: 12,
-                  fontWeight: '800',
-                  letterSpacing: 0.4,
-                  paddingHorizontal: 8,
-                  paddingTop: 14,
-                  paddingBottom: 6,
-                }}
-              >
-                {dayLabel(g.day).toUpperCase()}{' '}
-                <Text testID={`hist-total-${g.day}`} style={{ color: th.text3, fontWeight: '600' }}>
-                  {shortTime(data.totals[g.day] ?? 0)}
-                </Text>
-              </Text>
-              {g.rows.map((s) => {
-                const editing = panel?.original?.uuid === s.uuid;
-                const locked = !!panel?.original && !editing;
-                return (
-                  <View
-                    key={s.uuid}
-                    style={{
-                      marginBottom: 6,
-                      borderRadius: 14,
-                      overflow: 'hidden',
-                      borderWidth: editing ? 1.5 : 0,
-                      borderColor: th.brand,
-                    }}
-                  >
-                    <ActionSwipe
-                      id={s.uuid}
-                      open={swiped === s.uuid}
-                      disabled={selecting || !!panel?.original}
-                      onOpenChange={(o) => setSwiped(o ? s.uuid : null)}
-                      buttonWidth={70}
-                      background={th.surface2}
-                      actions={[
-                        {
-                          key: 'edit',
-                          color: th.brand,
-                          label: t('comune.modifica'),
-                          icon: (
-                            <Svg width={17} height={17} viewBox="0 0 24 24">
-                              <Path
-                                d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"
-                                stroke="#fff"
-                                strokeWidth={2.2}
-                                fill="none"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              />
-                            </Svg>
-                          ),
-                          run: () => openEdit(s),
-                        },
-                        {
-                          key: 'delete',
-                          color: th.red,
-                          label: t('comune.elimina'),
-                          icon: <TrashIcon size={17} />,
-                          run: () => setToDelete([s.uuid]),
-                        },
-                      ]}
-                    >
-                      <SessionRow
-                        s={s}
-                        color={colorOf(s.project_uuid)}
-                        path={pathOf(s.project_uuid)}
-                        selecting={selecting}
-                        selected={selected.has(s.uuid)}
-                        editing={editing}
-                        locked={locked}
-                        onPress={(y) => (selecting ? toggle(s.uuid) : openEdit(s, y))}
-                        onProject={() => setPick({ for: 'row', session: s })}
-                      />
-                    </ActionSwipe>
-                  </View>
-                );
-              })}
-            </View>
-          ))}
-          {data.more ? (
-            <Pressable
-              testID="hist-more"
-              accessibilityRole="button"
-              onPress={() => setPages(pages + 1)}
-              style={{
-                marginTop: 6,
-                padding: 12,
-                borderRadius: 13,
-                alignItems: 'center',
-                backgroundColor: th.surface2,
-              }}
-            >
-              <Text style={{ color: th.brand, fontSize: 13.5, fontWeight: '700' }}>
-                {t('pomodoro.storico_carica_altri')}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-      </ScrollView>
-
-      <ProjectSheet
-        visible={!!pick}
-        title={
-          pick?.for === 'filter'
-            ? t('pomodoro.storico_filtra_progetto')
-            : t('pomodoro.storico_collega')
-        }
-        projects={data.projects}
-        value={
-          pick?.for === 'filter'
-            ? projectFilter
-            : pick?.for === 'panel'
-              ? (panel?.draft.project ?? null)
-              : pick?.for === 'row'
-                ? pick.session.project_uuid
-                : null
-        }
-        noneLabel={pick?.for === 'filter' ? false : t('pomodoro.storico_nessun_progetto')}
-        extras={
-          pick?.for === 'filter'
-            ? [
-                { id: 'all', label: t('pomodoro.storico_tutti_progetti') },
-                { id: 'none', label: t('pomodoro.storico_senza_progetto') },
-              ]
-            : undefined
-        }
-        onPick={onPicked}
-        onClose={() => setPick(null)}
-      />
-      {exporting ? (
-        <ChoiceSheet
-          testID="export-choice"
-          accent={th.brand}
-          title={t('pomodoro.ph_esporta')}
-          text={t('import.formati')}
-          options={[
-            { key: 'xlsx', label: 'Excel (.xlsx)', icon: 'down', primary: true },
-            { key: 'csv', label: 'CSV (.csv)', icon: 'down' },
-          ]}
-          onChoose={(k) => (k === 'xlsx' || k === 'csv' ? void exportFile(k) : setExporting(false))}
-        />
-      ) : null}
-      {toDelete ? (
-        <ChoiceSheet
-          testID="row-delete-choice"
-          accent={th.brand}
-          title={
-            toDelete.length > 1
-              ? t('pomodoro.storico_n_selezionati', { n: toDelete.length })
-              : t('pomodoro.scarta_titolo')
-          }
-          text={t('pomodoro.scarta_testo')}
-          options={[
-            { key: 'cancel', label: t('comune.annulla'), icon: 'back', primary: true },
-            { key: 'yes', label: t('pomodoro.scarta_si'), icon: 'trash' },
-          ]}
-          onChoose={(k) => {
-            if (k === 'yes') {
-              repo.removeMany(toDelete);
-              if (panel?.original && toDelete.includes(panel.original.uuid)) setPanel(null);
-              if (selecting) stopSelecting();
-              changed();
+          <TextBtn
+            testID="pick-edit"
+            tone="blue"
+            label={
+              nPicked > 1
+                ? t('pomodoro.st_modifica_n', { n: nPicked })
+                : t('pomodoro.st_modifica_1')
             }
-            setToDelete(null);
-          }}
-        />
+            disabled={!nPicked}
+            onPress={editPicked}
+          />
+        </View>
       ) : null}
+
+      <HistSheet
+        visible={!!open}
+        locked={held}
+        onDismiss={after.onDismiss}
+        overlay={picker}
+        onClose={() => {
+          if (open?.kind === 'many') setPicked(null);
+          close();
+        }}
+      >
+        {sheet()}
+      </HistSheet>
+      {open ? null : picker}
       {toast}
     </View>
   );

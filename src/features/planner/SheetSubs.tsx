@@ -1,13 +1,10 @@
 /**
- * I fogli che si aprono da dentro il foglio dell'evento, come sul sito: il selettore dei progetti, i luoghi salvati
- * (`apriRubrica`) e la rubrica dei contatti (`openRubrica`).
+ * I fogli che si aprono da dentro il foglio dell'evento, come sul sito: i luoghi salvati (`apriRubrica`) e la rubrica dei contatti (`openRubrica`).
  */
 import { useState } from 'react';
 import { Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { ProjectPicker } from '@/features/projects/ProjectPicker';
-import type { Project } from '@/features/projects/logic';
 import { Text } from '@/ui/CappedText';
 
 import type { BookRepo, Contact, Place } from './book';
@@ -41,45 +38,6 @@ function SubHead({
       <Text style={{ color: pt.ink, fontSize: 20, fontFamily: pt.serif }}>{title}</Text>
       <TxtBtn pt={pt} testID={testID} label={t('comune.chiudi')} onPress={onClose} />
     </>
-  );
-}
-
-/** Il selettore dei progetti (`ps-modal-plev`): l'albero dei progetti, «nessun progetto» in cima. */
-export function ProjectSheet({
-  pt,
-  projects,
-  value,
-  onPick,
-  onClose,
-  onCreate,
-}: {
-  pt: PlannerTheme;
-  projects: Project[];
-  value: string | null;
-  onPick: (uuid: string | null) => void;
-  onClose: () => void;
-  /** crea un progetto al volo (il «Nuovo progetto» del selettore del sito) */
-  onCreate?: (name: string) => string | null;
-}) {
-  const { t } = useTranslation();
-  return (
-    <SheetPanel
-      pt={pt}
-      onBackdrop={onClose}
-      onClose={onClose}
-      head={
-        <SubHead
-          pt={pt}
-          title={t('todo.collega_progetto')}
-          onClose={onClose}
-          testID="project-sheet-close"
-        />
-      }
-    >
-      <View style={{ paddingHorizontal: 14, paddingBottom: 20 }}>
-        <ProjectPicker projects={projects} value={value} onPick={onPick} onCreate={onCreate} />
-      </View>
-    </SheetPanel>
   );
 }
 

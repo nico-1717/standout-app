@@ -422,7 +422,6 @@ export function ProjectMenu(p: {
                   <ProjectPicker
                     projects={moveCandidates}
                     value={me.parent_uuid ?? 'root'}
-                    hideNone
                     extras={[{ id: 'root', label: t('progetti.livello_principale') }]}
                     onPick={(target) => {
                       repo.move(me.uuid, target === 'root' || !target ? null : target);

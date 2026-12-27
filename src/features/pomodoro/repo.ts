@@ -48,22 +48,6 @@ export interface HistoryFilter {
   sort?: 'recent' | 'oldest' | 'duration';
 }
 
-export interface Insights {
-  today: { n: number; secs: number };
-  yesterday: { n: number; secs: number };
-  week: { day: string; n: number; secs: number }[];
-  month: Record<string, { n: number; secs: number }>;
-  topHour: number | null;
-  /** seconds started in each hour of the day, last 90 days */
-  hours: number[];
-  streak: number;
-  weekProject: { uuid: string; secs: number } | null;
-  /** oggi diviso per progetto (la torta), dal più lungo; `uuid` null = senza progetto */
-  todayProjects: { uuid: string | null; secs: number }[];
-  /** ogni giorno della settimana diviso per progetto (le barre impilate) */
-  weekProjects: Record<string, { uuid: string | null; secs: number }[]>;
-}
-
 /** Sposta un giorno «AAAA-MM-GG» di n giorni. */
 function shiftDay(day: string, n: number): string {
   const d = new Date(
@@ -357,93 +341,6 @@ export class PomodoroRepo {
     );
   }
 
-  /** Tutte le sessioni del filtro (per «seleziona tutti»), e quanto tempo per giorno d'inizio. */
-  historyIds(f: HistoryFilter = {}): string[] {
-    const { sql, par } = this.where(f);
-    return this.db
-      .all<{ uuid: string }>(`SELECT uuid FROM pomodoro_sessions WHERE ${sql}`, par)
-      .map((r) => r.uuid);
-  }
-
-  dayTotals(f: HistoryFilter = {}): Record<string, number> {
-    const { sql, par } = this.where(f);
-    const out: Record<string, number> = {};
-    for (const r of this.db.all<{ day: string; secs: number }>(
-      `SELECT substr(start_time,1,10) AS day, SUM(duration_seconds) AS secs FROM pomodoro_sessions WHERE ${sql} GROUP BY day`,
-      par,
-    ))
-      out[r.day] = r.secs;
-    return out;
-  }
-
-  /** Il quadro d'insieme (insights del sito): sempre su tutta la storia, il giorno è quello d'INIZIO. */
-  insights(today: string): Insights {
-    const rows = this.db.all<{
-      day: string;
-      hour: string;
-      project_uuid: string | null;
-      secs: number;
-    }>(
-      `SELECT substr(start_time,1,10) AS day, substr(start_time,12,2) AS hour, project_uuid, duration_seconds AS secs
-       FROM pomodoro_sessions WHERE end_time IS NOT NULL AND start_time >= ?`,
-      [`${shiftDay(today, -400)} 00:00:00`],
-    );
-    const per = (d: string) => {
-      const r = rows.filter((x) => x.day === d);
-      return { n: r.length, secs: r.reduce((n, x) => n + x.secs, 0) };
-    };
-    const week = Array.from({ length: 7 }, (_, i) => shiftDay(today, i - 6)).map((day) => ({
-      day,
-      ...per(day),
-    }));
-    const monthPrefix = today.slice(0, 7);
-    const month: Record<string, { n: number; secs: number }> = {};
-    for (const r of rows)
-      if (r.day.startsWith(monthPrefix)) {
-        const m = (month[r.day] ??= { n: 0, secs: 0 });
-        m.n += 1;
-        m.secs += r.secs;
-      }
-    const hours = new Array<number>(24).fill(0);
-    const from90 = shiftDay(today, -90);
-    for (const r of rows) if (r.day >= from90) hours[Number(r.hour)]! += r.secs;
-    const peak = Math.max(...hours);
-    const days = new Set(rows.map((r) => r.day));
-    let streak = 0;
-    let cur = days.has(today) ? today : shiftDay(today, -1);
-    while (days.has(cur)) {
-      streak += 1;
-      cur = shiftDay(cur, -1);
-    }
-    const byProject = new Map<string, number>();
-    const from7 = week[0]!.day;
-    for (const r of rows)
-      if (r.project_uuid && r.day >= from7)
-        byProject.set(r.project_uuid, (byProject.get(r.project_uuid) ?? 0) + r.secs);
-    const top = [...byProject.entries()].sort((a, b) => b[1] - a[1])[0];
-    const split = (day: string): { uuid: string | null; secs: number }[] => {
-      const m = new Map<string | null, number>();
-      for (const r of rows)
-        if (r.day === day) m.set(r.project_uuid, (m.get(r.project_uuid) ?? 0) + r.secs);
-      return [...m.entries()]
-        .map(([uuid, secs]) => ({ uuid, secs }))
-        .filter((x) => x.secs > 0)
-        .sort((a, b) => b.secs - a.secs);
-    };
-    return {
-      today: per(today),
-      yesterday: per(shiftDay(today, -1)),
-      week,
-      month,
-      topHour: peak > 0 ? hours.indexOf(peak) : null,
-      hours,
-      streak,
-      weekProject: top ? { uuid: top[0], secs: top[1] } : null,
-      todayProjects: split(today),
-      weekProjects: Object.fromEntries(week.map((w) => [w.day, split(w.day)])),
-    };
-  }
-
   /* ---------------- storico: scrivere ---------------- */
 
   /** Giorno + «HH:MM» → inizio, fine (fine prima o uguale all'inizio = dopo mezzanotte) e secondi. Null se la forma è sbagliata. */
@@ -570,6 +467,52 @@ export class PomodoroRepo {
       is_manual: s.is_manual,
     });
     return true;
+  }
+
+  /** «It's right»: a session the app had to stop is confirmed as it is. */
+  confirm(uuid: string): void {
+    const s = this.get(uuid);
+    if (s && s.end_time !== null) this.patch(uuid, { is_manual: 1, status: 'archiviato' });
+  }
+
+  /**
+   * Several sessions corrected together, always from what they were (`originals`): another day, a start moved by some minutes, a
+   * length changed by some minutes, a project. What is not said stays; with only the project the measured times are not touched.
+   */
+  editMany(
+    originals: Session[],
+    change: { day?: string; shift?: number; stretch?: number; project?: string | null },
+  ): void {
+    const { day, shift = 0, stretch = 0, project } = change;
+    this.db.transaction(() => {
+      for (const o of originals) {
+        if (o.end_time === null || !this.get(o.uuid)) continue;
+        const next: Record<string, WireValue> = {
+          start_time: o.start_time,
+          end_time: o.end_time,
+          duration_seconds: o.duration_seconds,
+          planned_duration_min: o.planned_duration_min,
+          project_uuid: project === undefined ? o.project_uuid : project,
+          status: o.status,
+          is_manual: o.is_manual,
+        };
+        if (day || shift || stretch) {
+          const from =
+            stampMs(`${day ?? o.start_time.slice(0, 10)} ${o.start_time.slice(11)}`) +
+            shift * 60_000;
+          const secs = Math.max(60, o.duration_seconds + stretch * 60);
+          Object.assign(next, {
+            start_time: stamp(new Date(from)),
+            end_time: stamp(new Date(from + secs * 1000)),
+            duration_seconds: secs,
+            planned_duration_min: Math.min(600, Math.max(1, Math.round(secs / 60))),
+            status: 'archiviato',
+            is_manual: 1,
+          });
+        }
+        this.patch(o.uuid, next);
+      }
+    });
   }
 
   /** Collega (o scollega, con null) il progetto di una o più sessioni chiuse. */

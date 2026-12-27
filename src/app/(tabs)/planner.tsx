@@ -1129,8 +1129,8 @@ export default function PlannerScreen() {
           calendars={calendars}
           categories={categories}
           projects={sheetProjects}
-          onCreateProject={(name) => {
-            const id = services?.projects.create({ name }) ?? null;
+          onCreateProject={(name, parent) => {
+            const id = services?.projects.create({ name, parent }) ?? null;
             if (id) changed();
             return id;
           }}
