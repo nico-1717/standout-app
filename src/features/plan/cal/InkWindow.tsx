@@ -1,129 +1,19 @@
-import { memo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
-import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import { useTranslation } from 'react-i18next';
 
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 
-import { hoursText, wordColor, type CalModel, type InkDraft, type Pen } from '../calModel';
+import { hoursText, wordColor, type CalModel, type InkDraft } from '../calModel';
+import { glassesOf } from '../share';
 import { useCal } from './api';
 import { Bottle, FullPen, InkClock, Stripes } from './Ink';
+import { InkPen } from './InkPen';
 import { useCl, type Cl } from './look';
 import { Choice, Head, Link } from './parts';
+import { ShareInk } from './ShareInk';
 import { UndoHere } from './UndoHere';
-
-/** the hours go one by one */
-const HOUR = 60;
-
-/** One pen that is filled and emptied with a finger. A tap opens its parts. */
-const InkPen = memo(function InkPen({
-  pen,
-  minutes,
-  cap,
-  w,
-  h,
-  note,
-  repeats,
-  live,
-  c,
-  /** minutes for each point of the finger */
-  scale,
-  min,
-  max,
-  onLive,
-  onDrag,
-  onDrop,
-  onTap,
-}: {
-  pen: Pen;
-  minutes: number;
-  cap: number;
-  w: number;
-  h: number;
-  note: string;
-  /** how much of it is for what repeats */
-  repeats: number;
-  live: boolean;
-  c: Cl;
-  scale: number;
-  /** what repeats in it: it does not go under that */
-  min: number;
-  max: number;
-  onLive: (id: string | null) => void;
-  onDrag: (id: string, minutes: number) => void;
-  onDrop: (id: string) => void;
-  onTap: (id: string) => void;
-}) {
-  // what it had when the finger took it
-  const [grip, setGrip] = useState<{ minutes: number; scale: number; max: number } | null>(null);
-  const at = grip ?? { minutes, scale, max };
-  const pan = usePanGesture({
-    runOnJS: true,
-    maxPointers: 1,
-    activeOffsetY: [-6, 6],
-    failOffsetX: [-10, 10],
-    onActivate: () => {
-      setGrip({ minutes, scale, max });
-      onLive(pen.id);
-    },
-    onUpdate: (e) => {
-      const m = at.minutes - e.translationY * at.scale;
-      onDrag(pen.id, Math.max(min, Math.min(at.max, Math.round(m / HOUR) * HOUR)));
-    },
-    onDeactivate: () => {
-      setGrip(null);
-      onDrop(pen.id);
-    },
-  });
-  const step = (by: 1 | -1) => {
-    const m = minutes + by * HOUR;
-    if (m < 0 || m > max) return;
-    onDrag(pen.id, m);
-    onDrop(pen.id);
-  };
-  return (
-    <GestureDetector gesture={pan}>
-      <Pressable
-        testID={`cal-ink-${pen.id}`}
-        accessibilityRole="adjustable"
-        accessibilityLabel={pen.name}
-        accessibilityValue={{ text: hoursText(minutes) }}
-        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-        onAccessibilityAction={(e) => step(e.nativeEvent.actionName === 'increment' ? 1 : -1)}
-        onPress={() => onTap(pen.id)}
-        style={{ alignItems: 'center', gap: 2 }}
-      >
-        <FullPen
-          color={pen.color}
-          minutes={minutes}
-          cap={cap}
-          w={w}
-          h={h}
-          font={15}
-          handle
-          repeats={repeats}
-          live={live}
-          dark={c.dark}
-          text={c.t}
-        />
-        <Text
-          numberOfLines={1}
-          style={{
-            maxWidth: w,
-            color: wordColor(pen.color, c.dark),
-            fontSize: 12.5,
-            fontWeight: '700',
-            letterSpacing: -0.25,
-          }}
-        >
-          {pen.name}
-        </Text>
-        <Text style={{ color: c.t2, fontSize: 11.5, fontWeight: '500' }}>{note || ' '}</Text>
-      </Pressable>
-    </GestureDetector>
-  );
-});
 
 /** How much goes to what repeats, and to whom: the total in words, and a striped bar shared by the projects. */
 function Repeating({ model, c }: { model: CalModel; c: Cl }) {
@@ -181,11 +71,25 @@ function Repeating({ model, c }: { model: CalModel; c: Cl }) {
   );
 }
 
+/** The ink of everybody, or of a project among its parts: when they have days to come, it is the time of those days. */
+export function InkWindow({ of }: { of: string | null }) {
+  const { model, repo } = useCal();
+  const glasses = useMemo(
+    () => (of && model.children(of).length ? glassesOf(model, of, (ids) => repo.without(ids)) : []),
+    [model, of, repo],
+  );
+  return of && glasses.length ? (
+    <ShareInk key={of} of={of} glasses={glasses} />
+  ) : (
+    <HourInk of={of} />
+  );
+}
+
 /**
  * The ink. The bottle is the time one has up to a day, the pens are the hours left to the projects: a pen dragged up takes ink from
  * the bottle. Inside a project (`of`) it is the project that is shared among its parts.
  */
-export function InkWindow({ of }: { of: string | null }) {
+function HourInk({ of }: { of: string | null }) {
   const { model, act, words, back, swap, open } = useCal();
   const c = useCl();
   const { t } = useTranslation();

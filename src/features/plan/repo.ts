@@ -533,7 +533,9 @@ export class PlanRepo {
   /* ---------------- il calendario ---------------- */
 
   /** Fa il conto. Non scrive niente. */
-  compute(o: { onlyPainted?: boolean; free?: ReadonlySet<string> } = {}): PlanResult {
+  compute(
+    o: { onlyPainted?: boolean; free?: ReadonlySet<string>; goals?: Map<string, Goal> } = {},
+  ): PlanResult {
     const today = this.today();
     return plan({
       today,
@@ -547,6 +549,26 @@ export class PlanRepo {
       root: null,
       ...o,
     });
+  }
+
+  /** The minutes of each day as they would be if these projects had no hours of their own (the blocks made by hand stay). */
+  without(ids: ReadonlySet<string>): Map<string, Map<string, number>> {
+    const goals = new Map(this.goals());
+    for (const id of ids) {
+      const g = goals.get(id);
+      if (g && g.kind !== 'daily') goals.set(id, { ...g, minutes: 0 });
+    }
+    const out = new Map<string, Map<string, number>>();
+    const put = (d: string, id: string, m: number) => {
+      const per = out.get(d) ?? new Map<string, number>();
+      out.set(d, per.set(id, (per.get(id) ?? 0) + m));
+    };
+    for (const [d, per] of this.compute({ onlyPainted: true, goals }).rows)
+      for (const [id, k] of per) if (k.study) put(d, id, k.study);
+    const { overrides } = this.settings();
+    for (const [d, per] of this.manual(this.today()))
+      if (!isRest(d, { overrides })) for (const [id, m] of per) put(d, id, m);
+    return out;
   }
 
   /** L'ultimo conto fatto, finché nel database non cambia niente: lo usano sia chi scrive sia chi disegna. */

@@ -8,6 +8,7 @@ import type { CalEvent } from '../calendar';
 import { addDays, diffDays } from '../days';
 import type { Priority } from '../engine';
 import type { PlanRepo } from '../repo';
+import { writeGlasses, type Glass } from '../share';
 import { NO_TIMES, type StudyTimes } from '../time';
 import type { CalWords } from './words';
 
@@ -41,6 +42,8 @@ export interface CalActions {
   keep: (days: ReadonlyMap<string, ReadonlySet<number>>) => void;
   /** new hours: what `CalModel.pour` gives; false = nothing changed */
   ink: (hours: ReadonlyMap<string, number>) => boolean;
+  /** the days of a project shared among its parts */
+  share: (of: string, glasses: Glass[]) => void;
   times: (change: (t: StudyTimes) => StudyTimes, kind?: UndoKind) => void;
   /** the free minutes of one day; null = as always */
   free: (d: number, minutes: number | null) => void;
@@ -135,6 +138,21 @@ export function useCalActions(repos: CalRepos, model: CalModel, changed: () => v
         plan.ink(l.map(([id, minutes]) => ({ id, minutes })));
         done();
         return true;
+      },
+      share: (of, glasses) => {
+        const { marks: days, hours, shares } = writeGlasses(model, of, glasses);
+        const { times } = model;
+        const had = hours.map(({ id }) => ({ id, minutes: model.pen(id).hours }));
+        const turned = days.map((x) => ({ id: x.id, add: x.remove, remove: x.add }));
+        remember(() => {
+          plan.mark(turned);
+          plan.ink(had);
+          plan.saveTimes(times);
+        }, 'ink');
+        plan.mark(days);
+        plan.ink(hours);
+        plan.saveTimes({ ...NO_TIMES, ...times, s: shares });
+        done();
       },
       times: (change, kind) => {
         const old = model.times;

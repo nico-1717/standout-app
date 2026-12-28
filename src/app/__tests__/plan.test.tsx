@@ -575,6 +575,48 @@ describe('the calendar of the projects', () => {
     await press('cal-week-out');
   });
 
+  test('inside a project: a pen is full with its days, and takes more from a day or from the days picked', async () => {
+    const { projects, plan } = setup();
+    const p = projects.create({ name: 'Anno' })!;
+    const pes = projects.create({ name: 'PeS', parent: p })!;
+    const api = projects.create({ name: 'API', parent: p })!;
+    const both = (l: string[]) =>
+      plan.mark([
+        { id: p, add: l, remove: [] },
+        { id: l.includes(day(5)) ? pes : api, add: l, remove: [] },
+      ]);
+    both([day(5), day(7)]);
+    both([day(6), day(8)]);
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    const act_ = (id: string, actionName: string) =>
+      fireEvent(screen.getByTestId(id), 'accessibilityAction', { nativeEvent: { actionName } });
+    const holds = (id: string) => screen.getByTestId(`cal-ink-${id}`).props.accessibilityValue.text;
+    await press('cal-bottle');
+    await press(`cal-ink-${p}`);
+    expect([holds(pes), holds(api)]).toEqual(['4h', '4h']);
+
+    // full: nothing moves, and it says so
+    await act_(`cal-ink-${api}`, 'increment');
+    expect(holds(api)).toBe('4h');
+    expect(screen.getByTestId('cal-share-said')).toHaveTextContent(/API.*4h/);
+    expect(screen.getByTestId(`cal-ink-limit-${api}`)).toBeTruthy();
+
+    // a day picked, then the pen
+    await press('cal-day-glass-5');
+    await act_(`cal-ink-${api}`, 'increment');
+    expect([holds(pes), holds(api)]).toEqual(['3h', '5h']);
+    expect(plan.painted(day(5)).get(api)!.has(day(5))).toBe(true);
+    // a quarter of an hour more to the one at the bottom, inside the day
+    await act_('cal-day-glass-5', 'increment');
+    expect(screen.getByTestId('cal-share-said')).toHaveTextContent(/1h 15m PeS, 45m API/);
+    await press('cal-ink-undo');
+    await press('cal-ink-undo');
+    expect([holds(pes), holds(api)]).toEqual(['4h', '4h']);
+    expect(plan.painted(day(5)).get(api)!.has(day(5))).toBe(false);
+    expect(plan.settings().times.s).toEqual({});
+  });
+
   test('undo in the free hours: only what was changed in there, the usual week too', async () => {
     const { projects, plan } = setup();
     const p = projects.create({ name: 'Fisica' })!;

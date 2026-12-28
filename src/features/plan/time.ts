@@ -15,9 +15,11 @@ export interface StudyTimes {
   until: string | null;
   /** the days when only what repeats rests (the other way of the Rest highlighter): its time goes to the others */
   r: string[];
+  /** project → day → how much of that day of the project above it takes, in thousandths; without it a shared day is split evenly */
+  s: Record<string, Record<string, number>>;
 }
 
-export const NO_TIMES: StudyTimes = { a: null, m: {}, w: {}, until: null, r: [] };
+export const NO_TIMES: StudyTimes = { a: null, m: {}, w: {}, until: null, r: [], s: {} };
 
 function seven(v: unknown): number[] | null {
   if (!Array.isArray(v) || v.length !== 7 || !v.every((x) => typeof x === 'number')) return null;
@@ -37,6 +39,21 @@ const table = (v: unknown, ok: (k: string) => boolean, keep: number) => {
   return Object.fromEntries(out.sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(-keep));
 };
 
+/** at most this many days, or the text is too long to travel */
+const MOST_SHARES = 500;
+function sharesOf(v: unknown): StudyTimes['s'] {
+  const out: StudyTimes['s'] = {};
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  let n = 0;
+  for (const [id, per] of Object.entries(v as Record<string, unknown>)) {
+    if (!/^[0-9a-f-]{36}$/i.test(id) || !per || typeof per !== 'object') continue;
+    for (const [d, x] of Object.entries(per as Record<string, unknown>))
+      if (isDay(d) && typeof x === 'number' && x >= 1 && x <= 1000 && n++ < MOST_SHARES)
+        (out[id] ??= {})[d] = Math.trunc(x);
+  }
+  return out;
+}
+
 /** Only what is right in the JSON (a text or already read). */
 export function readTimes(v: unknown): StudyTimes {
   let o: unknown = v;
@@ -54,6 +71,7 @@ export function readTimes(v: unknown): StudyTimes {
     w: table(x.w, (k) => isDay(k) && dow(k) === 1, 120),
     until: isDay(x.until) ? x.until : null,
     r: Array.isArray(x.r) ? [...new Set(x.r.filter(isDay))].sort().slice(-400) : [],
+    s: sharesOf(x.s),
   };
 }
 
@@ -66,6 +84,7 @@ export function writeTimes(t: StudyTimes): string | null {
   if (Object.keys(c.w).length) o.w = c.w;
   if (c.until) o.until = c.until;
   if (c.r.length) o.r = c.r;
+  if (Object.keys(c.s).length) o.s = c.s;
   return Object.keys(o).length ? JSON.stringify(o) : null;
 }
 

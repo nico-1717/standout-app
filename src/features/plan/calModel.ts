@@ -501,7 +501,20 @@ export class CalModel {
       for (const x of this.pens.keys()) all -= this.minutesOn(x, d);
       all = Math.max(0, all);
     }
-    return all / this.children(up).filter((k) => this.wantsPart(k, d, me)).length;
+    // shared as it was chosen, if it was chosen for the ones that are there now; or else in equal parts
+    const day = I(d);
+    const share = (k: string) => this.times.s[k]?.[day] ?? 0;
+    const here = this.children(up).filter((k) => this.wantsPart(k, d, me));
+    const chosen = this.children(up).filter(share);
+    if (!chosen.length || chosen.length !== here.length || !here.every(share))
+      return all / here.length;
+    return (
+      (all * share(id)) /
+      Math.max(
+        1000,
+        chosen.reduce((n, k) => n + share(k), 0),
+      )
+    );
   }
   /**
    * The hours of a highlighted day: what the plan gives. The projects without ink share in equal parts the time that day leaves free from
@@ -512,6 +525,10 @@ export class CalModel {
     if (d < this.today || !this.wantsPart(id, d, id)) return m;
     const mine = this.branch(id).reduce((n, x) => n + this.minutesOn(x, d), 0);
     return Math.max(m, this.partOn(id, d, id) + mine);
+  }
+  /** The time of a project on a day, to be shared among its parts. */
+  timeOn(id: string, d: number): number {
+    return this.partOn(id, d, id) + this.minutesOn(id, d);
   }
   /** The lowest parts of a project highlighted on a day, or itself if there is none. */
   lowestOn(id: string, d: number, days: (id: string) => ReadonlySet<number>): string[] {
