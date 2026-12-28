@@ -458,7 +458,6 @@ export function SelectList(p: {
     rows: [...p.rows],
     parentOf: new Map(p.rows.map((r) => [r.id, r.parent])),
     canReorder: p.canDrag,
-    nest: false,
     onDrop: (id, plan) => {
       if (plan.kind === 'slot') p.onDrop(id, plan.index);
     },

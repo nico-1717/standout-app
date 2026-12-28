@@ -75,6 +75,44 @@ describe('projects tree', () => {
     expect(repo.get(extra)!.parent_uuid).toBe(other);
   });
 
+  test('some projects each in its exact place, all or nothing, with the way back', () => {
+    const { db, repo } = setup();
+    const root = repo.create({ name: 'Root', color: '#111111' })!;
+    const kid = (name: string, parent = root) => repo.create({ name, parent, position: 'last' })!;
+    const [a, b, c] = [kid('A'), kid('B'), kid('C')];
+    const inA = kid('In A', a);
+    const own = repo.create({ name: 'Own', color: '#ff0000' })!;
+    const tree = (parent: string): string =>
+      repo
+        .all()
+        .filter((p) => p.parent_uuid === parent)
+        .map((p) => p.name + (tree(p.uuid) ? `(${tree(p.uuid)})` : ''))
+        .join(' ');
+    expect(tree(root)).toBe('A(In A) B C');
+    // C and B, in this order, after what is in A
+    const back = repo.place([
+      { id: c, parent: a, before: inA, after: null },
+      { id: b, parent: a, before: c, after: null },
+    ])!;
+    expect(tree(root)).toBe('A(In A C B)');
+    expect(repo.place(back)).not.toBeNull();
+    expect(tree(root)).toBe('A(In A) B C');
+    // a place with no brothers said is the last one; a colour that is not its own follows the new father
+    repo.place([{ id: b, parent: own, before: null, after: null }]);
+    expect(repo.get(b)).toMatchObject({ parent_uuid: own, color: '#ff0000' });
+    // the second one cannot be done: not even the first is
+    const sent = db.all(`SELECT * FROM outbox`).length;
+    expect(
+      repo.place([
+        { id: c, parent: null, before: null, after: null },
+        { id: a, parent: inA, before: null, after: null },
+      ]),
+    ).toBeNull();
+    expect(tree(root)).toBe('A(In A) C');
+    expect(db.all(`SELECT * FROM outbox`).length).toBe(sent);
+    expect(repo.place([{ id: 'nobody', parent: root, before: null, after: null }])).toBeNull();
+  });
+
   test('changing a colour passes it down to automatic children only', () => {
     const { repo } = setup();
     const root = repo.create({ name: 'Root', color: '#111111' })!;

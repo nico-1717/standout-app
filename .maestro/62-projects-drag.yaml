@@ -1,0 +1,92 @@
+appId: app.standout.mobile
+name: The sub-projects carried with a finger, the history of a project from «start»
+---
+- runFlow: common/login.yaml
+- tapOn: Projects
+- waitForAnimationToEnd
+- tapOn:
+    id: proj-new-line
+- tapOn:
+    id: new-name
+- inputText: Physics
+- tapOn:
+    id: new-done
+- waitForAnimationToEnd
+# five sub-projects, one after the other: the field stays
+- tapOn:
+    id: proj-sub-add-line
+- inputText: One
+- pressKey: Enter
+- inputText: Two
+- pressKey: Enter
+- inputText: Three
+- pressKey: Enter
+- inputText: Four
+- pressKey: Enter
+- inputText: Five
+- pressKey: Enter
+- hideKeyboard:
+    optional: true
+- tapOn:
+    text: Sub-projects
+- waitForAnimationToEnd
+- takeScreenshot: 90-five
+# very slowly: for the first third of a second the finger is almost still, so the row comes off, then it carries it
+- startRecording: 91-drag
+- swipe:
+    from:
+      text: Four
+    direction: UP
+    duration: 25000
+- waitForAnimationToEnd
+- takeScreenshot: 92-moved
+- tapOn:
+    id: sub-notice-undo
+- waitForAnimationToEnd
+- takeScreenshot: 93-undone
+- stopRecording
+# «Drag to reorder»: the three lines carry the row at once
+- tapOn:
+    id: proj-menu
+- tapOn:
+    id: menu-reorder
+- waitForAnimationToEnd
+- takeScreenshot: 98-reorder
+- startRecording: 99-grip
+- swipe:
+    from:
+      id: 'sub-grip-.*'
+      index: 3
+    direction: UP
+    duration: 6000
+- waitForAnimationToEnd
+- takeScreenshot: 99-grip-moved
+- stopRecording
+- tapOn:
+    id: sub-order-done
+- waitForAnimationToEnd
+# held and left: it is chosen
+- longPressOn:
+    text: Two
+- waitForAnimationToEnd
+- takeScreenshot: 94-chosen
+- tapOn:
+    id: sub-select-close
+- waitForAnimationToEnd
+# a tap still opens it
+- tapOn:
+    text: Three
+- waitForAnimationToEnd
+- takeScreenshot: 95-opened
+- tapOn:
+    id: proj-back
+- waitForAnimationToEnd
+# «start» opens the history of the project, and the Pomodoro starts from there
+- tapOn:
+    id: proj-start
+- waitForAnimationToEnd
+- takeScreenshot: 96-history
+- tapOn:
+    id: hist-go
+- waitForAnimationToEnd
+- takeScreenshot: 97-pomodoro

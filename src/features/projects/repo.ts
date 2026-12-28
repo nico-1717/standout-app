@@ -49,6 +49,15 @@ export interface StatusSnapshot {
   status: ProjectStatus;
 }
 
+/** One project to its place: inside whom, and between which two brothers (neither = last). */
+export interface ProjectMove {
+  id: string;
+  parent: string | null;
+  before: string | null;
+  after: string | null;
+}
+class CannotMove extends Error {}
+
 /**
  * I progetti sul telefono. Come sul sito (progetti.php): il colore si eredita dal padre finché non lo scegli tu e passa ai figli
  * «automatici»; nessun progetto va dentro se stesso; il nome non è mai vuoto. Il server rifà gli stessi controlli: se rifiuta,
@@ -426,6 +435,44 @@ export class ProjectsRepo {
       if (color) this.cascadeColor(this.all(), uuid, color);
     });
     return true;
+  }
+
+  /**
+   * Puts some projects each in its exact place, one after the other: all or nothing (the website's `prog_sposta`). Gives back the
+   * moves that put everything back, or null when one cannot be done.
+   */
+  place(moves: ProjectMove[]): ProjectMove[] | null {
+    const back: ProjectMove[] = [];
+    const brothers = (parent: string | null, without: string) =>
+      childrenOf(this.all(), parent)
+        .map((p) => p.uuid)
+        .filter((id) => id !== without);
+    try {
+      this.db.transaction(() => {
+        for (const m of moves) {
+          const cur = this.all().find((p) => p.uuid === m.id);
+          if (!cur) throw new CannotMove();
+          const sibs = childrenOf(this.all(), cur.parent_uuid).map((p) => p.uuid);
+          const i = sibs.indexOf(m.id);
+          back.unshift({
+            id: m.id,
+            parent: cur.parent_uuid,
+            before: sibs[i - 1] ?? null,
+            after: sibs[i + 1] ?? null,
+          });
+          if (!this.move(m.id, m.parent)) throw new CannotMove();
+          const others = brothers(m.parent, m.id);
+          const b = m.before ? others.indexOf(m.before) : -1;
+          const a = m.after ? others.indexOf(m.after) : -1;
+          const at = b >= 0 ? b + 1 : a >= 0 ? a : others.length;
+          this.reorder(m.id, others[at - 1] ?? null, others[at] ?? null);
+        }
+      });
+    } catch (e) {
+      if (e instanceof CannotMove) return null;
+      throw e;
+    }
+    return back;
   }
 
   /** Mette `uuid` tra `before` e `after` (fratelli dello stesso padre; null = in cima / in fondo). */

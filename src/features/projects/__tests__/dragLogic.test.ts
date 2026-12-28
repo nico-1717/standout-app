@@ -1,11 +1,4 @@
-import {
-  planDrop,
-  reorderPlan,
-  shiftFor,
-  ownerAt,
-  type PlanInput,
-  type RowBox,
-} from '../dragLogic';
+import { reorderPlan, shiftFor, ownerAt, type PlanInput, type RowBox } from '../dragLogic';
 
 // A (0-60), B (60-120) with a child B1 (120-180), C (180-240): all top level except B1
 const boxes: RowBox[] = [
@@ -16,53 +9,21 @@ const boxes: RowBox[] = [
 ];
 const base = (over: Partial<PlanInput>): PlanInput => ({
   boxes,
-  outside: [],
   drag: 'A',
   parent: null,
-  blocked: new Set(['A']),
   y: 0,
   canReorder: true,
   ...over,
 });
 
-describe('planDrop', () => {
-  test('the edge of a sibling reorders; the middle band means "inside" once held', () => {
-    // top quarter of B: before B, so the slot is 0 among the others (B, C)
-    expect(planDrop(base({ y: 62 }))).toEqual({ kind: 'slot', index: 0 });
-    // bottom edge of C: after C
-    expect(planDrop(base({ y: 238 }))).toEqual({ kind: 'slot', index: 2 });
-    // middle of C
-    expect(planDrop(base({ y: 210 }))).toEqual({ kind: 'nest', id: 'C', name: null, held: true });
+describe('reorderPlan', () => {
+  test('before the first brother whose middle is under the finger, or after them all', () => {
+    expect(reorderPlan(base({ y: 62 }))).toEqual({ kind: 'slot', index: 0 });
+    expect(reorderPlan(base({ y: 150 }))).toEqual({ kind: 'slot', index: 1 });
+    expect(reorderPlan(base({ y: 238 }))).toEqual({ kind: 'slot', index: 2 });
   });
-
-  test('over a row of another branch the drop goes inside at once', () => {
-    expect(planDrop(base({ y: 150 }))).toEqual({ kind: 'nest', id: 'B1', name: null, held: false });
-  });
-
-  test('never inside itself, its descendants or the parent it already has', () => {
-    const p = planDrop({
-      ...base({ drag: 'B', parent: null, blocked: new Set(['B', 'B1']), y: 150 }),
-    });
-    expect(p.kind).toBe('slot');
-    const own = planDrop(base({ drag: 'B1', parent: 'B', blocked: new Set(['B1']), y: 90 }));
-    expect(own.kind).toBe('slot');
-  });
-
-  test('the label above the list takes the row to the first level, unless it is already there', () => {
-    const outside = [{ id: 'P', name: 'Thesis', top: -40, height: 30 }];
-    expect(planDrop(base({ outside, drag: 'B1', parent: 'B', y: -20 }))).toEqual({
-      kind: 'nest',
-      id: 'P',
-      name: 'Thesis',
-      held: false,
-    });
-    expect(planDrop(base({ outside, parent: 'P', y: -20 })).kind).toBe('none');
-  });
-
-  test('with a sorted (not manual) order nothing is reordered, but nesting still works', () => {
-    expect(planDrop(base({ y: 238, canReorder: false })).kind).toBe('none');
-    expect(planDrop(base({ y: 150, canReorder: false })).kind).toBe('nest');
-    expect(reorderPlan(base({ canReorder: false }))).toEqual({ kind: 'none' });
+  test('with a sorted (not manual) order nothing is reordered', () => {
+    expect(reorderPlan(base({ y: 238, canReorder: false }))).toEqual({ kind: 'none' });
   });
 });
 
@@ -99,42 +60,4 @@ test('ownerAt finds the sibling a deep row belongs to', () => {
   expect(ownerAt('B', parentOf, null)).toBe('B');
   expect(ownerAt('B2', parentOf, 'B')).toBe('B1');
   expect(ownerAt('A', parentOf, 'B')).toBeNull();
-});
-
-describe('planDrop › places in a row (breadcrumbs, top pills)', () => {
-  const crumb = { id: 'X', name: 'Crumb X', top: -200, height: 30, left: 10, width: 80 };
-  const pill = { id: 'P', name: 'Pill P', top: 40, height: 34, left: 200, width: 90, fixed: true };
-
-  test('the finger must be inside the box across as well as down', () => {
-    const outside = [{ ...crumb, top: 100 }];
-    expect(planDrop(base({ outside, y: 110, x: 40 }))).toEqual({
-      kind: 'nest',
-      id: 'X',
-      name: 'Crumb X',
-      held: false,
-    });
-    // same height, but beside the crumb: it is the list that counts
-    expect(planDrop(base({ outside, y: 110, x: 150 })).kind).not.toBe('nest');
-  });
-
-  test('a fixed place (the header) is judged on the screen height, not the scrolled page', () => {
-    const outside = [pill];
-    // the page is scrolled by 500: content y is far from the pill, the screen y is on it
-    expect(planDrop(base({ outside, y: 540, screenY: 55, x: 230 }))).toEqual({
-      kind: 'nest',
-      id: 'P',
-      name: 'Pill P',
-      held: false,
-    });
-    expect(planDrop(base({ outside, y: 55, screenY: 400, x: 230 })).kind).not.toBe('nest');
-  });
-
-  test('the project the row already sits in, or one inside the row, is not a place', () => {
-    expect(planDrop(base({ outside: [{ ...pill, id: 'A' }], screenY: 55, x: 230 }))).toEqual({
-      kind: 'none',
-    });
-    expect(
-      planDrop(base({ outside: [pill], blocked: new Set(['A', 'P']), screenY: 55, x: 230 })),
-    ).toEqual({ kind: 'none' });
-  });
 });

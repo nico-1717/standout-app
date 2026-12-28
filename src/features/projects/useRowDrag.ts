@@ -9,17 +9,7 @@ import {
 
 import { haptic } from '@/ui/motion';
 
-import {
-  NEST_HOLD_MS,
-  ownerAt,
-  planDrop,
-  reorderPlan,
-  shiftFor,
-  type DropPlan,
-  type OutsideBox,
-  type RowBox,
-} from './dragLogic';
-import { useDropZones, type DropZones } from './DropZones';
+import { ownerAt, reorderPlan, shiftFor, type DropPlan, type RowBox } from './dragLogic';
 import { useScrollBridge, type ScrollBridge } from './ScrollBridge';
 
 /** Cosa serve sapere di ogni riga visibile. */
@@ -34,11 +24,7 @@ export interface DragConfig {
   parentOf: ReadonlyMap<string, string | null>;
   /** il riordino è consentito (ordine «manuale»)? */
   canReorder: boolean;
-  /** `false`: a row only changes place among its brothers, it never goes inside another one (the cards of a deck) */
-  nest?: boolean;
   onDrop: (id: string, plan: DropPlan) => void;
-  /** tenuta premuta e lasciata lì, senza spostarla */
-  onHold?: (id: string) => void;
 }
 
 /** Cosa si vede mentre una riga è in mano. */
@@ -76,15 +62,8 @@ export class LiftStore {
   }
 }
 
-interface Zone {
-  name: string;
-  view: HostInstance | null;
-}
-
 const samePlan = (a: DropPlan, b: DropPlan) =>
-  a.kind === b.kind &&
-  (a.kind === 'slot' ? a.index === (b as typeof a).index : true) &&
-  (a.kind === 'nest' ? a.id === (b as typeof a).id : true);
+  a.kind === b.kind && (a.kind === 'slot' ? a.index === (b as typeof a).index : true);
 
 /**
  * Il gesto del trascinamento di una riga. Sta in una classe (come `MoveGesture` del Planner) perché il responder vive
@@ -96,16 +75,10 @@ class RowDragGesture {
   private scroll0 = 0;
   private y0 = 0;
   private fingerY = 0;
-  private fingerX = 0;
-  private page: DropZones | null = null;
   private containerTop = 0;
   private geom = new Map<string, { y: number; h: number }>();
-  private zones = new Map<string, Zone>();
-  private zoneBoxes: OutsideBox[] = [];
   private blocks: { id: string; top: number; height: number }[] = [];
-  private cand: { id: string; since: number } | null = null;
   private plan: DropPlan = NONE;
-  private timer: ReturnType<typeof setTimeout> | null = null;
   private scrollTimer: ReturnType<typeof setInterval> | null = null;
   private scrollStep = 0;
   private container: HostInstance | null = null;
@@ -137,10 +110,9 @@ class RowDragGesture {
     });
   }
 
-  update(cfg: DragConfig, bridge: ScrollBridge, page: DropZones) {
+  update(cfg: DragConfig, bridge: ScrollBridge) {
     this.cfg = cfg;
     this.bridge = bridge;
-    this.page = page;
   }
 
   layout(id: string, e: LayoutChangeEvent) {
@@ -148,16 +120,10 @@ class RowDragGesture {
     this.geom.set(id, { y, h: height });
   }
 
-  zone(id: string, name: string, view: HostInstance | null) {
-    if (view) this.zones.set(id, { name, view });
-    else this.zones.delete(id);
-  }
-
   /** Il tocco lungo è scattato su questa riga: si stacca. */
   arm(id: string) {
     this.armed = id;
     this.grabbed = false;
-    this.cand = null;
     this.scroll0 = this.bridge.offset();
     this.lift.set(0);
     this.measure();
@@ -171,39 +137,15 @@ class RowDragGesture {
   /** Un tocco lungo lasciato senza muoversi non sposta nulla. */
   release() {
     setTimeout(() => {
-      const id = this.armed;
-      if (!id || this.grabbed) return;
-      this.finish(false);
-      this.cfg.onHold?.(id);
+      if (this.armed && !this.grabbed) this.finish(false);
     }, 0);
   }
 
   /** Misura dove sta la pagina; i numeri arrivano entro un fotogramma, prima del primo movimento del dito. */
   private measure() {
-    const off = this.scroll0;
-    this.zoneBoxes = [];
     this.container?.measureInWindow?.((_x, y) => {
-      this.containerTop = y + off;
+      this.containerTop = y + this.scroll0;
     });
-    for (const [id, z] of this.zones) {
-      z.view?.measureInWindow?.((_x, y, _w, h) => {
-        this.zoneBoxes.push({ id, name: z.name, top: y + off, height: h });
-      });
-    }
-    // le briciole e le pastiglie della pagina: in riga, e quelle dell'intestazione ferme sullo schermo
-    for (const z of this.page?.list() ?? []) {
-      z.view.measureInWindow?.((x, y, w, h) => {
-        this.zoneBoxes.push({
-          id: z.id,
-          name: z.name,
-          top: z.fixed ? y : y + off,
-          height: h,
-          left: x,
-          width: w,
-          fixed: z.fixed,
-        });
-      });
-    }
   }
 
   /** I fratelli della riga in mano, ognuno con lo spazio che occupa insieme ai suoi discendenti visibili. */
@@ -229,7 +171,6 @@ class RowDragGesture {
   private move(g: PanResponderGestureState) {
     if (!this.armed) return;
     this.fingerY = g.moveY;
-    this.fingerX = g.moveX;
     this.step();
     // vicino al bordo dello schermo la pagina scorre da sola, piano vicino alla soglia e veloce sull'orlo
     const h = Dimensions.get('window').height;
@@ -258,59 +199,21 @@ class RowDragGesture {
     const off = this.bridge.offset();
     const fingerContent = this.fingerY + off;
     this.lift.set(fingerContent - this.y0);
-    const parent = this.cfg.parentOf.get(id) ?? null;
     const boxes: RowBox[] = this.cfg.rows.flatMap((r) => {
       const g = this.geom.get(r.id);
       return g ? [{ id: r.id, parent: r.parent, top: this.containerTop + g.y, height: g.h }] : [];
     });
-    // lei e chi sta dentro (a qualunque profondità) non sono un posto dove lasciarla
-    const blocked = new Set<string>([id]);
-    for (const r of this.cfg.rows) {
-      let cur: string | null | undefined = r.parent;
-      for (let guard = 0; cur && guard < 60; guard++) {
-        if (cur === id) {
-          blocked.add(r.id);
-          break;
-        }
-        cur = this.cfg.parentOf.get(cur);
-      }
-    }
-    const input = {
+    const next = reorderPlan({
       boxes,
-      outside: this.zoneBoxes,
       drag: id,
-      parent,
-      blocked,
+      parent: this.cfg.parentOf.get(id) ?? null,
       y: fingerContent,
-      x: this.fingerX,
-      screenY: this.fingerY,
       canReorder: this.cfg.canReorder,
-    };
-    let next = this.cfg.nest === false ? reorderPlan(input) : planDrop(input);
-    if (next.kind === 'nest' && next.held) {
-      // la fascia centrale di un fratello vale «dentro» solo se il dito ci resta un attimo
-      const c = this.cand;
-      if (!c || c.id !== next.id) {
-        this.cand = { id: next.id, since: Date.now() };
-        this.later();
-        next = reorderPlan(input);
-      } else if (Date.now() - c.since < NEST_HOLD_MS) {
-        this.later();
-        next = reorderPlan(input);
-      }
-    } else this.cand = null;
+    });
     if (samePlan(next, this.plan)) return;
     this.plan = next;
     this.publish(id);
     haptic.tap();
-  }
-
-  private later() {
-    if (this.timer) return;
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      this.step();
-    }, NEST_HOLD_MS + 20);
   }
 
   private stopScroll() {
@@ -332,7 +235,6 @@ class RowDragGesture {
       if (owner === id) carried.add(r.id);
       else if (owner) shifts.set(r.id, byBlock.get(owner) ?? 0);
     }
-    this.page?.light(this.plan.kind === 'nest' ? this.plan.id : null);
     this.setUi({ active: id, plan: this.plan, shifts, carried });
   }
 
@@ -341,14 +243,10 @@ class RowDragGesture {
     const plan = this.plan;
     this.armed = null;
     this.grabbed = false;
-    this.cand = null;
     this.stopScroll();
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
     this.lift.set(0);
     this.plan = NONE;
     this.setUi(IDLE);
-    this.page?.light(null);
     this.bridge.lock(false);
     if (id && drop && plan.kind !== 'none') this.cfg.onDrop(id, plan);
   }
@@ -366,19 +264,16 @@ export interface RowDrag {
   onRowLayout: (id: string, e: LayoutChangeEvent) => void;
   /** il contenitore delle righe, per misurare dove sta (callback del ref) */
   attach: (view: HostInstance | null) => void;
-  /** un posto fuori dall'elenco dove si può lasciare una riga (callback del ref) */
-  attachZone: (id: string, name: string) => (view: HostInstance | null) => void;
 }
 
-/** Trascinare una riga dell'elenco dei progetti (come sul sito: tocco lungo, poi la riga segue il dito). */
+/** Trascinare una riga fra i suoi fratelli: tocco lungo, poi la riga segue il dito (le carte di un mazzo). */
 export function useRowDrag(cfg: DragConfig): RowDrag {
   const bridge = useScrollBridge();
-  const page = useDropZones();
   const [ui, setUi] = useState<DragUi>(IDLE);
   const [lift] = useState(() => new LiftStore());
   const [g] = useState(() => new RowDragGesture(cfg, bridge, lift, setUi));
   useEffect(() => {
-    g.update(cfg, bridge, page);
+    g.update(cfg, bridge);
   });
   return {
     ui,
@@ -388,6 +283,5 @@ export function useRowDrag(cfg: DragConfig): RowDrag {
     release: () => g.release(),
     onRowLayout: (id, e) => g.layout(id, e),
     attach: (view) => g.setContainer(view),
-    attachZone: (id, name) => (view) => g.zone(id, name, view),
   };
 }

@@ -37,6 +37,17 @@ jest.mock('expo-router', () => ({
     return null;
   },
 }));
+/** the gestures on the screen, by name: «grab-…» is a row that can be held, «grip-…» its three lines */
+const mockPans: Record<string, Record<string, (e: unknown) => void>> = {};
+jest.mock('react-native-gesture-handler', () => ({
+  GestureHandlerRootView: ({ children }: { children: unknown }) => children,
+  GestureDetector: ({ children }: { children: unknown }) => children,
+  usePanGesture: (c: Record<string, (e: unknown) => void> & { testID?: string }) => {
+    if (c.testID) mockPans[c.testID] = c;
+    return {};
+  },
+  usePinchGesture: () => ({}),
+}));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
@@ -724,14 +735,11 @@ describe('Projects › the … menu', () => {
     expect(screen.queryByTestId(`sub-grip-${k1}`)).toBeNull();
     await openMenu('reorder');
     await layOut([k1, k2]);
-    await fireEvent(screen.getByTestId(`sub-grip-${k1}`), 'touchStart');
-    await act(async () => {
-      rows().onResponderGrant!(touch(30));
-      rows().onResponderMove!(touch(115));
-    });
-    await act(async () => {
-      rows().onResponderRelease!(touch(115, false));
-    });
+    jest.useFakeTimers();
+    const hand = await take(k1, 30, 'grip');
+    await hand.to(130);
+    await hand.leave();
+    jest.useRealTimers();
     expect(
       projects
         .all()
@@ -1042,7 +1050,7 @@ describe('Projects › sub-projects', () => {
   });
 });
 
-/* ---- tenere premuta una riga e trascinarla (come sul sito) ---- */
+/* ---- the finger on something that does not use the gestures' library (the favourites of the star) ---- */
 let clock = 1;
 const touch = (y: number, active = true, before = y) => {
   clock += 1;
@@ -1071,75 +1079,105 @@ const touch = (y: number, active = true, before = y) => {
   } as never;
 };
 type Handlers = Record<string, (e: never) => unknown>;
-const rows = () => screen.getByTestId('sub-rows').props as Handlers;
-/** Ogni riga alta 60, una sotto l'altra, come le misurerebbe il telefono. */
+
+/* ---- a row held and carried (as on the website) ---- */
+/** Every row 60 high, one under the other, as the phone would measure them. */
 const layOut = async (ids: string[]) => {
   for (const [i, id] of ids.entries())
     await fireEvent(screen.getByTestId(`drag-item-${id}`), 'layout', {
       nativeEvent: { layout: { x: 0, y: i * 60, width: 300, height: 60 } },
     });
 };
-/** Premere a lungo la riga `id` e portare il dito fino a `y`, poi lasciare. */
-const dragTo = async (id: string, from: number, to: number, hold = 0) => {
-  await fireEvent(screen.getByTestId(`kid-${id}`), 'longPress');
-  await act(async () => {
-    expect(rows().onMoveShouldSetResponderCapture!(touch(from + 5))).toBe(true);
-    rows().onResponderGrant!(touch(from));
-    rows().onResponderMove!(touch(to));
-  });
-  if (hold) await act(async () => void jest.advanceTimersByTime(hold));
-  await act(async () => {
-    rows().onResponderRelease!(touch(to, false));
-  });
+/** The list starts at 300 on the screen, so a row of `layOut` is there from 300 + 60 for each one before. */
+const TOP = 300;
+const at = (dx: number, dy: number, from: number) => ({
+  x: 100,
+  y: 30 + dy,
+  absoluteX: 116 + dx,
+  absoluteY: TOP + from + dy,
+  translationX: dx,
+  translationY: dy,
+});
+/** Holds the row `id`, whose middle is at `from` in the list, and gives how to go on. */
+const take = async (id: string, from: number, how: 'grab' | 'grip' = 'grab') => {
+  const pan = () => mockPans[`${how}-${id}`]!;
+  // what the gesture says reaches the page a moment later
+  const act2 = (f: () => void) =>
+    act(async () => {
+      f();
+      await Promise.resolve();
+      jest.advanceTimersByTime(1);
+    });
+  await act2(() => pan().onActivate!(at(0, 0, from)));
+  return {
+    /** the middle of the row goes to `y` in the list, and `dx` sideways */
+    to: async (y: number, dx = 0) =>
+      act2(() => {
+        pan().onUpdate!(at(0, 8 * Math.sign(y - from || 1), from));
+        pan().onUpdate!(at(dx, y - from, from));
+      }),
+    wait: async (ms: number) => act(async () => void jest.advanceTimersByTime(ms)),
+    leave: async (ok = true) => {
+      await act2(() => pan().onFinalize!({ canceled: !ok }));
+      await act(async () => void jest.advanceTimersByTime(300));
+    },
+  };
 };
 
-describe('Projects › dragging a row', () => {
+describe('Projects › carrying a sub-project', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
   const kids = () => {
     const s = setup();
     const a = s.projects.create({ name: 'Alpha' })!;
-    const k1 = s.projects.create({ name: 'Kid 1', parent: a, position: 'last' })!;
-    const k2 = s.projects.create({ name: 'Kid 2', parent: a, position: 'last' })!;
-    const k3 = s.projects.create({ name: 'Kid 3', parent: a, position: 'last' })!;
+    const kid = (name: string, parent = a) =>
+      s.projects.create({ name, parent, position: 'last' })!;
+    const [k1, k2, k3] = [kid('Kid 1'), kid('Kid 2'), kid('Kid 3')];
     mockParams = { id: a };
-    return { ...s, a, k1, k2, k3 };
+    return { ...s, a, k1, k2, k3, kid };
   };
-  const order = (projects: ProjectsRepo, parent: string) =>
+  /** the whole tree under a project, in one line */
+  const under = (projects: ProjectsRepo, parent: string): string =>
     projects
       .all()
       .filter((p) => p.parent_uuid === parent)
       .sort((x, y) => (x.sort_key < y.sort_key ? -1 : 1))
-      .map((p) => p.name);
+      .map((p) => {
+        const inside = under(projects, p.uuid);
+        return inside ? `${p.name} (${inside})` : p.name;
+      })
+      .join(', ');
 
-  test('holding a row, it lifts; moving it past the others puts it in the new place', async () => {
+  test('a row held comes off; past the others it takes the new place, and «Undo» puts it back', async () => {
     const { projects, a, k1, k2, k3 } = kids();
-    await renderPage();
+    const view = await renderPage();
     await layOut([k1, k2, k3]);
-    await fireEvent(screen.getByTestId(`kid-${k1}`), 'longPress');
-    expect(screen.getByTestId(`drag-item-${k1}`).props.style).toBeTruthy();
-    await act(async () => {
-      rows().onResponderGrant!(touch(30));
-      rows().onResponderMove!(touch(175));
-    });
-    await act(async () => {
-      rows().onResponderRelease!(touch(175, false));
-    });
-    expect(order(projects, a)).toEqual(['Kid 2', 'Kid 3', 'Kid 1']);
+    const hand = await take(k1, 30);
+    expect(screen.getByTestId('sub-card')).toHaveTextContent(/Kid 1/);
+    // only held: the list has not moved
+    expect(screen.queryByTestId('sub-gap')).toBeNull();
+    await hand.to(190);
+    expect(screen.getByTestId('sub-gap')).toBeTruthy();
+    await hand.leave();
+    expect(under(projects, a)).toBe('Kid 2, Kid 3, Kid 1');
     expect(mockChanged).toHaveBeenCalled();
+    await redraw(view);
+    expect(screen.queryByTestId('sub-card')).toBeNull();
+    expect(screen.getByTestId('sub-notice')).toHaveTextContent('Order updatedUndo');
+    await fireEvent.press(screen.getByTestId('sub-notice-undo'));
+    expect(under(projects, a)).toBe('Kid 1, Kid 2, Kid 3');
+    await redraw(view);
+    expect(screen.getByTestId('sub-notice')).toHaveTextContent('Move undone');
   });
 
   test('held down and left there it chooses the sub-project; a tap adds another', async () => {
     const { projects, a, k1, k2, k3 } = kids();
     await renderPage();
     await layOut([k1, k2, k3]);
-    // there is nothing under the rows any more
-    expect(screen.queryByTestId(`swipe-pan-${k1}`)).toBeNull();
-    await fireEvent(screen.getByTestId(`kid-${k1}`), 'longPress');
-    await fireEvent(screen.getByTestId(`kid-${k1}`), 'pressOut');
-    await act(async () => void jest.advanceTimersByTime(5));
-    expect(order(projects, a)).toEqual(['Kid 1', 'Kid 2', 'Kid 3']);
+    const hand = await take(k1, 30);
+    await hand.leave();
+    expect(under(projects, a)).toBe('Kid 1, Kid 2, Kid 3');
     expect(screen.getByTestId(`kid-${k1}`).props.accessibilityState).toMatchObject({
       checked: true,
     });
@@ -1147,52 +1185,120 @@ describe('Projects › dragging a row', () => {
     expect(screen.getByTestId('sub-count')).toHaveTextContent('2 selected');
   });
 
-  test('dropped on the middle of a sibling (held a moment) it goes inside, with an Undo', async () => {
+  test('the ones chosen move together, in their order; the choosing ends', async () => {
+    const { projects, a, k1, k2, k3, kid } = kids();
+    const k4 = kid('Kid 4');
+    const view = await renderPage();
+    await layOut([k1, k2, k3, k4]);
+    await (await take(k1, 30)).leave();
+    // held while choosing: it is chosen too, and carries the others
+    const hand = await take(k3, 150);
+    expect(screen.getByTestId('sub-count')).toHaveTextContent('2 selected');
+    await hand.to(290);
+    expect(screen.getByTestId('sub-card-count')).toHaveTextContent('2');
+    await hand.leave();
+    expect(under(projects, a)).toBe('Kid 2, Kid 4, Kid 1, Kid 3');
+    await redraw(view);
+    expect(screen.queryByTestId('sub-count')).toBeNull();
+    await fireEvent.press(screen.getByTestId('sub-notice-undo'));
+    expect(under(projects, a)).toBe('Kid 1, Kid 2, Kid 3, Kid 4');
+  });
+
+  test('kept on the middle of a project it goes inside, with an Undo', async () => {
     const { projects, a, k1, k2, k3 } = kids();
     const view = await renderPage();
     await layOut([k1, k2, k3]);
-    await dragTo(k1, 30, 90, 300);
-    expect(projects.get(k1)?.parent_uuid).toBe(k2);
+    const hand = await take(k1, 30);
+    // the others have made room: Kid 3 is still the third
+    await hand.to(168);
+    await hand.wait(100);
+    expect(under(projects, a)).toBe('Kid 1, Kid 2, Kid 3');
+    await hand.wait(250);
+    await hand.leave();
+    expect(under(projects, a)).toBe('Kid 2, Kid 3 (Kid 1)');
     await redraw(view);
-    expect(screen.getByTestId('sub-notice')).toHaveTextContent(/“Kid 1” moved into “Kid 2”/);
+    expect(screen.getByTestId('sub-notice')).toHaveTextContent(/“Kid 1” moved into “Kid 3”/);
     await fireEvent.press(screen.getByTestId('sub-notice-undo'));
-    expect(projects.get(k1)?.parent_uuid).toBe(a);
+    expect(under(projects, a)).toBe('Kid 1, Kid 2, Kid 3');
   });
 
-  test('without the hold, the middle of a sibling does not nest', async () => {
-    const { projects, a, k1, k2, k3 } = kids();
-    await renderPage();
+  test('a closed project opens when the finger stays longer', async () => {
+    const { projects, k1, k2, k3, kid } = kids();
+    kid('Inside', k3);
+    const view = await renderPage();
+    await fireEvent.press(screen.getByTestId(`proj-toggle-${k3}`));
+    await redraw(view);
+    expect(screen.queryByText('Inside')).toBeNull();
     await layOut([k1, k2, k3]);
-    await dragTo(k1, 30, 90, 50);
-    expect(projects.get(k1)?.parent_uuid).toBe(a);
+    const hand = await take(k1, 30);
+    await hand.to(168);
+    await hand.wait(300);
+    await hand.wait(900);
+    await redraw(view);
+    expect(screen.getByText('Inside')).toBeTruthy();
+    await hand.leave(false);
+    expect(projects.get(k1)!.parent_uuid).not.toBe(k3);
   });
 
-  test('over a project of another branch it goes inside at once', async () => {
-    const { projects, k1, k2, k3 } = kids();
-    const g1 = projects.create({ name: 'Grand 1', parent: k1, position: 'last' })!;
+  test('between the children of an open project it goes straight there; sideways it changes level', async () => {
+    const { projects, a, k1, k2, k3, kid } = kids();
+    const [g1, g2] = [kid('Grand 1', k1), kid('Grand 2', k1)];
+    const view = await renderPage();
+    const show = () => layOut([k1, g1, g2, k2, k3]);
+    await show();
+    let hand = await take(k3, 270);
+    await hand.to(110);
+    await hand.leave();
+    expect(under(projects, a)).toBe('Kid 1 (Grand 1, Kid 3, Grand 2), Kid 2');
+    await redraw(view);
+    await fireEvent.press(screen.getByTestId('sub-notice-undo'));
+    await redraw(view);
+    // Kid 2 is after the branch: a little to the right and it is the last of it
+    await show();
+    hand = await take(k2, 210);
+    await hand.to(211, 30);
+    await hand.leave();
+    expect(under(projects, a)).toBe('Kid 1 (Grand 1, Grand 2, Kid 2), Kid 3');
+  });
+
+  test('a project carries what is inside it, and never goes inside itself', async () => {
+    const { projects, a, k1, k2, k3, kid } = kids();
+    const g1 = kid('Grand 1', k1);
     await renderPage();
     await layOut([k1, g1, k2, k3]);
-    await dragTo(k3, 150, 90);
-    expect(projects.get(k3)?.parent_uuid).toBe(g1);
+    const hand = await take(k1, 30);
+    await hand.to(300);
+    await hand.leave();
+    expect(under(projects, a)).toBe('Kid 2, Kid 3, Kid 1 (Grand 1)');
   });
 
-  test('a project cannot go inside itself', async () => {
+  test('the gesture taken away by the phone changes nothing', async () => {
     const { projects, a, k1, k2, k3 } = kids();
-    const g1 = projects.create({ name: 'Grand 1', parent: k1, position: 'last' })!;
-    await renderPage();
-    await layOut([k1, g1, k2, k3]);
-    await dragTo(k1, 30, 90);
-    expect(projects.get(k1)?.parent_uuid).toBe(a);
-    expect(projects.get(g1)?.parent_uuid).toBe(k1);
+    const view = await renderPage();
+    await layOut([k1, k2, k3]);
+    const hand = await take(k1, 30);
+    await hand.to(190);
+    await hand.leave(false);
+    expect(under(projects, a)).toBe('Kid 1, Kid 2, Kid 3');
+    await redraw(view);
+    expect(screen.queryByTestId('sub-notice')).toBeNull();
   });
 
-  test('with a sorted order a row is not reordered by hand', async () => {
+  test('in a sorted order the place is not chosen by hand, but it can go inside a project', async () => {
     const { db, projects, a, k1, k2, k3 } = kids();
     new ProjectOptionsStore(db).write({ ordine: 'alfabetico' });
     await renderPage();
     await layOut([k1, k2, k3]);
-    await dragTo(k1, 30, 175);
-    expect(order(projects, a)).toEqual(['Kid 1', 'Kid 2', 'Kid 3']);
+    let hand = await take(k1, 30);
+    await hand.to(190);
+    await hand.leave();
+    expect(under(projects, a)).toBe('Kid 1, Kid 2, Kid 3');
+    await layOut([k1, k2, k3]);
+    hand = await take(k1, 30);
+    await hand.to(168);
+    await hand.wait(300);
+    await hand.leave();
+    expect(under(projects, a)).toBe('Kid 2, Kid 3 (Kid 1)');
   });
 });
 

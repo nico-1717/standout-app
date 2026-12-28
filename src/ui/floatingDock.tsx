@@ -1,5 +1,5 @@
-import { useEffect, useId, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { View, type HostInstance } from 'react-native';
 import { create } from 'zustand';
 
 /**
@@ -75,11 +75,19 @@ export function useFloatingTop(node: ReactNode) {
   });
   useEffect(() => () => useTop.getState().hide(id), [id]);
 }
+/** Where the shelf is on the screen: for who draws there something that was measured on the screen. */
+let topY = 0;
+export const topHostY = () => topY;
 export function TopHost() {
   const node = useTop((s) => s.node);
-  if (!node) return null;
+  const at = useRef<HostInstance>(null);
   return (
-    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, top: 0 }}>
+    <View
+      ref={at}
+      pointerEvents="box-none"
+      onLayout={() => at.current?.measureInWindow?.((_x, y) => void (topY = y))}
+      style={{ position: 'absolute', left: 0, right: 0, top: 0 }}
+    >
       {node}
     </View>
   );

@@ -1,5 +1,5 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
-import { Text, View, type LayoutChangeEvent } from 'react-native';
+import type { LayoutChangeEvent } from 'react-native';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
@@ -8,18 +8,9 @@ import type { RowDrag } from './useRowDrag';
 
 /**
  * Una riga dell'elenco che si può tenere in mano: mentre un'altra è trascinata scivola a fare posto, quando è lei la
- * trascinata si solleva e segue il dito; il progetto sopra cui si sta per lasciarla si colora, e sulla riga in mano
- * compare dove andrà («Dentro “X”»).
+ * trascinata si solleva e segue il dito.
  */
-export function DragItem(p: {
-  id: string;
-  drag: RowDrag;
-  /** la scritta «Dentro …» da mostrare sulla riga in mano */
-  caption?: string | null;
-  /** the colour of the row in hand (default: the surface) */
-  background?: string;
-  children: ReactNode;
-}) {
+export function DragItem(p: { id: string; drag: RowDrag; children: ReactNode }) {
   const th = useTheme();
   const { ui } = p.drag;
   const busy = ui.active !== null;
@@ -29,7 +20,6 @@ export function DragItem(p: {
   // chi è in mano (o ci sta dentro) segue il dito; le altre non si accorgono dei movimenti
   const { lift } = p.drag;
   const dy = useSyncExternalStore(lift.subscribe, () => (carried ? lift.get() : 0));
-  const target = ui.plan.kind === 'nest' && ui.plan.id === p.id;
 
   // ferma, subito al suo posto; durante il trascinamento scivola piano
   const slide = useAnimatedStyle(() => ({
@@ -42,32 +32,12 @@ export function DragItem(p: {
       onLayout={(e: LayoutChangeEvent) => p.drag.onRowLayout(p.id, e)}
       style={[
         { zIndex: carried ? 10 : 0 },
-        carried && { backgroundColor: p.background ?? th.surface },
+        carried && { backgroundColor: th.surface },
         lifted && { boxShadow: '0 8px 24px rgba(0,0,0,0.18)', borderRadius: 18 },
-        target && { backgroundColor: th.brandSoft },
         carried ? { transform: [{ translateY: dy }, { scale: lifted ? 1.02 : 1 }] } : slide,
       ]}
     >
       {p.children}
-      {lifted && p.caption ? (
-        <View
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            right: 10,
-            bottom: 4,
-            maxWidth: '70%',
-            paddingHorizontal: 10,
-            paddingVertical: 3,
-            borderRadius: 99,
-            backgroundColor: th.brand,
-          }}
-        >
-          <Text testID="drag-caption" numberOfLines={1} style={{ color: '#fff', fontSize: 12 }}>
-            {p.caption}
-          </Text>
-        </View>
-      ) : null}
     </Animated.View>
   );
 }
