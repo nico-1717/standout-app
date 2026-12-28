@@ -1,13 +1,17 @@
-import { useState } from 'react';
-import { Alert, Pressable, Text, TextInput, View } from 'react-native';
+import { useRef, useState, type ReactElement } from 'react';
+import { Alert, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { Sheet } from '@/features/habits/Sheet';
-import { usePlanTheme } from '@/features/plan/ui';
+import { LowSheet } from '@/features/projects/LowSheet';
+import { PjGlyph } from '@/features/projects/PjLook';
+import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 
-import { MAX_BLOCKS, type Block, type BlockKind } from './blocks';
+import { MAX_BLOCKS, checklistData, type Block, type BlockKind } from './blocks';
 import { ConnectionBlock, type AiTableFn } from './ConnectionBlock';
+import { TrackerColor, useTk } from './look';
+import { Lab, TkGlyph, type TkIcon } from './parts';
+import type { TrackerRepo } from './repo';
 import { ReviewBlock } from './ReviewBlock';
 import {
   ChecklistBlock,
@@ -17,19 +21,11 @@ import {
   TableBlock,
   type BlockProps,
 } from './SimpleBlocks';
-import { Btn } from './parts';
 import { templateBlock, type TemplateId } from './templates';
-import type { TrackerRepo } from './repo';
 
-type Page = 'root' | 'advanced' | 'programming';
-const SIMPLE: BlockKind[] = ['table', 'counter', 'progress', 'checklist', 'note'];
-const TITLES: Record<Page, string> = {
-  root: 'tracker.pick_block',
-  advanced: 'tracker.k_advanced',
-  programming: 'tracker.k_programming',
-};
+const SIMPLE = ['table', 'counter', 'progress', 'checklist', 'note'] as const;
 
-const BODY: Partial<Record<BlockKind, (p: BlockProps) => React.ReactElement>> = {
+const BODY: Partial<Record<BlockKind, (p: BlockProps) => ReactElement>> = {
   table: (p) => <TableBlock {...p} />,
   counter: (p) => <CounterBlock {...p} />,
   progress: (p) => <ProgressBlock {...p} />,
@@ -38,54 +34,62 @@ const BODY: Partial<Record<BlockKind, (p: BlockProps) => React.ReactElement>> = 
   review: (p) => <ReviewBlock {...p} />,
 };
 
-/** Il Tracker di un progetto: vuoto all'inizio, lo costruisci aggiungendo blocchi (tabella, contatore, barra, lista, nota, NeetCode). */
-export function TrackerTab({
-  repo,
-  project,
-  changed,
-  aiTable,
-}: {
+interface TrackerProps {
   repo: TrackerRepo;
   project: string;
   changed: () => void;
-  /** «Crea con l'IA» del Collegamento: senza questa funzione il pulsante non c'è. */
+  /** «Build it with the AI» of a link: without this function the button is not there */
   aiTable?: AiTableFn;
-}) {
-  const ht = usePlanTheme();
+}
+
+/**
+ * The tracker of a project, as on the website: no boxes, the blocks between thin lines in the colour of the project. A block shows
+ * the commands that change it only when it is touched; a tap elsewhere puts them away.
+ */
+export function TrackerTab({ color, ...p }: TrackerProps & { color: string }) {
+  return (
+    <TrackerColor color={color}>
+      <Blocks {...p} />
+    </TrackerColor>
+  );
+}
+
+function Blocks({ repo, project, changed, aiTable }: TrackerProps) {
+  const c = useTk();
   const { t } = useTranslation();
   const [picking, setPicking] = useState(false);
-  // il foglio «Aggiungi un blocco» ha tre pagine: i blocchi semplici, «Avanzate» e dentro «Programmazione»
-  const [page, setPage] = useState<Page>('root');
   const [msg, setMsg] = useState<string | null>(null);
+  /** the block that shows its commands */
+  const [open, setOpen] = useState<string | null>(null);
+  const touch = useRef<{ x: number; y: number; block: string | null }>({ x: 0, y: 0, block: null });
   const blocks = repo.blocks(project);
+  const full = () => setMsg(t('tracker.full', { n: MAX_BLOCKS }));
 
   const save = (b: Block, change: { title?: string; config?: object; data?: object }) => {
-    if (!repo.update(b.uuid, change)) setMsg(t('tracker.full', { n: MAX_BLOCKS }));
+    if (!repo.update(b.uuid, change)) full();
     changed();
   };
-  const closePicker = () => {
-    setPicking(false);
-    setPage('root');
-  };
   const add = (kind: BlockKind) => {
-    closePicker();
+    setPicking(false);
     const id = repo.add(
       project,
       kind,
       kind === 'review' || kind === 'connection' ? t(`tracker.k_${kind}`) : '',
     );
-    setMsg(id ? null : t('tracker.full', { n: MAX_BLOCKS }));
+    if (id) setMsg(null);
+    else full();
     changed();
   };
-  // un modello già riempito (Blind 75, sfida giornaliera): un blocco normale, che poi si cambia come gli altri
+  /** a block already filled in (Blind 75, the daily challenge): a normal block, to change like the others */
   const addTemplate = (id: TemplateId) => {
-    closePicker();
+    setPicking(false);
     const tpl = templateBlock(id);
     const made = repo.add(project, tpl.kind, t(`tracker.k_${id}`), {
       config: tpl.config,
       data: tpl.data,
     });
-    setMsg(made ? null : t('tracker.full', { n: MAX_BLOCKS }));
+    if (made) setMsg(null);
+    else full();
     changed();
   };
   const ask = (b: Block) =>
@@ -100,125 +104,236 @@ export function TrackerTab({
         },
       },
     ]);
-  const arrow = (label: string, glyph: string, on: boolean, run: () => void, id: string) => (
+  const tool = (icon: TkIcon, label: string, id: string, run: () => void) => (
     <Pressable
       testID={id}
       accessibilityRole="button"
       accessibilityLabel={label}
-      disabled={!on}
-      hitSlop={6}
+      hitSlop={{ top: 4, bottom: 4 }}
       onPress={() => {
         haptic.tap();
         run();
       }}
-      style={{
-        width: 40,
-        height: 44,
+      style={({ pressed }) => ({
+        width: 36,
+        height: 40,
         alignItems: 'center',
         justifyContent: 'center',
-        opacity: on ? 1 : 0.25,
-      }}
+        opacity: pressed ? 0.5 : 1,
+      })}
     >
-      <Text style={{ color: ht.text2, fontSize: 18 }}>{glyph}</Text>
+      <TkGlyph name={icon} color={c.t3} size={18} width={2.3} />
     </Pressable>
   );
+  const move = (b: Block, dir: 1 | -1) => {
+    repo.move(b.uuid, dir);
+    changed();
+  };
 
-  const choice = (id: string, name: string, text: string, run: () => void, more = false) => (
+  const choice = (icon: TkIcon, run: () => void, last?: boolean) => (
     <Pressable
-      key={id}
-      testID={`tr-pick-${id}`}
+      key={icon}
+      testID={`tr-pick-${icon}`}
       accessibilityRole="button"
-      onPress={run}
+      onPress={() => {
+        haptic.tap();
+        run();
+      }}
       style={({ pressed }) => ({
-        minHeight: 60,
-        padding: 12,
-        borderRadius: 14,
-        borderWidth: 1,
-        borderColor: ht.hairline2,
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 8,
+        gap: 13,
+        minHeight: 57,
+        borderBottomWidth: last ? 0 : 1,
+        borderBottomColor: c.row,
         opacity: pressed ? 0.6 : 1,
       })}
     >
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ color: ht.text, fontWeight: '700', fontSize: 16 }}>{name}</Text>
-        <Text style={{ color: ht.text2, fontSize: 13 }}>{text}</Text>
+      <Round icon={icon} size={38} glyph={19} />
+      <View style={{ flex: 1, paddingVertical: 8 }}>
+        <Text style={{ color: c.t, fontSize: 16, fontWeight: '500' }}>
+          {t(`tracker.k_${icon as 'table'}`)}
+        </Text>
+        <Text style={{ color: c.t3, fontSize: 12.5, lineHeight: 17 }}>
+          {t(`tracker.d_${icon as 'table'}`)}
+        </Text>
       </View>
-      {more ? <Text style={{ color: ht.text3, fontSize: 22 }}>›</Text> : null}
     </Pressable>
   );
 
-  return (
-    <View style={{ gap: 14 }} testID="tracker-tab">
-      {blocks.length === 0 ? (
-        <View style={{ alignItems: 'center', gap: 8, paddingVertical: 28, paddingHorizontal: 16 }}>
-          <Text style={{ color: ht.text, fontSize: 18, fontWeight: '700' }}>
-            {t('tracker.empty_title')}
+  const pick = picking ? (
+    <LowSheet
+      testID="tr-pick-sheet"
+      label={t('tracker.add_block')}
+      onClose={() => setPicking(false)}
+    >
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 14,
+          paddingTop: 8,
+          paddingHorizontal: 20,
+          paddingBottom: 4,
+        }}
+      >
+        <Text
+          accessibilityRole="header"
+          style={{ flex: 1, color: c.t, fontSize: 26, fontWeight: '800', letterSpacing: -1.17 }}
+        >
+          {t('tracker.add_block')}
+        </Text>
+        <Pressable
+          testID="tr-pick-cancel"
+          accessibilityRole="button"
+          onPress={() => setPicking(false)}
+          style={{ minHeight: 44, justifyContent: 'center' }}
+        >
+          <Text style={{ color: c.link, fontSize: 16, fontWeight: '600' }}>
+            {t('tracker.cancel')}
           </Text>
-          <Text style={{ color: ht.text2, textAlign: 'center', lineHeight: 21 }}>
-            {t('tracker.empty_text')}
-          </Text>
+        </Pressable>
+      </View>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 22 }}>
+        {SIMPLE.map((k, i) => choice(k, () => add(k), i === SIMPLE.length - 1))}
+        <View style={{ marginTop: 14, marginBottom: 4 }}>
+          <Lab>{t('tracker.k_advanced')}</Lab>
         </View>
-      ) : null}
+        {choice('connection', () => add('connection'))}
+        {choice('review', () => add('review'))}
+        {choice('blind75', () => addTemplate('blind75'))}
+        {choice('streak', () => addTemplate('streak'), true)}
+      </ScrollView>
+    </LowSheet>
+  ) : null;
+
+  if (!blocks.length) {
+    return (
+      <View
+        testID="tracker-tab"
+        style={{ alignItems: 'center', paddingTop: 44, paddingBottom: 20 }}
+      >
+        <Text style={{ color: c.t, fontSize: 24, fontWeight: '800', letterSpacing: -0.96 }}>
+          {t('tracker.empty_title')}
+        </Text>
+        <Text style={{ marginTop: 5, color: c.t3, fontSize: 14, textAlign: 'center' }}>
+          {t('tracker.empty_sub')}
+        </Text>
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            rowGap: 22,
+            width: '100%',
+            maxWidth: 340,
+            marginTop: 26,
+          }}
+        >
+          {([...SIMPLE, 'advanced'] as const).map((k) => (
+            <Pressable
+              key={k}
+              testID={`tr-start-${k}`}
+              accessibilityRole="button"
+              onPress={() => {
+                haptic.tap();
+                if (k === 'advanced') setPicking(true);
+                else add(k);
+              }}
+              style={({ pressed }) => ({
+                width: '33.33%',
+                alignItems: 'center',
+                gap: 8,
+                opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <Round icon={k} size={56} glyph={22} />
+              <Text style={{ color: c.t, fontSize: 13, fontWeight: '600' }}>
+                {t(`tracker.k_${k}`)}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        {pick}
+      </View>
+    );
+  }
+
+  return (
+    <View
+      testID="tracker-tab"
+      onTouchStart={(e) => {
+        touch.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, block: null };
+      }}
+      onTouchEnd={(e) => {
+        // a tap (not a scroll) outside the open block puts its commands away
+        const { x, y, block } = touch.current;
+        const still =
+          Math.abs(e.nativeEvent.pageX - x) < 8 && Math.abs(e.nativeEvent.pageY - y) < 8;
+        if (open && still && block !== open) setOpen((cur) => (cur === open ? null : cur));
+      }}
+      style={{ marginTop: -14, paddingBottom: 24 }}
+    >
       {blocks.map((b, i) => {
         const body = BODY[b.kind];
+        const items = b.kind === 'checklist' ? checklistData(b.data).items : [];
         return (
           <View
             key={b.uuid}
             testID={`tr-block-${b.kind}`}
+            // the touch comes here first, then to the page above, which reads which block it was
+            onTouchEnd={() => {
+              touch.current.block = b.uuid;
+            }}
             style={{
-              borderRadius: 18,
-              borderWidth: 1,
-              borderColor: ht.hairline2,
-              backgroundColor: ht.surface,
-              padding: 14,
-              gap: 12,
+              paddingTop: 10,
+              paddingHorizontal: 20,
+              paddingBottom: 15,
+              borderBottomWidth: 1,
+              borderBottomColor: c.row,
             }}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 40 }}>
               <TextInput
                 key={`t:${b.uuid}:${b.title}`}
                 testID={`tr-title-${i}`}
                 defaultValue={b.title}
                 placeholder={t(`tracker.k_${b.kind}`)}
-                placeholderTextColor={ht.text3}
+                placeholderTextColor={c.t}
                 maxLength={120}
+                returnKeyType="done"
                 onEndEditing={(e) => {
                   if (e.nativeEvent.text.trim() !== b.title) save(b, { title: e.nativeEvent.text });
                 }}
-                style={{ flex: 1, minHeight: 44, color: ht.text, fontSize: 17, fontWeight: '700' }}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  minHeight: 40,
+                  padding: 0,
+                  color: c.t,
+                  fontSize: 17,
+                  fontWeight: '700',
+                  letterSpacing: -0.25,
+                }}
               />
-              {arrow(
-                t('tracker.move_up'),
-                '↑',
-                i > 0,
-                () => {
-                  repo.move(b.uuid, -1);
-                  changed();
-                },
-                `tr-up-${i}`,
-              )}
-              {arrow(
-                t('tracker.move_down'),
-                '↓',
-                i < blocks.length - 1,
-                () => {
-                  repo.move(b.uuid, 1);
-                  changed();
-                },
-                `tr-down-${i}`,
-              )}
-              <Pressable
-                testID={`tr-remove-${i}`}
-                accessibilityRole="button"
-                accessibilityLabel={t('tracker.remove')}
-                hitSlop={6}
-                onPress={() => ask(b)}
-                style={{ width: 40, height: 44, alignItems: 'center', justifyContent: 'center' }}
-              >
-                <Text style={{ color: ht.text3, fontSize: 18 }}>✕</Text>
-              </Pressable>
+              {items.length ? (
+                <Text
+                  testID="tr-check-count"
+                  style={{ paddingHorizontal: 6, color: c.t3, fontSize: 13.5 }}
+                >
+                  {t('tracker.l_n_of_m', {
+                    n: items.filter((x) => x.done).length,
+                    m: items.length,
+                  })}
+                </Text>
+              ) : null}
+              <View style={{ flexDirection: 'row', marginRight: -9 }}>
+                {i > 0 ? tool('up', t('tracker.move_up'), `tr-up-${i}`, () => move(b, -1)) : null}
+                {i < blocks.length - 1
+                  ? tool('down', t('tracker.move_down'), `tr-down-${i}`, () => move(b, 1))
+                  : null}
+                {tool('close', t('tracker.remove'), `tr-remove-${i}`, () => ask(b))}
+              </View>
             </View>
             {b.kind === 'connection' ? (
               <ConnectionBlock
@@ -226,84 +341,68 @@ export function TrackerTab({
                 repo={repo}
                 project={project}
                 changed={changed}
-                onSave={(c) => save(b, c)}
+                onSave={(x) => save(b, x)}
                 aiTable={aiTable}
               />
             ) : body ? (
-              body({ block: b, all: blocks, onSave: (c) => save(b, c) })
+              body({
+                block: b,
+                all: blocks,
+                onSave: (x) => save(b, x),
+                open: open === b.uuid,
+                onOpen: (on) => setOpen(on ? b.uuid : null),
+              })
             ) : null}
           </View>
         );
       })}
-      {msg ? <Text style={{ color: ht.red, textAlign: 'center' }}>{msg}</Text> : null}
-      <Btn
-        full
-        tone={blocks.length ? 'plain' : 'primary'}
-        label={t('tracker.add_block')}
+      {msg ? (
+        <Text style={{ marginTop: 12, color: c.red, fontSize: 14, textAlign: 'center' }}>
+          {msg}
+        </Text>
+      ) : null}
+      <Pressable
+        testID="tr-add-block"
+        accessibilityRole="button"
         disabled={blocks.length >= MAX_BLOCKS}
         onPress={() => {
-          setPage('root');
+          haptic.tap();
           setPicking(true);
         }}
-        testID="tr-add-block"
-      />
-      <Sheet
-        visible={picking}
-        title={t(TITLES[page])}
-        th={ht}
-        onClose={closePicker}
-        testID="tr-pick-sheet"
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 9,
+          minHeight: 56,
+          opacity: blocks.length >= MAX_BLOCKS ? 0.4 : pressed ? 0.6 : 1,
+        })}
       >
-        <View style={{ padding: 20, gap: 10 }}>
-          {page !== 'root' ? (
-            <Btn
-              small
-              label={`‹ ${t('tracker.back')}`}
-              onPress={() => setPage(page === 'programming' ? 'advanced' : 'root')}
-              testID="tr-pick-back"
-            />
-          ) : null}
-          {page === 'root'
-            ? SIMPLE.map((k) => choice(k, t(`tracker.k_${k}`), t(`tracker.d_${k}`), () => add(k)))
-            : null}
-          {page === 'root'
-            ? choice(
-                'advanced',
-                t('tracker.k_advanced'),
-                t('tracker.d_advanced'),
-                () => setPage('advanced'),
-                true,
-              )
-            : null}
-          {page === 'advanced'
-            ? choice('connection', t('tracker.k_connection'), t('tracker.d_connection'), () =>
-                add('connection'),
-              )
-            : null}
-          {page === 'advanced'
-            ? choice(
-                'programming',
-                t('tracker.k_programming'),
-                t('tracker.d_programming'),
-                () => setPage('programming'),
-                true,
-              )
-            : null}
-          {page === 'programming'
-            ? choice('review', t('tracker.k_review'), t('tracker.d_review'), () => add('review'))
-            : null}
-          {page === 'programming'
-            ? choice('blind75', t('tracker.k_blind75'), t('tracker.d_blind75'), () =>
-                addTemplate('blind75'),
-              )
-            : null}
-          {page === 'programming'
-            ? choice('streak', t('tracker.k_streak'), t('tracker.d_streak'), () =>
-                addTemplate('streak'),
-              )
-            : null}
-        </View>
-      </Sheet>
+        <PjGlyph name="plus" color={c.link} size={20} width={2} />
+        <Text style={{ color: c.link, fontSize: 16, fontWeight: '600' }}>
+          {t('tracker.add_block')}
+        </Text>
+      </Pressable>
+      {pick}
+    </View>
+  );
+}
+
+/** A round icon on a ground of the project's colour. */
+function Round({ icon, size, glyph }: { icon: TkIcon; size: number; glyph: number }) {
+  const c = useTk();
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: c.soft,
+      }}
+    >
+      <TkGlyph name={icon} color={c.mark} size={glyph} />
     </View>
   );
 }

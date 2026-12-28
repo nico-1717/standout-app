@@ -1,13 +1,14 @@
 import { useState } from 'react';
-import { Linking, Text, TextInput, View } from 'react-native';
+import { Linking, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { usePlanTheme } from '@/features/plan/ui';
+import { Text } from '@/ui/CappedText';
 
 import { MAX_BLOCKS, type Block } from './blocks';
 import { cleanUrl, hostOf, parseTable, type Imported } from './importTable';
 import type { TrackerRepo } from './repo';
-import { Btn, Hint } from './parts';
+import { useTk } from './look';
+import { Btn, Field, Hint } from './parts';
 
 /** Chiede all'IA (sul server) di ricavare una tabella dal testo incollato. Serve rete; un errore porta il testo del server. */
 export type AiTableFn = (text: string, request: string) => Promise<Imported>;
@@ -32,7 +33,7 @@ export function ConnectionBlock({
   onSave: (change: { config?: object; data?: object }) => void;
   aiTable?: AiTableFn;
 }) {
-  const ht = usePlanTheme();
+  const c = useTk();
   const { t } = useTranslation();
   const config = (block.config ?? {}) as { url?: unknown };
   const data = (block.data ?? {}) as { table?: unknown };
@@ -91,32 +92,26 @@ export function ConnectionBlock({
   const clean = cleanUrl(url);
   return (
     <View style={{ gap: 12 }}>
-      <View style={{ gap: 6 }}>
-        <Text style={{ color: ht.text2, fontWeight: '700', fontSize: 13 }}>
-          {t('tracker.x_url')}
-        </Text>
-        <TextInput
-          key={`u:${url}`}
-          testID="cx-url"
-          defaultValue={url}
-          placeholder={t('tracker.x_url_ph')}
-          placeholderTextColor={ht.text3}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="url"
-          onEndEditing={(e) => {
-            const v = e.nativeEvent.text.trim();
-            if (v === url) return;
-            if (v && !cleanUrl(v)) {
-              setMsg(t('tracker.x_url_bad'));
-              return;
-            }
-            setMsg(null);
-            onSave({ config: { url: v } });
-          }}
-          style={{ minHeight: 44, color: ht.text, borderBottomWidth: 1, borderColor: ht.hairline2 }}
-        />
-      </View>
+      <Field
+        label={t('tracker.x_url')}
+        key={`u:${url}`}
+        testID="cx-url"
+        defaultValue={url}
+        placeholder={t('tracker.x_url_ph')}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="url"
+        onEndEditing={(e) => {
+          const v = e.nativeEvent.text.trim();
+          if (v === url) return;
+          if (v && !cleanUrl(v)) {
+            setMsg(t('tracker.x_url_bad'));
+            return;
+          }
+          setMsg(null);
+          onSave({ config: { url: v } });
+        }}
+      />
       {clean ? (
         <Btn
           small
@@ -126,26 +121,14 @@ export function ConnectionBlock({
         />
       ) : null}
       <Hint>{t('tracker.x_hint')}</Hint>
-      <TextInput
+      <Field
         testID="cx-paste"
         value={text}
         onChangeText={setText}
-        multiline
         placeholder={t('tracker.x_paste_ph')}
-        placeholderTextColor={ht.text3}
         autoCapitalize="none"
         autoCorrect={false}
-        style={{
-          minHeight: 100,
-          maxHeight: 180,
-          color: ht.text,
-          fontSize: 12,
-          borderRadius: 12,
-          borderWidth: 1,
-          borderColor: ht.hairline2,
-          padding: 10,
-          textAlignVertical: 'top',
-        }}
+        lines={{ least: 96, most: 180 }}
       />
       <Btn
         tone="primary"
@@ -157,19 +140,12 @@ export function ConnectionBlock({
       {aiTable ? (
         <View style={{ gap: 8 }}>
           <Hint>{t('tracker.x_ai_hint')}</Hint>
-          <TextInput
+          <Field
             testID="cx-ai-wish"
             value={wish}
             onChangeText={setWish}
             placeholder={t('tracker.x_ai_req_ph')}
-            placeholderTextColor={ht.text3}
             maxLength={200}
-            style={{
-              minHeight: 44,
-              color: ht.text,
-              borderBottomWidth: 1,
-              borderColor: ht.hairline2,
-            }}
           />
           <Btn
             label={exists ? t('tracker.x_ai_update') : t('tracker.x_ai')}
@@ -180,7 +156,7 @@ export function ConnectionBlock({
         </View>
       ) : null}
       {msg ? (
-        <Text testID="cx-msg" style={{ color: ht.text }}>
+        <Text testID="cx-msg" style={{ color: c.t, fontSize: 13.5 }}>
           {msg}
         </Text>
       ) : null}

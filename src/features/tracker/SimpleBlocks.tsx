@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, TextInput, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { uuidv7 } from 'uuidv7';
 
-import { usePlanTheme } from '@/features/plan/ui';
+import { PjGlyph } from '@/features/projects/PjLook';
+import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 
 import {
@@ -18,75 +19,107 @@ import {
   tableData,
   type Block,
 } from './blocks';
-import { cellKey, colName, columnSum, evaluate, show } from './formula';
-import { Btn, Check, Hint } from './parts';
+import { cellKey, colName, columnSum, evaluate } from './formula';
+import { useTk } from './look';
+import { Btn, Check, Field, Hint, Lab, TkGlyph } from './parts';
+import { showCell, stretch, tableLook } from './tableLook';
 
 export interface BlockProps {
   block: Block;
-  /** tutti i blocchi del tracker (la barra di avanzamento può leggere un contatore) */
+  /** every block of the tracker (a bar can read a counter) */
   all: Block[];
   onSave: (change: { title?: string; config?: object; data?: object }) => void;
+  /** the block has been touched: the commands that change it are there */
+  open: boolean;
+  onOpen: (on: boolean) => void;
 }
 
-const CELL_W = 96;
-const ROW_H = 40;
+const num = { fontVariant: ['tabular-nums' as const] };
+const ROW_H = 37;
+/** the column of the row numbers, when the table is being changed */
+const ROWN_W = 32;
 
-/** Una cella: da ferma mostra il risultato, mentre ci scrivi mostra quello che hai scritto (anche la formula). */
+/** A cell: at rest it shows the result, while it is written what was written (the formula too). */
 function Cell({
   value,
   shown,
-  header,
+  width,
+  left,
+  head,
+  bold,
+  line,
+  onFocus,
   onCommit,
   testID,
 }: {
   value: string;
   shown: string;
-  header?: boolean;
+  width: number;
+  left: boolean;
+  head: boolean;
+  bold: boolean;
+  line: boolean;
+  onFocus: () => void;
   onCommit: (v: string) => void;
   testID: string;
 }) {
-  const ht = usePlanTheme();
+  const c = useTk();
   const [draft, setDraft] = useState<string | null>(null);
-  const isErr = shown.startsWith('#');
-  const num = shown !== '' && Number.isFinite(Number(shown));
+  const writing = draft !== null;
   return (
-    <TextInput
-      testID={testID}
-      value={draft ?? shown}
-      onFocus={() => setDraft(value)}
-      onChangeText={setDraft}
-      onBlur={() => {
-        if (draft !== null && draft !== value) onCommit(draft);
-        setDraft(null);
-      }}
-      autoCapitalize="none"
-      autoCorrect={false}
-      keyboardType="default"
-      selectTextOnFocus
-      style={{
-        width: CELL_W,
-        height: ROW_H,
-        paddingHorizontal: 8,
-        fontSize: 15,
-        textAlign: num && draft === null ? 'right' : 'left',
-        color: isErr && draft === null ? ht.red : ht.text,
-        fontWeight: header ? '700' : '400',
-        borderRightWidth: 1,
-        borderBottomWidth: 1,
-        borderColor: ht.hairline2,
-        fontVariant: ['tabular-nums'],
-      }}
-    />
+    <View
+      style={{ width, height: ROW_H, borderBottomWidth: line ? 1 : 0, borderBottomColor: c.row }}
+    >
+      <TextInput
+        testID={testID}
+        value={draft ?? shown}
+        onFocus={() => {
+          setDraft(value);
+          onFocus();
+        }}
+        onChangeText={setDraft}
+        onBlur={() => {
+          if (draft !== null && draft !== value) onCommit(draft);
+          setDraft(null);
+        }}
+        autoCapitalize="none"
+        autoCorrect={false}
+        selectTextOnFocus
+        returnKeyType="done"
+        maxFontSizeMultiplier={1.2}
+        style={[
+          num,
+          {
+            flex: 1,
+            padding: 0,
+            paddingLeft: writing || !left ? 8 : 0,
+            paddingRight: writing ? 8 : 0,
+            borderRadius: writing ? 10 : 0,
+            backgroundColor: writing ? c.btn : 'transparent',
+            color: !writing && shown.startsWith('#') ? c.red : head && !writing ? c.t3 : c.t,
+            fontSize: head && !writing ? 13 : 16,
+            fontWeight: head && !writing ? '600' : bold ? '700' : '400',
+            textAlign: writing || left ? 'left' : 'right',
+          },
+        ]}
+      />
+    </View>
   );
 }
 
-/** La griglia come un foglio Excel: celle, formule, una riga di totali sotto. */
-export function TableBlock({ block, onSave }: BlockProps) {
-  const ht = usePlanTheme();
+/**
+ * The table. At rest only what is written, between thin lines: the first row of words is a heading, the total is where something adds
+ * up. Touching a cell brings the letters, the row numbers and the commands.
+ */
+export function TableBlock({ block, onSave, open, onOpen }: BlockProps) {
+  const c = useTk();
   const { t } = useTranslation();
+  const page = useWindowDimensions().width;
   const cfg = tableConfig(block.config);
   const { cells } = tableData(block.data);
   const values = evaluate(cells);
+  const look = tableLook(cells, values, cfg.cols, cfg.rows);
+  const widths = stretch(look.widths, Math.min(page, 760) - 40 - (open ? ROWN_W : 0));
   const save = (nextCells: typeof cells, nextCfg = cfg) =>
     onSave({ config: nextCfg, data: { cells: nextCells } });
 
@@ -101,219 +134,229 @@ export function TableBlock({ block, onSave }: BlockProps) {
     for (const [k, v] of Object.entries(cells)) {
       const m = /^([A-Z]+)(\d+)$/.exec(k);
       if (!m) continue;
-      let c = 0;
-      for (const ch of m[1] as string) c = c * 26 + (ch.charCodeAt(0) - 64);
-      if (c - 1 < cols && Number(m[2]) <= rows) next[k] = v;
+      let n = 0;
+      for (const ch of m[1] as string) n = n * 26 + (ch.charCodeAt(0) - 64);
+      if (n - 1 < cols && Number(m[2]) <= rows) next[k] = v;
     }
     return next;
   };
   const resize = (cols: number, rows: number) => {
-    const c = Math.min(MAX_COLS, Math.max(1, cols));
+    const n = Math.min(MAX_COLS, Math.max(1, cols));
     const r = Math.min(MAX_ROWS, Math.max(1, rows));
-    if (c === cfg.cols && r === cfg.rows) return;
-    save(dropOutside(c, r), { ...cfg, cols: c, rows: r });
+    if (n === cfg.cols && r === cfg.rows) return;
+    save(dropOutside(n, r), { ...cfg, cols: n, rows: r });
   };
-
-  const head = {
-    width: CELL_W,
-    height: 30,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-    borderRightWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: ht.hairline2,
-    backgroundColor: ht.surface2,
-  };
+  const total = look.sums.some(Boolean) && (open || !look.closed);
+  const cols = Array.from({ length: cfg.cols }, (_, i) => i);
+  const small = (text: string | number, width: number, key?: number) => (
+    <Text
+      key={key}
+      style={{ width, color: c.t3, fontSize: 11.5, fontWeight: '600', textAlign: 'center' }}
+    >
+      {text}
+    </Text>
+  );
   return (
     <View style={{ gap: 10 }}>
-      <ScrollView horizontal showsHorizontalScrollIndicator keyboardShouldPersistTaps="handled">
-        <View style={{ borderTopWidth: 1, borderLeftWidth: 1, borderColor: ht.hairline2 }}>
-          <View style={{ flexDirection: 'row' }}>
-            {Array.from({ length: cfg.cols }, (_, c) => (
-              <View key={c} style={head}>
-                <Text style={{ color: ht.text2, fontWeight: '700' }}>{colName(c)}</Text>
-              </View>
-            ))}
-          </View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        style={{ marginHorizontal: -20 }}
+        contentContainerStyle={{ paddingHorizontal: 20 }}
+      >
+        <View>
+          {open ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', height: 26 }}>
+              <View style={{ width: ROWN_W }} />
+              {cols.map((i) => small(colName(i), widths[i]!, i))}
+            </View>
+          ) : null}
           {Array.from({ length: cfg.rows }, (_, r) => (
-            <View key={r} style={{ flexDirection: 'row' }}>
-              {Array.from({ length: cfg.cols }, (_, c) => {
-                const key = cellKey(c, r);
+            <View key={r} style={{ flexDirection: 'row', alignItems: 'center' }}>
+              {open ? small(r + 1, ROWN_W) : null}
+              {cols.map((i) => {
+                const key = cellKey(i, r);
                 return (
                   <Cell
                     key={`${key}:${cells[key] ?? ''}`}
                     testID={`tr-cell-${key}`}
                     value={cells[key] ?? ''}
-                    shown={show(values[key])}
+                    shown={showCell(values[key])}
+                    width={widths[i]!}
+                    left={i === 0}
+                    head={look.head && r === 0}
+                    bold={look.closed && r === look.last}
+                    line={r < cfg.rows - 1 || total}
+                    onFocus={() => onOpen(true)}
                     onCommit={(v) => setCell(key, v)}
                   />
                 );
               })}
             </View>
           ))}
-          <View style={{ flexDirection: 'row', backgroundColor: ht.surface2 }}>
-            {Array.from({ length: cfg.cols }, (_, c) => (
-              <View
-                key={c}
-                style={{
-                  width: CELL_W,
-                  height: ROW_H,
-                  paddingHorizontal: 8,
-                  justifyContent: 'center',
-                  borderRightWidth: 1,
-                  borderBottomWidth: 1,
-                  borderColor: ht.hairline2,
-                }}
-              >
+          {total ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', height: ROW_H }}>
+              {open ? small('Σ', ROWN_W) : null}
+              {cols.map((i) => (
                 <Text
-                  testID={`tr-total-${colName(c)}`}
-                  style={{
-                    color: ht.text,
-                    fontWeight: '700',
-                    textAlign: 'right',
-                    fontVariant: ['tabular-nums'],
-                  }}
+                  key={i}
+                  testID={`tr-total-${colName(i)}`}
+                  numberOfLines={1}
+                  style={[
+                    num,
+                    {
+                      width: widths[i],
+                      paddingLeft: i ? 8 : 0,
+                      color: c.t,
+                      fontSize: 16,
+                      fontWeight: '700',
+                      textAlign: i ? 'right' : 'left',
+                    },
+                  ]}
                 >
-                  {c === 0 && !cells[cellKey(0, 0)]
+                  {i === 0 && !look.sums[0]
                     ? t('tracker.t_total')
-                    : show(columnSum(values, c, cfg.rows))}
+                    : look.sums[i]
+                      ? showCell(columnSum(values, i, cfg.rows))
+                      : ''}
                 </Text>
-              </View>
-            ))}
-          </View>
+              ))}
+            </View>
+          ) : null}
         </View>
       </ScrollView>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        <Btn
-          small
-          label={t('tracker.t_add_row')}
-          onPress={() => resize(cfg.cols, cfg.rows + 1)}
-          testID="tr-add-row"
-        />
-        <Btn
-          small
-          label={t('tracker.t_add_col')}
-          onPress={() => resize(cfg.cols + 1, cfg.rows)}
-          testID="tr-add-col"
-        />
-        <Btn
-          small
-          label={t('tracker.t_del_row')}
-          onPress={() => resize(cfg.cols, cfg.rows - 1)}
-          testID="tr-del-row"
-        />
-        <Btn
-          small
-          label={t('tracker.t_del_col')}
-          onPress={() => resize(cfg.cols - 1, cfg.rows)}
-          testID="tr-del-col"
-        />
-      </View>
-      <Hint>{t('tracker.t_hint')}</Hint>
+      {open ? (
+        <>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Btn
+              small
+              label={t('tracker.t_add_row')}
+              onPress={() => resize(cfg.cols, cfg.rows + 1)}
+              testID="tr-add-row"
+            />
+            <Btn
+              small
+              label={t('tracker.t_add_col')}
+              onPress={() => resize(cfg.cols + 1, cfg.rows)}
+              testID="tr-add-col"
+            />
+            <Btn
+              small
+              label={t('tracker.t_del_row')}
+              onPress={() => resize(cfg.cols, cfg.rows - 1)}
+              testID="tr-del-row"
+            />
+            <Btn
+              small
+              label={t('tracker.t_del_col')}
+              onPress={() => resize(cfg.cols - 1, cfg.rows)}
+              testID="tr-del-col"
+            />
+          </View>
+          <Hint>{t('tracker.t_hint')}</Hint>
+        </>
+      ) : null}
     </View>
   );
 }
 
 const fmtNum = (n: number) => String(Math.round(n * 1e4) / 1e4);
+const readNum = (s: string) => Number(s.replace(',', '.'));
 
-/** Un numero che si alza e si abbassa, con il passo e l'unità che scegli. */
-export function CounterBlock({ block, onSave }: BlockProps) {
-  const ht = usePlanTheme();
+/** A number that goes up and down; a tap on it opens its step and its unit. */
+export function CounterBlock({ block, onSave, open, onOpen }: BlockProps) {
+  const c = useTk();
   const { t } = useTranslation();
   const cfg = counterConfig(block.config);
   const { value } = counterData(block.data);
   const go = (d: number) => onSave({ data: { value: Math.round((value + d) * 1e4) / 1e4 } });
-  const round = (label: string, a11y: string, d: number, id: string) => (
+  const round = (icon: 'counter' | 'minus', label: string, d: number, id: string) => (
     <Pressable
       testID={id}
       accessibilityRole="button"
-      accessibilityLabel={a11y}
+      accessibilityLabel={label}
+      hitSlop={6}
       onPress={() => {
         haptic.tap();
         go(d);
       }}
       style={({ pressed }) => ({
-        width: 52,
-        height: 52,
-        borderRadius: 26,
+        width: 44,
+        height: 44,
+        borderRadius: 22,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: ht.surface2,
-        opacity: pressed ? 0.6 : 1,
+        backgroundColor: d > 0 ? c.full : c.btn,
+        transform: [{ scale: pressed ? 0.92 : 1 }],
       })}
     >
-      <Text style={{ color: ht.text, fontSize: 26, fontWeight: '500' }}>{label}</Text>
+      <TkGlyph name={icon} color={d > 0 ? '#fff' : c.t} size={19} width={2.6} />
     </Pressable>
   );
   return (
-    <View style={{ gap: 12 }}>
-      <View
-        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 22 }}
-      >
-        {round('−', t('tracker.c_minus'), -cfg.step, 'tr-counter-minus')}
-        <View style={{ alignItems: 'center', minWidth: 90 }}>
+    <View style={{ gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        {round('minus', t('tracker.c_minus'), -cfg.step, 'tr-counter-minus')}
+        <Pressable
+          testID="tr-counter-open"
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          onPress={() => onOpen(!open)}
+          style={{ flex: 1, alignItems: 'center', gap: 3 }}
+        >
           <Text
             testID="tr-counter-value"
-            style={{
-              color: ht.text,
-              fontSize: 38,
-              fontWeight: '700',
-              fontVariant: ['tabular-nums'],
-            }}
+            numberOfLines={1}
+            style={[
+              num,
+              { color: c.t, fontSize: 46, lineHeight: 50, fontWeight: '700', letterSpacing: -2.3 },
+            ]}
           >
             {fmtNum(value)}
           </Text>
-          {cfg.unit ? <Text style={{ color: ht.text2 }}>{cfg.unit}</Text> : null}
+          <Text style={{ color: c.t3, fontSize: 12.5 }}>
+            {`${cfg.unit ? `${cfg.unit}, ` : ''}${t('tracker.step_n', { n: fmtNum(cfg.step) })}`}
+          </Text>
+        </Pressable>
+        {round('counter', t('tracker.c_plus'), cfg.step, 'tr-counter-plus')}
+      </View>
+      {open ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <Field
+            key={`u:${cfg.unit}`}
+            testID="tr-counter-unit"
+            label={t('tracker.c_unit_ph')}
+            width={180}
+            defaultValue={cfg.unit}
+            returnKeyType="done"
+            onEndEditing={(e) => {
+              const unit = e.nativeEvent.text.trim().slice(0, 20);
+              if (unit !== cfg.unit) onSave({ config: { ...cfg, unit } });
+            }}
+          />
+          <Field
+            key={`s:${cfg.step}`}
+            testID="tr-counter-step"
+            label={t('tracker.c_step')}
+            width={104}
+            defaultValue={fmtNum(cfg.step)}
+            keyboardType="decimal-pad"
+            onEndEditing={(e) => {
+              const n = readNum(e.nativeEvent.text);
+              if (Number.isFinite(n) && n > 0 && n !== cfg.step)
+                onSave({ config: { ...cfg, step: n } });
+            }}
+          />
         </View>
-        {round('+', t('tracker.c_plus'), cfg.step, 'tr-counter-plus')}
-      </View>
-      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-        <TextInput
-          key={`u:${cfg.unit}`}
-          testID="tr-counter-unit"
-          defaultValue={cfg.unit}
-          placeholder={t('tracker.c_unit_ph')}
-          placeholderTextColor={ht.text3}
-          onEndEditing={(e) => {
-            const unit = e.nativeEvent.text.trim().slice(0, 20);
-            if (unit !== cfg.unit) onSave({ config: { ...cfg, unit } });
-          }}
-          style={{
-            flex: 1,
-            minHeight: 44,
-            color: ht.text,
-            borderBottomWidth: 1,
-            borderColor: ht.hairline2,
-          }}
-        />
-        <Text style={{ color: ht.text2 }}>{t('tracker.c_step')}</Text>
-        <TextInput
-          key={`s:${cfg.step}`}
-          testID="tr-counter-step"
-          defaultValue={fmtNum(cfg.step)}
-          keyboardType="decimal-pad"
-          onEndEditing={(e) => {
-            const n = Number(e.nativeEvent.text.replace(',', '.'));
-            if (Number.isFinite(n) && n > 0 && n !== cfg.step)
-              onSave({ config: { ...cfg, step: n } });
-          }}
-          style={{
-            width: 64,
-            minHeight: 44,
-            color: ht.text,
-            textAlign: 'center',
-            borderBottomWidth: 1,
-            borderColor: ht.hairline2,
-          }}
-        />
-      </View>
+      ) : null}
     </View>
   );
 }
 
-/** Una barra verso un obiettivo: il valore lo scrivi tu, oppure lo legge da un contatore. */
-export function ProgressBlock({ block, all, onSave }: BlockProps) {
-  const ht = usePlanTheme();
+/** A bar towards a goal: the number is written by hand, or comes from a counter. */
+export function ProgressBlock({ block, all, onSave, open, onOpen }: BlockProps) {
+  const c = useTk();
   const { t } = useTranslation();
   const cfg = progressConfig(block.config);
   const counters = all.filter((b) => b.kind === 'counter');
@@ -321,70 +364,100 @@ export function ProgressBlock({ block, all, onSave }: BlockProps) {
   const value = source ? counterData(source.data).value : counterData(block.data).value;
   const ratio = Math.max(0, Math.min(1, value / cfg.goal));
   return (
-    <View style={{ gap: 12 }}>
+    <View style={{ gap: 10 }}>
       <View
         style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' }}
       >
-        <Text testID="tr-progress-text" style={{ color: ht.text, fontSize: 22, fontWeight: '700' }}>
+        <Text
+          testID="tr-progress-text"
+          style={[num, { flex: 1, color: c.t, fontSize: 16, fontWeight: '600' }]}
+        >
           {t('tracker.p_of', { a: fmtNum(value), b: fmtNum(cfg.goal) })}
           {cfg.unit ? ` ${cfg.unit}` : ''}
         </Text>
-        <Text style={{ color: ht.text2, fontWeight: '600' }}>{Math.round(ratio * 100)}%</Text>
+        <Text style={[num, { color: c.t3, fontSize: 14, fontWeight: '500' }]}>
+          {Math.round(ratio * 100)}%
+        </Text>
       </View>
       <View
-        style={{ height: 10, borderRadius: 5, backgroundColor: ht.surface3, overflow: 'hidden' }}
+        style={{
+          height: 8,
+          marginVertical: -2,
+          borderRadius: 4,
+          backgroundColor: c.soft,
+          overflow: 'hidden',
+        }}
       >
         <View
           testID="tr-progress-bar"
-          style={{ width: `${ratio * 100}%`, height: '100%', backgroundColor: ht.accent }}
+          style={{
+            width: `${ratio * 100}%`,
+            height: '100%',
+            borderRadius: 4,
+            backgroundColor: c.accent,
+          }}
         />
       </View>
-      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-        <Text style={{ color: ht.text2 }}>{t('tracker.p_goal')}</Text>
-        <TextInput
-          key={`g:${cfg.goal}`}
-          testID="tr-progress-goal"
-          defaultValue={fmtNum(cfg.goal)}
-          keyboardType="decimal-pad"
-          onEndEditing={(e) => {
-            const n = Number(e.nativeEvent.text.replace(',', '.'));
-            if (Number.isFinite(n) && n > 0 && n !== cfg.goal)
-              onSave({ config: { ...cfg, goal: n } });
-          }}
-          style={{
-            width: 80,
-            minHeight: 44,
-            color: ht.text,
-            borderBottomWidth: 1,
-            borderColor: ht.hairline2,
-          }}
-        />
-        {!source ? (
-          <>
-            <Text style={{ color: ht.text2 }}>{t('tracker.p_done')}</Text>
-            <TextInput
+      <Pressable
+        testID="tr-progress-open"
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        hitSlop={8}
+        onPress={() => onOpen(!open)}
+        style={{ alignSelf: 'flex-start', minHeight: 24, justifyContent: 'center' }}
+      >
+        <Text style={{ color: c.t3, fontSize: 12.5 }}>
+          {source
+            ? t('tracker.from_counter', { c: source.title || t('tracker.k_counter') })
+            : t('tracker.p_by_hand')}
+        </Text>
+      </Pressable>
+      {open ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <Field
+            key={`g:${cfg.goal}`}
+            testID="tr-progress-goal"
+            label={t('tracker.p_goal')}
+            width={104}
+            defaultValue={fmtNum(cfg.goal)}
+            keyboardType="decimal-pad"
+            onEndEditing={(e) => {
+              const n = readNum(e.nativeEvent.text);
+              if (Number.isFinite(n) && n > 0 && n !== cfg.goal)
+                onSave({ config: { ...cfg, goal: n } });
+            }}
+          />
+          <Field
+            key={`u:${cfg.unit}`}
+            testID="tr-progress-unit"
+            label={t('tracker.c_unit_ph')}
+            width={104}
+            defaultValue={cfg.unit}
+            returnKeyType="done"
+            onEndEditing={(e) => {
+              const unit = e.nativeEvent.text.trim().slice(0, 20);
+              if (unit !== cfg.unit) onSave({ config: { ...cfg, unit } });
+            }}
+          />
+          {!source ? (
+            <Field
               key={`v:${value}`}
               testID="tr-progress-value"
+              label={t('tracker.p_done')}
+              width={104}
               defaultValue={fmtNum(value)}
               keyboardType="decimal-pad"
               onEndEditing={(e) => {
-                const n = Number(e.nativeEvent.text.replace(',', '.'));
+                const n = readNum(e.nativeEvent.text);
                 if (Number.isFinite(n) && n !== value) onSave({ data: { value: n } });
               }}
-              style={{
-                width: 80,
-                minHeight: 44,
-                color: ht.text,
-                borderBottomWidth: 1,
-                borderColor: ht.hairline2,
-              }}
             />
-          </>
-        ) : null}
-      </View>
-      {counters.length ? (
+          ) : null}
+        </View>
+      ) : null}
+      {open && counters.length ? (
         <View style={{ gap: 6 }}>
-          <Text style={{ color: ht.text2, fontSize: 13 }}>{t('tracker.p_source')}</Text>
+          <Lab>{t('tracker.p_source')}</Lab>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             <Btn
               small
@@ -393,14 +466,14 @@ export function ProgressBlock({ block, all, onSave }: BlockProps) {
               onPress={() => onSave({ config: { ...cfg, source: null } })}
               testID="tr-progress-src-none"
             />
-            {counters.map((c) => (
+            {counters.map((x) => (
               <Btn
-                key={c.uuid}
+                key={x.uuid}
                 small
-                label={c.title || t('tracker.k_counter')}
-                tone={cfg.source === c.uuid ? 'primary' : 'plain'}
-                onPress={() => onSave({ config: { ...cfg, source: c.uuid } })}
-                testID={`tr-progress-src-${c.uuid}`}
+                label={x.title || t('tracker.k_counter')}
+                tone={cfg.source === x.uuid ? 'primary' : 'plain'}
+                onPress={() => onSave({ config: { ...cfg, source: x.uuid } })}
+                testID={`tr-progress-src-${x.uuid}`}
               />
             ))}
           </View>
@@ -410,13 +483,12 @@ export function ProgressBlock({ block, all, onSave }: BlockProps) {
   );
 }
 
-/** Voci con la spunta. */
+/** Things to tick, one under the other; the last line writes a new one. */
 export function ChecklistBlock({ block, onSave }: BlockProps) {
-  const ht = usePlanTheme();
+  const c = useTk();
   const { t } = useTranslation();
   const { items } = checklistData(block.data);
   const [text, setText] = useState('');
-  const done = items.filter((i) => i.done).length;
   const add = () => {
     const v = text.trim().slice(0, 200);
     if (!v || items.length >= 500) return;
@@ -424,18 +496,22 @@ export function ChecklistBlock({ block, onSave }: BlockProps) {
     onSave({ data: { items: [...items, { id: uuidv7(), text: v, done: false }] } });
   };
   return (
-    <View style={{ gap: 6 }}>
-      {items.length ? (
-        <Text testID="tr-check-count" style={{ color: ht.text2, fontSize: 13 }}>
-          {t('tracker.l_n_of_m', { n: done, m: items.length })}
-        </Text>
-      ) : null}
+    <View>
       {items.map((it) => (
-        <View key={it.id} style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <View
+          key={it.id}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            borderBottomWidth: 1,
+            borderBottomColor: c.row,
+          }}
+        >
           <View style={{ flex: 1 }}>
             <Check
               testID={`tr-item-${it.id}`}
               on={it.done}
+              fade
               label={it.text}
               onChange={(v) =>
                 onSave({
@@ -445,33 +521,46 @@ export function ChecklistBlock({ block, onSave }: BlockProps) {
             />
           </View>
           <Pressable
+            testID={`tr-item-remove-${it.id}`}
             accessibilityRole="button"
             accessibilityLabel={t('tracker.l_remove_item')}
-            hitSlop={8}
+            hitSlop={{ left: 6, right: 6 }}
             onPress={() => onSave({ data: { items: items.filter((x) => x.id !== it.id) } })}
-            style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+            style={{
+              width: 36,
+              height: 40,
+              marginRight: -9,
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: 0.55,
+            }}
           >
-            <Text style={{ color: ht.text3, fontSize: 18 }}>✕</Text>
+            <TkGlyph name="close" color={c.t3} size={15} width={2.2} />
           </Pressable>
         </View>
       ))}
-      <TextInput
-        testID="tr-item-new"
-        value={text}
-        onChangeText={setText}
-        onSubmitEditing={add}
-        returnKeyType="done"
-        placeholder={t('tracker.l_add_ph')}
-        placeholderTextColor={ht.text3}
-        style={{ minHeight: 44, color: ht.text, borderBottomWidth: 1, borderColor: ht.hairline2 }}
-      />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 41 }}>
+        <PjGlyph name="plus" color={c.link} size={19} width={2} />
+        <TextInput
+          testID="tr-item-new"
+          value={text}
+          onChangeText={setText}
+          onSubmitEditing={add}
+          onBlur={add}
+          submitBehavior="submit"
+          returnKeyType="done"
+          placeholder={t('tracker.l_add_ph')}
+          placeholderTextColor={c.t3}
+          style={{ flex: 1, minHeight: 41, padding: 0, color: c.t, fontSize: 16 }}
+        />
+      </View>
     </View>
   );
 }
 
-/** Testo libero. */
+/** Free text. */
 export function NoteBlock({ block, onSave }: BlockProps) {
-  const ht = usePlanTheme();
+  const c = useTk();
   const { t } = useTranslation();
   const { text } = noteData(block.data);
   return (
@@ -480,17 +569,19 @@ export function NoteBlock({ block, onSave }: BlockProps) {
       testID="tr-note"
       defaultValue={text}
       multiline
+      scrollEnabled={false}
       placeholder={t('tracker.n_ph')}
-      placeholderTextColor={ht.text3}
+      placeholderTextColor={c.t3}
       onEndEditing={(e) => {
         const v = e.nativeEvent.text.slice(0, 20000);
         if (v !== text) onSave({ data: { text: v } });
       }}
       style={{
-        minHeight: 110,
-        color: ht.text,
-        fontSize: 15,
-        lineHeight: 22,
+        minHeight: 60,
+        padding: 0,
+        color: c.t,
+        fontSize: 16,
+        lineHeight: 23,
         textAlignVertical: 'top',
       }}
     />

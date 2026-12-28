@@ -1,11 +1,10 @@
 import { useState } from 'react';
-import { Linking, Pressable, Share, Text, TextInput, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Share, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { Sheet } from '@/features/habits/Sheet';
-import { usePlanTheme } from '@/features/plan/ui';
+import { LowSheet } from '@/features/projects/LowSheet';
 import { localToday } from '@/features/tasks/groups';
-import { haptic } from '@/ui/motion';
+import { Text } from '@/ui/CappedText';
 
 import { reviewData, type Picks } from './blocks';
 import {
@@ -38,7 +37,8 @@ import {
   type ReviewRecord,
   type SeenLabel,
 } from './neetcode';
-import { Btn, Check, Hint, Pill, Segment } from './parts';
+import { useTk } from './look';
+import { Btn, Check, Field, Hint, Lab, Pill, Segment } from './parts';
 import type { BlockProps } from './SimpleBlocks';
 
 type Tab = 'today' | 'solved' | 'todo' | 'backup';
@@ -49,7 +49,7 @@ const RATINGS: Rating[] = [1, 2, 3, 4];
  * foglio per registrare un risultato. La logica sta in neetcode.ts; qui c'è solo l'interfaccia.
  */
 export function ReviewBlock({ block, onSave }: BlockProps) {
-  const ht = usePlanTheme();
+  const c = useTk();
   const { t } = useTranslation();
   const today = localToday();
   const data = reviewData(block.data);
@@ -86,9 +86,10 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
         : t('tracker.r_seen_ago', { n: s.n });
   const diffName = (d: Diff) =>
     t(d === 'E' ? 'tracker.r_easy' : d === 'M' ? 'tracker.r_medium' : 'tracker.r_hard');
-  const diffColor = (d: Diff) => (d === 'E' ? ht.green : d === 'M' ? '#E0A64A' : ht.red);
+  const amber = c.dark ? '#FFB340' : '#B26A00';
+  const diffColor = (d: Diff) => (d === 'E' ? c.green : d === 'M' ? amber : c.red);
   const ratingColor = (r: number) =>
-    r === 1 ? ht.green : r === 2 ? '#4C8DDB' : r === 3 ? '#E0A64A' : ht.red;
+    r === 1 ? c.green : r === 2 ? c.link : r === 3 ? amber : c.red;
   const ratingName = (r: number) => t(`tracker.s_r${r}`);
   const noteText = (code: string) =>
     code === 'none_started'
@@ -181,17 +182,27 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
 
   /* ---------------- pezzi di schermo ---------------- */
 
+  const line = {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    gap: 10,
+    minHeight: 52,
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: c.row,
+  };
+
   const problemCard = (id: number, body: React.ReactNode) => (
     <View
       key={`${id}`}
       testID={`nc-card-${id}`}
       style={{
-        borderRadius: 14,
-        borderWidth: 1,
-        borderColor: ht.hairline2,
-        padding: 12,
-        gap: 8,
-        backgroundColor: ht.bg,
+        gap: 9,
+        paddingVertical: 13,
+        paddingHorizontal: 15,
+        borderRadius: 20,
+        backgroundColor: c.box,
       }}
     >
       <View
@@ -202,7 +213,7 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
           gap: 10,
         }}
       >
-        <Text style={{ color: ht.text, fontWeight: '600', fontSize: 15, flex: 1 }}>
+        <Text style={{ color: c.t, fontWeight: '600', fontSize: 15, flex: 1 }}>
           {PROBLEMS[id]?.name}
         </Text>
         <Pill
@@ -222,13 +233,13 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
       <>
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <Pill label={`${it.rating} ${ratingName(it.rating)}`} color={ratingColor(it.rating)} />
-          <Text style={{ color: ht.text2, fontSize: 13 }}>{seenText(seenLabel(it, today))}</Text>
+          <Text style={{ color: c.t3, fontSize: 13 }}>{seenText(seenLabel(it, today))}</Text>
           {done ? null : (
-            <Text style={{ color: ht.text2, fontSize: 13 }}>{dueText(dueLabel(it, today))}</Text>
+            <Text style={{ color: c.t3, fontSize: 13 }}>{dueText(dueLabel(it, today))}</Text>
           )}
         </View>
         {done ? (
-          <Text style={{ color: ht.green, fontWeight: '600' }}>
+          <Text style={{ color: c.green, fontWeight: '600' }}>
             {t('tracker.r_reviewed_today', { n: it.rating })}
           </Text>
         ) : (
@@ -248,12 +259,10 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
       e.id,
       <>
         {e.note ? (
-          <Text style={{ color: ht.accent, fontWeight: '600', fontSize: 13 }}>
-            {noteText(e.note)}
-          </Text>
+          <Text style={{ color: c.link, fontWeight: '600', fontSize: 13 }}>{noteText(e.note)}</Text>
         ) : null}
         {it ? (
-          <Text style={{ color: ht.green, fontWeight: '600' }}>
+          <Text style={{ color: c.green, fontWeight: '600' }}>
             {t('tracker.r_solved_rated', { n: it.rating })}
           </Text>
         ) : (
@@ -277,9 +286,7 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
     );
   };
   const card = (children: React.ReactNode) => (
-    <View
-      style={{ gap: 12, borderRadius: 16, borderWidth: 1, borderColor: ht.hairline2, padding: 14 }}
-    >
+    <View style={{ gap: 10, paddingTop: 14, borderTopWidth: 1, borderTopColor: c.row }}>
       {children}
     </View>
   );
@@ -292,22 +299,14 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
     const doneToday = all.filter((it) => it.lastReviewed === today).length;
     const cand = newCandidates(items, diff, onlyStarted);
     const tile = (n: string | number, label: string, id: string) => (
-      <View
-        style={{
-          flex: 1,
-          borderRadius: 14,
-          borderWidth: 1,
-          borderColor: ht.hairline2,
-          padding: 10,
-        }}
-      >
+      <View style={{ flex: 1 }}>
         <Text
           testID={id}
-          style={{ color: ht.text, fontSize: 22, fontWeight: '700', fontVariant: ['tabular-nums'] }}
+          style={{ color: c.t, fontSize: 22, fontWeight: '700', fontVariant: ['tabular-nums'] }}
         >
           {n}
         </Text>
-        <Text style={{ color: ht.text2, fontSize: 12 }}>{label}</Text>
+        <Text style={{ color: c.t3, fontSize: 12 }}>{label}</Text>
       </View>
     );
     return (
@@ -320,7 +319,7 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
         {card(
           <>
             <View style={{ gap: 4 }}>
-              <Text style={{ color: ht.text, fontSize: 17, fontWeight: '700' }}>
+              <Text style={{ color: c.t, fontSize: 16, fontWeight: '700' }}>
                 {t('tracker.r_hour')}
               </Text>
               <Hint>{t('tracker.r_hour_hint')}</Hint>
@@ -339,7 +338,7 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
         {card(
           <>
             <View style={{ gap: 4 }}>
-              <Text style={{ color: ht.text, fontSize: 17, fontWeight: '700' }}>
+              <Text style={{ color: c.t, fontSize: 16, fontWeight: '700' }}>
                 {t('tracker.r_new')}
               </Text>
               <Hint>{t('tracker.r_new_hint')}</Hint>
@@ -388,34 +387,37 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
     const rows = solvedList(items, solvedQuery);
     return (
       <View style={{ gap: 12 }}>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {CATEGORIES.map((c) => {
-            const total = PROBLEMS.filter((p) => p.cat === c).length;
-            const n = counts[c] ?? 0;
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 12, columnGap: 16 }}>
+          {CATEGORIES.map((cat) => {
+            const total = PROBLEMS.filter((p) => p.cat === cat).length;
+            const n = counts[cat] ?? 0;
             return (
               <View
-                key={c}
-                testID={`nc-cat-${c}`}
-                style={{
-                  width: '48.5%',
-                  borderRadius: 12,
-                  borderWidth: started.has(c) ? 2 : 1,
-                  borderColor: started.has(c) ? ht.accent : ht.hairline2,
-                  padding: 8,
-                  gap: 4,
-                }}
+                key={cat}
+                testID={`nc-cat-${cat}`}
+                style={{ width: '47%', flexGrow: 1, gap: 3 }}
               >
-                <Text style={{ color: ht.text, fontSize: 13 }} numberOfLines={1}>
-                  {c}
+                <Text
+                  numberOfLines={1}
+                  style={{ color: started.has(cat) ? c.t : c.t3, fontSize: 13, fontWeight: '600' }}
+                >
+                  {cat}
                 </Text>
-                <Text style={{ color: ht.text, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
+                <Text
+                  style={{
+                    color: started.has(cat) ? c.t : c.t3,
+                    fontSize: 14,
+                    fontWeight: '700',
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
                   {n}/{total}
                 </Text>
                 <View
                   style={{
-                    height: 5,
-                    borderRadius: 3,
-                    backgroundColor: ht.surface3,
+                    height: 4,
+                    borderRadius: 2,
+                    backgroundColor: c.soft,
                     overflow: 'hidden',
                   }}
                 >
@@ -423,7 +425,8 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
                     style={{
                       width: `${(100 * n) / total}%`,
                       height: '100%',
-                      backgroundColor: ht.accent,
+                      borderRadius: 2,
+                      backgroundColor: c.accent,
                     }}
                   />
                 </View>
@@ -431,20 +434,11 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
             );
           })}
         </View>
-        <TextInput
+        <Field
           testID="nc-search-solved"
           value={solvedQuery}
           onChangeText={setSolvedQuery}
           placeholder={t('tracker.r_search_solved')}
-          placeholderTextColor={ht.text3}
-          style={{
-            minHeight: 44,
-            color: ht.text,
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: ht.hairline2,
-            paddingHorizontal: 12,
-          }}
         />
         {rows.length ? (
           rows.map((it) => (
@@ -453,35 +447,23 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
               testID={`nc-solved-${it.n}`}
               accessibilityRole="button"
               onPress={() => setSheet(it.n)}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 10,
-                minHeight: 56,
-                padding: 10,
-                borderRadius: 12,
-                borderWidth: 1,
-                borderColor: ht.hairline2,
-              }}
+              style={line}
             >
               <View style={{ flex: 1, gap: 2 }}>
-                <Text style={{ color: ht.text, fontWeight: '600' }}>{PROBLEMS[it.n]?.name}</Text>
-                <Text style={{ color: ht.text2, fontSize: 13 }}>{it.pattern}</Text>
+                <Text style={{ color: c.t, fontWeight: '600' }}>{PROBLEMS[it.n]?.name}</Text>
+                <Text style={{ color: c.t3, fontSize: 13 }}>{it.pattern}</Text>
               </View>
               <View style={{ alignItems: 'flex-end', gap: 4 }}>
                 <Pill
                   label={`${it.rating} ${ratingName(it.rating)}`}
                   color={ratingColor(it.rating)}
                 />
-                <Text style={{ color: ht.text2, fontSize: 12 }}>
-                  {dueText(dueLabel(it, today))}
-                </Text>
+                <Text style={{ color: c.t3, fontSize: 12 }}>{dueText(dueLabel(it, today))}</Text>
               </View>
             </Pressable>
           ))
         ) : (
-          <Text style={{ color: ht.text2, textAlign: 'center', padding: 20 }}>
+          <Text style={{ color: c.t3, textAlign: 'center', padding: 20 }}>
             {Object.keys(items).length ? t('tracker.r_no_match') : t('tracker.r_no_solved')}
           </Text>
         )}
@@ -500,20 +482,11 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
     return (
       <View style={{ gap: 12 }}>
         <Hint>{t('tracker.r_todo_hint')}</Hint>
-        <TextInput
+        <Field
           testID="nc-search-todo"
           value={todoQuery}
           onChangeText={setTodoQuery}
           placeholder={t('tracker.r_search_todo')}
-          placeholderTextColor={ht.text3}
-          style={{
-            minHeight: 44,
-            color: ht.text,
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: ht.hairline2,
-            paddingHorizontal: 12,
-          }}
         />
         <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <Segment
@@ -551,22 +524,9 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
         {rows.length ? (
           rows.map((p) =>
             selecting ? (
-              <View
-                key={p.id}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                  minHeight: 52,
-                  paddingHorizontal: 10,
-                  borderRadius: 12,
-                  borderWidth: 1,
-                  borderColor: ht.hairline2,
-                }}
-              >
+              <View key={p.id} style={line}>
                 <View style={{ flex: 1, gap: 4 }}>
-                  <Text style={{ color: ht.text, fontWeight: '600' }}>{p.name}</Text>
+                  <Text style={{ color: c.t, fontWeight: '600' }}>{p.name}</Text>
                   <View style={{ flexDirection: 'row' }}>
                     <Pill label={diffName(p.diff)} color={diffColor(p.diff)} />
                   </View>
@@ -585,25 +545,15 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
                 testID={`nc-todo-${p.id}`}
                 accessibilityRole="button"
                 onPress={() => setSheet(p.id)}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                  minHeight: 52,
-                  paddingHorizontal: 10,
-                  borderRadius: 12,
-                  borderWidth: 1,
-                  borderColor: ht.hairline2,
-                }}
+                style={line}
               >
-                <Text style={{ color: ht.text, fontWeight: '600', flex: 1 }}>{p.name}</Text>
+                <Text style={{ color: c.t, fontWeight: '600', flex: 1 }}>{p.name}</Text>
                 <Pill label={diffName(p.diff)} color={diffColor(p.diff)} />
               </Pressable>
             ),
           )
         ) : (
-          <Text style={{ color: ht.text2, textAlign: 'center', padding: 20 }}>
+          <Text style={{ color: c.t3, textAlign: 'center', padding: 20 }}>
             {t('tracker.r_nothing_left')}
           </Text>
         )}
@@ -616,22 +566,8 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
     return (
       <View style={{ gap: 12 }}>
         <Hint>{t('tracker.b_hint')}</Hint>
-        <TextInput
-          testID="nc-export"
-          value={text}
-          editable={false}
-          multiline
-          style={{
-            maxHeight: 140,
-            color: ht.text,
-            fontSize: 12,
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: ht.hairline2,
-            padding: 10,
-          }}
-        />
-        <Text style={{ color: ht.text2, fontSize: 13 }}>
+        <Field testID="nc-export" value={text} editable={false} lines={{ least: 96, most: 140 }} />
+        <Text style={{ color: c.t3, fontSize: 13 }}>
           {t('tracker.b_last', { d: data.lastExport ?? t('tracker.b_never') })}
         </Text>
         <Btn
@@ -643,26 +579,14 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
             });
           }}
         />
-        <TextInput
+        <Field
           testID="nc-import-text"
           value={importText}
           onChangeText={setImportText}
-          multiline
           placeholder={t('tracker.b_import_ph')}
-          placeholderTextColor={ht.text3}
           autoCapitalize="none"
           autoCorrect={false}
-          style={{
-            minHeight: 100,
-            maxHeight: 160,
-            color: ht.text,
-            fontSize: 12,
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: ht.hairline2,
-            padding: 10,
-            textAlignVertical: 'top',
-          }}
+          lines={{ least: 96, most: 160 }}
         />
         <Btn
           tone="primary"
@@ -697,7 +621,7 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
   return (
     <View style={{ gap: 12 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Text testID="nc-sub" style={{ color: ht.text2 }}>
+        <Text testID="nc-sub" style={{ color: c.t3 }}>
           {t('tracker.r_solved_of', { n: solvedCount, m: TOTAL })}
         </Text>
         <Pressable
@@ -705,58 +629,31 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
           hitSlop={8}
           onPress={() => void Linking.openURL('https://neetcode.io/practice')}
         >
-          <Text style={{ color: ht.accent, fontWeight: '600' }}>{t('tracker.r_open')}</Text>
+          <Text style={{ color: c.link, fontWeight: '600' }}>{t('tracker.r_open')}</Text>
         </Pressable>
       </View>
-      <View
-        style={{
-          flexDirection: 'row',
-          borderRadius: 12,
-          backgroundColor: ht.surface2,
-          padding: 3,
-          gap: 2,
+      <Segment
+        testID="nc-tab"
+        value={tab}
+        onChange={(x) => {
+          setTab(x);
+          setSelecting(false);
+          setSelected([]);
         }}
-      >
-        {TABS.map((x) => (
-          <Pressable
-            key={x.id}
-            testID={`nc-tab-${x.id}`}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === x.id }}
-            onPress={() => {
-              haptic.tap();
-              setTab(x.id);
-              setSelecting(false);
-              setSelected([]);
-            }}
-            style={{
-              flex: 1,
-              minHeight: 40,
-              borderRadius: 9,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: tab === x.id ? ht.surface : 'transparent',
-            }}
-          >
-            <Text
-              style={{
-                color: tab === x.id ? ht.text : ht.text2,
-                fontWeight: tab === x.id ? '700' : '500',
-                fontSize: 13,
-              }}
-            >
-              {x.label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+        items={TABS}
+      />
       {needBackup && tab !== 'backup' ? (
         <Pressable
           testID="nc-banner"
           onPress={() => setTab('backup')}
-          style={{ borderRadius: 12, padding: 10, backgroundColor: ht.surface2 }}
+          style={{
+            borderRadius: 16,
+            paddingVertical: 11,
+            paddingHorizontal: 14,
+            backgroundColor: c.soft,
+          }}
         >
-          <Text style={{ color: ht.text, fontSize: 13 }}>
+          <Text style={{ color: c.t, fontSize: 13 }}>
             {t('tracker.b_banner', { n: solvedCount })}
           </Text>
         </Pressable>
@@ -765,9 +662,14 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
         <Pressable
           testID="nc-msg"
           onPress={() => setMsg(null)}
-          style={{ borderRadius: 12, padding: 10, backgroundColor: ht.surface2 }}
+          style={{
+            borderRadius: 16,
+            paddingVertical: 11,
+            paddingHorizontal: 14,
+            backgroundColor: c.soft,
+          }}
         >
-          <Text style={{ color: ht.text, fontSize: 14 }}>{msg}</Text>
+          <Text style={{ color: c.t, fontSize: 14 }}>{msg}</Text>
         </Pressable>
       ) : null}
       {tab === 'today'
@@ -778,29 +680,42 @@ export function ReviewBlock({ block, onSave }: BlockProps) {
             ? viewTodo()
             : viewBackup()}
 
-      <Sheet
-        visible={sheet !== null}
-        title={sheet !== null ? (PROBLEMS[sheet]?.name ?? '') : ''}
-        th={ht}
-        onClose={() => setSheet(null)}
-        testID="nc-sheet"
-      >
-        {sheet !== null ? (
-          <LogForm
-            key={sheet}
-            id={sheet}
-            prev={items[sheet] ?? null}
-            today={today}
-            diffName={diffName}
-            diffColor={diffColor}
-            ratingColor={ratingColor}
-            seenText={seenText}
-            onSave={doLog}
-            onRemove={doRemove}
-            onCancel={() => setSheet(null)}
-          />
-        ) : null}
-      </Sheet>
+      {sheet !== null ? (
+        <LowSheet
+          testID="nc-sheet"
+          label={PROBLEMS[sheet]?.name ?? ''}
+          onClose={() => setSheet(null)}
+        >
+          <Text
+            accessibilityRole="header"
+            style={{
+              paddingTop: 12,
+              paddingHorizontal: 20,
+              color: c.t,
+              fontSize: 26,
+              fontWeight: '800',
+              letterSpacing: -1.17,
+            }}
+          >
+            {PROBLEMS[sheet]?.name}
+          </Text>
+          <ScrollView>
+            <LogForm
+              key={sheet}
+              id={sheet}
+              prev={items[sheet] ?? null}
+              today={today}
+              diffName={diffName}
+              diffColor={diffColor}
+              ratingColor={ratingColor}
+              seenText={seenText}
+              onSave={doLog}
+              onRemove={doRemove}
+              onCancel={() => setSheet(null)}
+            />
+          </ScrollView>
+        </LowSheet>
+      ) : null}
     </View>
   );
 }
@@ -818,7 +733,7 @@ function LogForm(p: {
   onRemove: (id: number) => void;
   onCancel: () => void;
 }) {
-  const ht = usePlanTheme();
+  const c = useTk();
   const { t } = useTranslation();
   const prob = PROBLEMS[p.id];
   const [rating, setRating] = useState<Rating | null>(null);
@@ -830,16 +745,14 @@ function LogForm(p: {
       <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         {prob ? <Pill label={p.diffName(prob.diff)} color={p.diffColor(prob.diff)} /> : null}
         {p.prev ? (
-          <Text style={{ color: ht.text2, fontSize: 13 }}>
+          <Text style={{ color: c.t3, fontSize: 13 }}>
             {t('tracker.s_last', { r: p.prev.rating, s: p.seenText(seenLabel(p.prev, p.today)) })}
           </Text>
         ) : null}
       </View>
       {!p.prev ? (
         <View style={{ gap: 8 }}>
-          <Text style={{ color: ht.text2, fontWeight: '700', fontSize: 13 }}>
-            {t('tracker.s_when')}
-          </Text>
+          <Lab>{t('tracker.s_when')}</Lab>
           <Segment
             testID="nc-when"
             value={when}
@@ -852,44 +765,34 @@ function LogForm(p: {
         </View>
       ) : null}
       <View style={{ gap: 8 }}>
-        <Text style={{ color: ht.text2, fontWeight: '700', fontSize: 13 }}>
-          {t('tracker.s_pattern')}
-        </Text>
+        <Lab>{t('tracker.s_pattern')}</Lab>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {PATTERNS.map((c) => (
+          {PATTERNS.map((x) => (
             <Pressable
-              key={c}
-              testID={`nc-pattern-${c}`}
+              key={x}
+              testID={`nc-pattern-${x}`}
               accessibilityRole="button"
-              accessibilityState={{ selected: pattern === c }}
-              onPress={() => setPattern(c)}
+              accessibilityState={{ selected: pattern === x }}
+              onPress={() => setPattern(x)}
               style={{
-                minHeight: 40,
-                paddingHorizontal: 12,
+                minHeight: 38,
+                paddingHorizontal: 14,
                 justifyContent: 'center',
-                borderRadius: 999,
-                borderWidth: 1,
-                borderColor: pattern === c ? ht.accent : ht.hairline2,
-                backgroundColor: pattern === c ? ht.accent : 'transparent',
+                borderRadius: 19,
+                backgroundColor: pattern === x ? c.full : c.btn,
               }}
             >
               <Text
-                style={{
-                  color: pattern === c ? ht.inkText : ht.text,
-                  fontSize: 14,
-                  fontWeight: pattern === c ? '700' : '400',
-                }}
+                style={{ color: pattern === x ? '#fff' : c.t, fontSize: 14, fontWeight: '600' }}
               >
-                {c}
+                {x}
               </Text>
             </Pressable>
           ))}
         </View>
       </View>
       <View style={{ gap: 8 }}>
-        <Text style={{ color: ht.text2, fontWeight: '700', fontSize: 13 }}>
-          {t('tracker.s_hard')}
-        </Text>
+        <Lab>{t('tracker.s_hard')}</Lab>
         {RATINGS.map((r) => (
           <Pressable
             key={r}
@@ -900,20 +803,21 @@ function LogForm(p: {
             style={{
               flexDirection: 'row',
               alignItems: 'center',
-              gap: 12,
-              minHeight: 54,
-              padding: 10,
-              borderRadius: 12,
-              borderWidth: rating === r ? 2 : 1,
-              borderColor: rating === r ? ht.accent : ht.hairline2,
+              gap: 14,
+              minHeight: 56,
+              paddingVertical: 8,
+              paddingHorizontal: 14,
+              borderRadius: 18,
+              backgroundColor: c.btn,
+              boxShadow: rating === r ? `inset 0 0 0 2.5px ${c.accent}` : undefined,
             }}
           >
-            <Text style={{ color: p.ratingColor(r), fontSize: 20, fontWeight: '700', width: 22 }}>
+            <Text style={{ color: p.ratingColor(r), fontSize: 22, fontWeight: '800', width: 22 }}>
               {r}
             </Text>
             <View style={{ flex: 1 }}>
-              <Text style={{ color: ht.text, fontWeight: '600' }}>{t(`tracker.s_r${r}`)}</Text>
-              <Text style={{ color: ht.text2, fontSize: 13 }}>
+              <Text style={{ color: c.t, fontWeight: '600' }}>{t(`tracker.s_r${r}`)}</Text>
+              <Text style={{ color: c.t3, fontSize: 13 }}>
                 {t(`tracker.s_r${r}d`)} · {t('tracker.s_next', { n: INT[r] })}
               </Text>
             </View>

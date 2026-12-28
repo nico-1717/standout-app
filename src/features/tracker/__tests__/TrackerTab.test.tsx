@@ -22,7 +22,7 @@ function Harness({ repo, aiTable }: { repo: TrackerRepo; aiTable?: AiTableFn }) 
       }}
     >
       <ThemeProvider>
-        <TrackerTab repo={repo} project={P} changed={bump} aiTable={aiTable} />
+        <TrackerTab color="#0A84FF" repo={repo} project={P} changed={bump} aiTable={aiTable} />
       </ThemeProvider>
     </SafeAreaProvider>
   );
@@ -33,21 +33,59 @@ const setup = async (aiTable?: AiTableFn) => {
   return repo;
 };
 
+/** «Add a block»; on an empty tracker the last circle opens the same sheet */
+const openPicker = () =>
+  fireEvent.press(screen.queryByTestId('tr-add-block') ?? screen.getByTestId('tr-start-advanced'));
+
 describe('TrackerTab', () => {
   it('parte vuoto e aggiunge un contatore che sale col +', async () => {
     const repo = await setup();
     expect(screen.getByText('Your tracker is empty')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('tr-add-block'));
-    await fireEvent.press(screen.getByTestId('tr-pick-counter'));
+    // empty: it starts from one of the six circles
+    await fireEvent.press(screen.getByTestId('tr-start-counter'));
     expect(repo.count(P)).toBe(1);
     await fireEvent.press(screen.getByTestId('tr-counter-plus'));
     await fireEvent.press(screen.getByTestId('tr-counter-plus'));
     expect(screen.getByTestId('tr-counter-value').props.children).toBe('2');
   });
 
+  it('a block shows its commands only when it is touched, and a tap elsewhere puts them away', async () => {
+    const repo = await setup();
+    await fireEvent.press(screen.getByTestId('tr-start-table'));
+    await openPicker();
+    await fireEvent.press(screen.getByTestId('tr-pick-counter'));
+    expect(screen.queryByTestId('tr-add-row')).toBeNull();
+    await fireEvent(screen.getByTestId('tr-cell-A1'), 'focus');
+    await fireEvent.press(screen.getByTestId('tr-add-row'));
+    expect((repo.blocks(P)[0]!.config as { rows: number }).rows).toBeGreaterThan(5);
+    const tap = async (id: string, y = 100) => {
+      await fireEvent(screen.getByTestId('tracker-tab'), 'touchStart', {
+        nativeEvent: { pageX: 50, pageY: 100 },
+      });
+      await fireEvent(screen.getByTestId(id), 'touchEnd', { nativeEvent: { pageX: 50, pageY: y } });
+      if (id !== 'tracker-tab')
+        await fireEvent(screen.getByTestId('tracker-tab'), 'touchEnd', {
+          nativeEvent: { pageX: 50, pageY: y },
+        });
+    };
+    await tap('tr-block-table');
+    expect(screen.getByTestId('tr-add-row')).toBeTruthy();
+    // scrolling is not a tap
+    await tap('tr-block-counter', 300);
+    expect(screen.getByTestId('tr-add-row')).toBeTruthy();
+    await tap('tr-block-counter');
+    expect(screen.queryByTestId('tr-add-row')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('tr-counter-open'));
+    await fireEvent(screen.getByTestId('tr-counter-unit'), 'endEditing', {
+      nativeEvent: { text: 'pages' },
+    });
+    expect(repo.blocks(P)[1]!.config).toMatchObject({ unit: 'pages' });
+  });
+
   it('una tabella calcola la formula e il totale della colonna', async () => {
     await setup();
-    await fireEvent.press(screen.getByTestId('tr-add-block'));
+    await openPicker();
     await fireEvent.press(screen.getByTestId('tr-pick-table'));
     for (const [cell, v] of [
       ['A1', '2'],
@@ -69,9 +107,7 @@ describe('TrackerTab', () => {
   it('Programmazione: i modelli Blind 75 e sfida giornaliera si aggiungono già riempiti', async () => {
     const repo = await setup();
     for (const id of ['blind75', 'streak']) {
-      await fireEvent.press(screen.getByTestId('tr-add-block'));
-      await fireEvent.press(screen.getByTestId('tr-pick-advanced'));
-      await fireEvent.press(screen.getByTestId('tr-pick-programming'));
+      await openPicker();
       await fireEvent.press(screen.getByTestId(`tr-pick-${id}`));
     }
     const [first, second] = repo.blocks(P);
@@ -83,9 +119,7 @@ describe('TrackerTab', () => {
 
   it('NeetCode: aggiunge un problema da fare, lo registra, e compare fra i risolti', async () => {
     const repo = await setup();
-    await fireEvent.press(screen.getByTestId('tr-add-block'));
-    await fireEvent.press(screen.getByTestId('tr-pick-advanced'));
-    await fireEvent.press(screen.getByTestId('tr-pick-programming'));
+    await openPicker();
     await fireEvent.press(screen.getByTestId('tr-pick-review'));
     expect(screen.getByTestId('nc-sub').props.children).toContain('0');
     await fireEvent.press(screen.getByTestId('nc-tab-todo'));
@@ -101,9 +135,7 @@ describe('TrackerTab', () => {
 
   it("NeetCode: scegli 3 da ripassare e l'esito resta salvato per oggi", async () => {
     const repo = await setup();
-    await fireEvent.press(screen.getByTestId('tr-add-block'));
-    await fireEvent.press(screen.getByTestId('tr-pick-advanced'));
-    await fireEvent.press(screen.getByTestId('tr-pick-programming'));
+    await openPicker();
     await fireEvent.press(screen.getByTestId('tr-pick-review'));
     await fireEvent.press(screen.getByTestId('nc-tab-todo'));
     await fireEvent.press(screen.getByTestId('nc-select'));
@@ -117,8 +149,7 @@ describe('TrackerTab', () => {
 
   it('Connection: an address plus pasted data builds a table, and pasting again updates it', async () => {
     const repo = await setup();
-    await fireEvent.press(screen.getByTestId('tr-add-block'));
-    await fireEvent.press(screen.getByTestId('tr-pick-advanced'));
+    await openPicker();
     await fireEvent.press(screen.getByTestId('tr-pick-connection'));
     await fireEvent(screen.getByTestId('cx-url'), 'endEditing', {
       nativeEvent: { text: 'https://neetcode.io/practice' },
@@ -142,8 +173,7 @@ describe('TrackerTab', () => {
       cells: { A1: 'Team', B1: 'Pts', A2: 'Inter', B2: '9' },
     }));
     const repo = await setup(aiTable);
-    await fireEvent.press(screen.getByTestId('tr-add-block'));
-    await fireEvent.press(screen.getByTestId('tr-pick-advanced'));
+    await openPicker();
     await fireEvent.press(screen.getByTestId('tr-pick-connection'));
     expect(screen.getByTestId('cx-ai').props.accessibilityState?.disabled).toBe(true);
     await fireEvent.changeText(screen.getByTestId('cx-paste'), 'Standings Inter 9 points ...');
@@ -160,8 +190,7 @@ describe('TrackerTab', () => {
       throw new Error('The AI is busy right now. Try again in a minute.');
     });
     const repo = await setup(aiTable);
-    await fireEvent.press(screen.getByTestId('tr-add-block'));
-    await fireEvent.press(screen.getByTestId('tr-pick-advanced'));
+    await openPicker();
     await fireEvent.press(screen.getByTestId('tr-pick-connection'));
     await fireEvent.changeText(screen.getByTestId('cx-paste'), 'some page');
     await fireEvent.press(screen.getByTestId('cx-ai'));
@@ -171,8 +200,7 @@ describe('TrackerTab', () => {
 
   it('Connection: without the AI function there is no AI button', async () => {
     await setup();
-    await fireEvent.press(screen.getByTestId('tr-add-block'));
-    await fireEvent.press(screen.getByTestId('tr-pick-advanced'));
+    await openPicker();
     await fireEvent.press(screen.getByTestId('tr-pick-connection'));
     expect(screen.queryByTestId('cx-ai')).toBeNull();
   });

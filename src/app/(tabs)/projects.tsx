@@ -464,7 +464,24 @@ export default function ProjectsScreen() {
                     onOrderDone={() => setOrdering(false)}
                   />
                 ) : null}
-                <View style={{ paddingHorizontal: 16, paddingTop: projectTab === 'list' ? 0 : 14 }}>
+                {projectTab === 'tracker' ? (
+                  <View style={{ paddingTop: 14 }}>
+                    <TrackerTab
+                      key={me.uuid}
+                      color={me.color}
+                      repo={services.tracker}
+                      project={me.uuid}
+                      changed={changed}
+                      aiTable={(text, request) => account.trackerAiTable(text, request)}
+                    />
+                  </View>
+                ) : null}
+                <View
+                  style={{
+                    paddingHorizontal: 16,
+                    paddingTop: projectTab === 'cal' || projectTab === 'plan' ? 14 : 0,
+                  }}
+                >
                   {projectTab === 'cal' ? (
                     <PlanPanel
                       scope={me.uuid}
@@ -494,14 +511,6 @@ export default function ProjectsScreen() {
                           },
                         })
                       }
-                    />
-                  ) : null}
-                  {projectTab === 'tracker' ? (
-                    <TrackerTab
-                      repo={services.tracker}
-                      project={me.uuid}
-                      changed={changed}
-                      aiTable={(text, request) => account.trackerAiTable(text, request)}
                     />
                   ) : null}
                 </View>
