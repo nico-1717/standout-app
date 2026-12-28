@@ -370,7 +370,20 @@ export class CalModel {
   }
   /** All the time there is, from today up to where the ink is looked at. */
   allTime(): number {
-    return this.freeBetween(this.today, this.until);
+    return this.freeBetween(this.today + 1, this.until) + this.todayLeft();
+  }
+  /** What repeats today and is not done yet. */
+  private repeatsToday(): number {
+    const d = this.today;
+    let n = 0;
+    for (const p of this.pens.values())
+      if (p.week) n += Math.max(0, this.minutesOn(p.id, d) - this.doneBy(p.id, d));
+    return n;
+  }
+  /** The time left today. Having done more than planned does not make the day too short for what repeats. (oggiResta() on the website) */
+  private todayLeft(): number {
+    const free = this.freeOn(this.today);
+    return Math.max(0, free - this.doneOn(this.today), Math.min(free, this.repeatsToday()));
   }
 
   /* ---------------- the ink ---------------- */
@@ -442,10 +455,19 @@ export class CalModel {
     if (known !== undefined) return known;
     let n = 0;
     for (const d of this.daysToCome(id))
-      if (d <= this.until)
-        n += Math.max(0, this.partOn(id, d, id) - (d === this.today ? this.doneOwn(id, d) : 0));
+      if (d <= this.until) n += d === this.today ? this.partToday(id) : this.partOn(id, d, id);
     this.parts.set(id, n);
     return n;
+  }
+  /** What is left today of the part of a project: if another one did more than its own, there is less for it. */
+  private partToday(id: string): number {
+    const d = this.today;
+    const left = (x: string) =>
+      this.sharesOn(x, d) ? Math.max(0, this.partOn(x, d, x) - this.doneOwn(x, d)) : 0;
+    const mine = left(id);
+    if (!mine || this.parent(id)) return mine;
+    const all = this.roots().reduce((n, x) => n + left(x), 0);
+    return mine * Math.min(1, Math.max(0, this.todayLeft() - this.repeatsToday()) / all);
   }
   /** What the parts of a project (or all the main ones) take with their days. */
   daysInside(id: string | null): number {
@@ -501,14 +523,14 @@ export class CalModel {
     if (up) return this.partOn(up, d, me) + this.minutesOn(up, d);
     let all = this.freeOn(d);
     for (const x of this.pens.keys()) all -= this.minutesOn(x, d);
-    // what was done today by who was not to do it has taken its time too
+    // of today, what is still there after what was done, and what they have done already
     if (d === this.today)
-      for (const x of this.roots())
-        if (!this.wantsPart(x, d, me))
-          all -= Math.max(
-            0,
-            this.doneBy(x, d) - this.branch(x).reduce((n, y) => n + this.minutesOn(y, d), 0),
-          );
+      return (
+        Math.max(0, this.todayLeft() - this.repeatsToday()) +
+        this.roots()
+          .filter((x) => this.wantsPart(x, d, me))
+          .reduce((n, x) => n + this.doneOwn(x, d), 0)
+      );
     return Math.max(0, all);
   }
   /** Its part of the time that is shared on a day. */

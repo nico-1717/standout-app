@@ -563,6 +563,46 @@ describe('the hours of the highlighted days', () => {
     expect(x.model().inPen(x.english)).toBe(240);
   });
 
+  it('doing more than planned today never makes it «too many»', () => {
+    const did = (x: ReturnType<typeof setup>, id: string, minutes: number) =>
+      x.db.run(
+        `INSERT INTO pomodoro_sessions (uuid, project_uuid, mode, status, start_time, end_time, duration_seconds)
+         VALUES (?, ?, 0, 'completato', '2030-03-04 08:00:00', '2030-03-04 09:00:00', ?)`,
+        [`${id}-${minutes}`, id, minutes * 60],
+      );
+    const day = () => {
+      const x = setup();
+      const podcast = x.projects.create({ name: 'Podcast', parent: x.english, position: 'last' })!;
+      const words = x.projects.create({ name: 'Words', parent: x.english, position: 'last' })!;
+      for (const id of [podcast, words]) x.plan.saveRepeat(id, Array(7).fill(20), null, null);
+      x.mark(x.reti, [D(4), D(5)]);
+      x.plan.saveTimes({ ...x.plan.settings().times, until: '2030-03-05' });
+      return { ...x, podcast, words };
+    };
+    // two hours a day: 40m repeat, the rest is of Reti
+    let x = day();
+    expect([x.model().inPen(x.reti), x.model().spare()]).toEqual([160, 0]);
+    // 9 minutes more of what repeats: Reti has less left, and nothing is too much
+    did(x, x.podcast, 29);
+    expect([x.model().inPen(x.reti), x.model().spare()]).toEqual([151, 0]);
+    // 9 minutes more of Reti
+    x = day();
+    did(x, x.reti, 89);
+    expect([x.model().inPen(x.reti), x.model().spare()]).toEqual([80, 0]);
+    // something that was not planned
+    x = day();
+    did(x, x.english, 30);
+    expect([x.model().inPen(x.reti), x.model().spare()]).toEqual([130, 0]);
+    // two who share the day, and one took from the other
+    x = day();
+    const other = x.projects.create({ name: 'Altro', position: 'last' })!;
+    x.mark(other, [D(4)]);
+    did(x, x.reti, 60);
+    expect([x.model().inPen(x.reti), x.model().inPen(other), x.model().spare()]).toEqual([
+      80, 20, 0,
+    ]);
+  });
+
   it('counts only the days to come that are not of rest', () => {
     const x = setup();
     x.mark(x.polimi, [D(1), D(4), D(5)]);
