@@ -917,6 +917,24 @@ export default function PlannerScreen() {
       >
         {topbarOf(d, cur)}
         {dayBarOf(d, cur)}
+        {/* nel calendario feste, compleanni e viaggi restano in cima mentre le ore scorrono */}
+        {!inPlanner && dp.bands.length && !agendaView ? (
+          <View style={{ gap: 4, paddingHorizontal: 10, paddingTop: 8, paddingBottom: 4 }}>
+            {dp.bands.map((e) => (
+              <BandEvent
+                key={e.uid}
+                pt={pt}
+                categories={categories}
+                calendars={calendars}
+                own={own}
+                ev={e}
+                day={d}
+                onOpen={open}
+                onToggle={toggle}
+              />
+            ))}
+          </View>
+        ) : null}
         <GestureDetector gesture={cur ? zoomer.gesture : zoomer.idle}>
           <Animated.ScrollView
             ref={cur ? scroller : undefined}
@@ -967,7 +985,7 @@ export default function PlannerScreen() {
                 ))}
               </View>
             ) : null}
-            {dp.bands.length && !agendaView ? (
+            {inPlanner && dp.bands.length && !agendaView ? (
               <View style={{ gap: 4, paddingHorizontal: 10, paddingTop: 8, paddingBottom: 4 }}>
                 {dp.bands.map((e) => (
                   <BandEvent

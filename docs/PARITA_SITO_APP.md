@@ -91,6 +91,7 @@ queste differenze sono **volute**:
 | Di chi è un evento (`scope.ts`) | dal calendario in cui sta: le cose del planner in un calendario «Planner» (uuid fisso per utente) che non si sceglie | il calendario «Planner» si vede come un altro |
 | Settimana (`EventWeek.tsx`) | sette colonne con i soli eventi uno sotto l'altro, senza ore | con le ore |
 | Foglio dell'evento | interruttore Planner / Calendario, titolo e ore grandi, foglio del colore dell'evento | com'era |
+| Feste, compleanni, date dei progetti (`looks.ts`, `DateMarks.tsx`) | una festa o una vacanza colora tutti i suoi giorni, un compleanno è una pillola con la torta, una data importante di un progetto è una bandierina; l'aspetto si capisce dal nome del calendario (o si sceglie: per ora lo ricorda il telefono, chiave `calendar_style:<uuid>`; sul sito servirà una colonna) | tutti uguali |
 | Progetti del giorno (`dayProjects.ts`) | tastino al posto dei preferiti: ogni progetto con le ore che restano da mettere | preferiti |
 
 La versione del sito è già scritta nel ramo `calendar-planner-split` del repository del sito. Quando si porta: i testi di

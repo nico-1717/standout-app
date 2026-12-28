@@ -3,12 +3,14 @@ import { plannerPriorityUuid, plannerWeekUuid } from '@/core/sync/uuid5';
 import { uuidv7 } from 'uuidv7';
 
 import type { SqlDb } from '@/core/db/sqldb';
+import { getState, setState } from '@/core/sync/engine';
 import { enqueue } from '@/core/sync/outbox';
 import { deleteRow, patchRow, upsertRow } from '@/core/sync/rows';
 import type { WireRow, WireValue } from '@/core/sync/types';
 
 import { dropGuestsOf } from './book';
 import { eventsInRange, type EventRow, type EventView } from './events';
+import { styleFromName, type CalendarLook, type CalendarStyle, type DayIconName } from './looks';
 import { isPlannerCalendar, isPlannerThing, plannerCalendarUuid } from './scope';
 import { inputOf, minutesOf, normalise, timeOf, type Context, type EventInput } from './model';
 
@@ -21,6 +23,8 @@ export interface WeekRow {
   learned_note: string | null;
 }
 
+const STYLE_KEY = 'calendar_style:';
+
 export interface Calendar {
   uuid: string;
   name: string;
@@ -32,6 +36,9 @@ export interface Calendar {
   def_repeat: string;
   def_notify: string;
   sort_key: string;
+  /** come si vedono i suoi eventi (looks.ts): scelto, o capito dal nome */
+  look?: CalendarLook;
+  icon?: DayIconName | null;
 }
 
 export interface Category {
@@ -138,8 +145,23 @@ export class PlannerRepo {
 
   /* ---------------- lettura ---------------- */
 
+  /**
+   * L'aspetto scelto a mano per un calendario. Il sito non ha ancora dove tenerlo: per ora lo ricorda il telefono, e
+   * passerà nella tabella dei calendari quando la novità arriva anche lì.
+   */
+  private chosenStyle(uuid: string): CalendarStyle | null {
+    const kept = getState(this.db, STYLE_KEY + uuid);
+    return kept ? (JSON.parse(kept) as CalendarStyle) : null;
+  }
+
+  setCalendarStyle(uuid: string, style: CalendarStyle): void {
+    setState(this.db, STYLE_KEY + uuid, JSON.stringify(style));
+  }
+
   calendars(): Calendar[] {
-    return this.db.all<Calendar>('SELECT * FROM planner_calendars ORDER BY sort_key, uuid');
+    return this.db
+      .all<Calendar>('SELECT * FROM planner_calendars ORDER BY sort_key, uuid')
+      .map((c) => ({ ...c, ...(this.chosenStyle(c.uuid) ?? styleFromName(c.name)) }));
   }
   categories(): Category[] {
     return this.db.all<Category>('SELECT * FROM planner_categories ORDER BY sort_key, uuid');

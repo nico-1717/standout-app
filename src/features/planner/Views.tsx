@@ -7,8 +7,10 @@ import { mix } from '@/features/buy/buyTheme';
 import { addDaysIso, dayOfMonth, monthOf, monthStart, mondayOf, weekdayOf } from './dates';
 import type { EventView } from './events';
 import { minutesOf } from './model';
+import { DayIcon, dayEdge, dayFill, markInk, MonthMark } from './DateMarks';
+import { dayColor, eventLook, lookRank } from './looks';
 import { LineIcon } from './PlannerIcons';
-import { eventColor, type PlannerTheme } from './plannerTheme';
+import type { PlannerTheme } from './plannerTheme';
 import type { Calendar, Category } from './repo';
 import { isBand } from './layout';
 
@@ -109,14 +111,6 @@ export function MonthView(
   const rows = monthGrid(p.month);
   const [gridW, setGridW] = useState(0);
   const cellW = gridW ? (gridW - 18) / 7 : 0;
-  const colorOf = (e: EventView) =>
-    eventColor(
-      pt,
-      e,
-      p.categories.find((c) => c.uuid === e.categoryUuid),
-      p.calendars.find((c) => c.uuid === e.calendarUuid),
-    );
-  const tint = (e: EventView) => mix(colorOf(e), pt.card, 0.34);
 
   return (
     <View testID="month-view" style={{ flex: 1, backgroundColor: pt.page }}>
@@ -159,10 +153,14 @@ export function MonthView(
                   .filter((e) => !(e.days > 1 && barred.has(e.uid)))
                   .sort(
                     (a, b) =>
+                      lookRank[eventLook(a, p).look] - lookRank[eventLook(b, p).look] ||
                       weightOf(a) - weightOf(b) ||
                       Number(b.allDay) - Number(a.allDay) ||
                       minutesOf(a.start) - minutesOf(b.start),
                   );
+                // una festa o una vacanza prende tutta la casella; con il suo disegno, sotto restano due righe
+                const feast = dayColor(eventsOn(p.events, d), p);
+                const room = list[0] && eventLook(list[0], p).look === 'day' ? 2 : 3;
                 return (
                   <Pressable
                     key={d}
@@ -172,9 +170,9 @@ export function MonthView(
                     style={{
                       flex: 1,
                       borderRadius: 12,
-                      backgroundColor: inMonth ? pt.card : pt.paper2,
-                      borderWidth: 0.5,
-                      borderColor: pt.hair,
+                      backgroundColor: feast ? dayFill(pt, feast) : inMonth ? pt.card : pt.paper2,
+                      borderWidth: feast ? 1 : 0.5,
+                      borderColor: feast ? dayEdge(pt, feast) : pt.hair,
                       paddingTop: 3,
                       paddingHorizontal: 3,
                       paddingBottom: 2,
@@ -196,7 +194,7 @@ export function MonthView(
                     >
                       <Text
                         style={{
-                          color: isToday ? pt.onAccent : pt.ink2,
+                          color: isToday ? pt.onAccent : feast ? markInk(pt, feast, 0.4) : pt.ink2,
                           fontSize: 15,
                           lineHeight: isToday ? 17 : 15,
                           fontWeight: isToday ? '700' : pt.style === 'standard' ? '600' : '400',
@@ -207,30 +205,10 @@ export function MonthView(
                       </Text>
                     </View>
                     {lanes.length ? <View style={{ height: lanes.length * 15 - 2 }} /> : null}
-                    {list.slice(0, 3).map((e) => (
-                      <View
-                        key={e.uid}
-                        style={{
-                          borderRadius: 4,
-                          paddingHorizontal: 3,
-                          paddingVertical: 1,
-                          backgroundColor: tint(e),
-                        }}
-                      >
-                        <Text
-                          numberOfLines={1}
-                          style={{
-                            color: pt.ink,
-                            fontSize: 8,
-                            lineHeight: 11,
-                            fontFamily: pt.sans,
-                          }}
-                        >
-                          {e.title}
-                        </Text>
-                      </View>
+                    {list.slice(0, room).map((e) => (
+                      <MonthMark key={e.uid} pt={pt} title={e.title} look={eventLook(e, p)} />
                     ))}
-                    {list.length > 3 ? (
+                    {list.length > room ? (
                       <Text
                         style={{
                           color: pt.ink3,
@@ -239,7 +217,7 @@ export function MonthView(
                           fontFamily: pt.sans,
                         }}
                       >
-                        +{list.length - 3}
+                        +{list.length - room}
                       </Text>
                     ) : null}
                     {p.diary[d] ? (
@@ -269,6 +247,7 @@ export function MonthView(
               {cellW
                 ? lanes.map((lane, k) =>
                     lane.map((b) => {
+                      const look = eventLook(b.ev, p);
                       const left = b.col * (cellW + 3) + (b.opens ? 2 : 1);
                       const width =
                         b.len * cellW + (b.len - 1) * 3 - (b.opens ? 2 : 1) - (b.closes ? 2 : 1);
@@ -283,19 +262,33 @@ export function MonthView(
                             width,
                             height: 13,
                             paddingHorizontal: 3,
-                            justifyContent: 'center',
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 3,
                             borderRadius: 4,
                             borderTopLeftRadius: b.opens ? 5 : 4,
                             borderBottomLeftRadius: b.opens ? 5 : 4,
                             borderTopRightRadius: b.closes ? 5 : 4,
                             borderBottomRightRadius: b.closes ? 5 : 4,
-                            backgroundColor: tint(b.ev),
+                            backgroundColor: mix(
+                              look.color,
+                              pt.card,
+                              look.look === 'day' ? 0.5 : 0.34,
+                            ),
                             opacity: row[6]! < p.today ? 0.45 : 1,
                           }}
                         >
+                          {b.opens && look.icon ? (
+                            <DayIcon name={look.icon} color={markInk(pt, look.color)} size={9} />
+                          ) : null}
                           <Text
                             numberOfLines={1}
-                            style={{ color: pt.ink, fontSize: 8, fontFamily: pt.sans }}
+                            style={{
+                              color: pt.ink,
+                              fontSize: 8,
+                              fontFamily: pt.sans,
+                              flexShrink: 1,
+                            }}
                           >
                             {b.opens ? b.ev.title : `… ${b.ev.title}`}
                           </Text>
@@ -451,12 +444,7 @@ export function MonthAgenda(
               {header(date, di === 0)}
               {list.map((e) => {
                 const cat = p.categories.find((c) => c.uuid === e.categoryUuid);
-                const color = eventColor(
-                  pt,
-                  e,
-                  cat,
-                  p.calendars.find((c) => c.uuid === e.calendarUuid),
-                );
+                const look = eventLook(e, p);
                 const idx = diffDays(e.date, date) + 1;
                 return (
                   <Pressable
@@ -471,15 +459,20 @@ export function MonthAgenda(
                       paddingVertical: 8,
                     }}
                   >
-                    <View
-                      style={{
-                        width: 9,
-                        height: 9,
-                        borderRadius: 5,
-                        marginTop: 5,
-                        backgroundColor: color,
-                      }}
-                    />
+                    <View style={{ width: 13, alignItems: 'center', marginTop: look.icon ? 2 : 5 }}>
+                      {look.icon ? (
+                        <DayIcon name={look.icon} color={look.color} size={15} />
+                      ) : (
+                        <View
+                          style={{
+                            width: 9,
+                            height: 9,
+                            borderRadius: 5,
+                            backgroundColor: look.color,
+                          }}
+                        />
+                      )}
+                    </View>
                     {e.allDay ? (
                       <View
                         style={{

@@ -36,6 +36,8 @@ import type { Category, Calendar } from './repo';
 import { useEventDrag } from './useEventDrag';
 import { placeRange, useGridPlace } from './useGridPlace';
 import type { WxDay, WxHour } from '@/core/account/accountApi';
+import { BandMark, DayIcon } from './DateMarks';
+import { eventLook } from './looks';
 import { LineIcon } from './PlannerIcons';
 import { osmTile, PlacePopup } from './PlaceSearch';
 import { wxHourIconName, type WxCtx } from './weather';
@@ -363,7 +365,8 @@ export function BandEvent(
   },
 ) {
   const { pt, ev } = p;
-  const color = eventColor(pt, ev, catOf(p, ev), calOf(p, ev));
+  const mark = eventLook(ev, p);
+  const color = mark.color;
   const white = isAppointment(p, ev) ? calendarBlock(pt) : null;
   const first = ev.date === p.day;
   const idx =
@@ -371,6 +374,23 @@ export function BandEvent(
       (Date.parse(`${p.day}T00:00:00Z`) - Date.parse(`${ev.date}T00:00:00Z`)) / 86_400_000,
     ) + 1;
   const showBox = ev.type === 'task' || !!ev.habitUuid;
+  // nel calendario feste, compleanni e date dei progetti hanno la loro forma; nel planner restano bianchi, con il disegno
+  if (!p.own && mark.look !== 'plain')
+    return (
+      <Pressable
+        testID={`band-${ev.uid}`}
+        accessibilityRole="button"
+        accessibilityLabel={ev.title}
+        onPress={() => p.onOpen(ev)}
+      >
+        <BandMark
+          pt={pt}
+          title={ev.title}
+          note={ev.multiday ? `${idx}/${ev.days}` : undefined}
+          look={mark}
+        />
+      </Pressable>
+    );
   return (
     <Pressable
       testID={`band-${ev.uid}`}
@@ -411,7 +431,11 @@ export function BandEvent(
       >
         {ev.title}
       </Text>
-      {white ? <LineIcon name="calendar" color={mix(color, '#000000', 0.62)} size={13} /> : null}
+      {white && mark.icon ? (
+        <DayIcon name={mark.icon} color={mix(color, '#000000', 0.7)} size={14} />
+      ) : white ? (
+        <LineIcon name="calendar" color={mix(color, '#000000', 0.62)} size={13} />
+      ) : null}
       {ev.multiday ? (
         <Text style={{ color: white?.ink2 ?? pt.ink3, fontSize: 10.5, fontWeight: '600' }}>
           {idx}/{ev.days}

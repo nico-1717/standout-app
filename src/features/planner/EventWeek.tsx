@@ -9,7 +9,8 @@ import { addDaysIso, dayOfMonth, mondayOf, weekdayOf } from './dates';
 import type { EventView } from './events';
 import { isBand } from './layout';
 import { minutesOf } from './model';
-import { eventColor } from './plannerTheme';
+import { DayIcon, dayFill, markInk, WeekMark } from './DateMarks';
+import { dayColor, eventLook, lookRank } from './looks';
 import { useDaySwipe } from './useDaySwipe';
 import { eventsOn, lanesOfWeek, type Look } from './Views';
 import { wxIconName, type WxCtx } from './weather';
@@ -57,14 +58,9 @@ export function EventWeek(
     return { events: list, ...lanesOfWeek(list, first) };
   }, [load, version, first]);
   const swipe = useDaySwipe(p.onStep);
-  const colorOf = (e: EventView) =>
-    eventColor(
-      pt,
-      e,
-      p.categories.find((c) => c.uuid === e.categoryUuid),
-      p.calendars.find((c) => c.uuid === e.calendarUuid),
-    );
-  const fill = (e: EventView) => mix(colorOf(e), pt.card, 0.5);
+  const fill = (e: EventView) => mix(eventLook(e, p).color, pt.card, 0.5);
+  /** il colore dei giorni di festa o di vacanza: prende tutta la colonna */
+  const feasts = days.map((d) => dayColor(eventsOn(events, d), p));
   // il posto delle strisce solo nelle colonne che attraversano: un viaggio di sabato non spinge giù il lunedì
   const under = days.map((_, i) =>
     lanes.reduce(
@@ -83,6 +79,7 @@ export function EventWeek(
       <View style={{ flexDirection: 'row', borderBottomWidth: 0.5, borderBottomColor: pt.hair2 }}>
         {days.map((d, i) => {
           const isToday = d === p.today;
+          const feast = feasts[i];
           const wx = p.weather?.wx.giorni[d];
           return (
             <Pressable
@@ -99,7 +96,11 @@ export function EventWeek(
                 paddingBottom: 7,
                 borderLeftWidth: i ? 0.5 : 0,
                 borderLeftColor: pt.hair,
-                backgroundColor: isToday ? pt.accentSoft : 'transparent',
+                backgroundColor: feast
+                  ? dayFill(pt, feast)
+                  : isToday
+                    ? pt.accentSoft
+                    : 'transparent',
               }}
             >
               <Text
@@ -117,7 +118,7 @@ export function EventWeek(
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 20 }}>
                 <Text
                   style={{
-                    color: isToday ? pt.accentInk : pt.ink,
+                    color: isToday ? pt.accentInk : feast ? markInk(pt, feast, 0.4) : pt.ink,
                     fontSize: 16.5,
                     fontWeight: isToday ? '700' : '500',
                     fontVariant: ['tabular-nums'],
@@ -162,7 +163,9 @@ export function EventWeek(
               .filter((e) => !(e.days > 1 && barred.has(e.uid)))
               .sort(
                 (a, b) =>
-                  Number(isBand(b)) - Number(isBand(a)) || minutesOf(a.start) - minutesOf(b.start),
+                  lookRank[eventLook(a, p).look] - lookRank[eventLook(b, p).look] ||
+                  Number(isBand(b)) - Number(isBand(a)) ||
+                  minutesOf(a.start) - minutesOf(b.start),
               );
             return (
               <Pressable
@@ -179,57 +182,84 @@ export function EventWeek(
                   paddingBottom: p.bottomPad,
                   borderLeftWidth: i ? 0.5 : 0,
                   borderLeftColor: pt.hair,
-                  backgroundColor: d === p.today ? pt.accentWash : 'transparent',
+                  backgroundColor: feasts[i]
+                    ? dayFill(pt, feasts[i]!)
+                    : d === p.today
+                      ? pt.accentWash
+                      : 'transparent',
                 }}
               >
-                {list.map((e) => (
-                  <Pressable
-                    key={e.uid}
-                    testID={`week-ev-${e.uid}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={e.allDay ? e.title : `${e.start} ${e.title}`}
-                    onPress={() => p.onOpen(e)}
-                    style={{
-                      borderRadius: 7,
-                      paddingTop: 5,
-                      paddingBottom: 6,
-                      paddingLeft: 4,
-                      paddingRight: 2,
-                      gap: 2,
-                      backgroundColor: fill(e),
-                      opacity: e.done || d < p.today ? 0.55 : 1,
-                    }}
-                  >
-                    {isBand(e) ? null : (
-                      <Text
-                        style={{
-                          color: pt.ink,
-                          opacity: 0.86,
-                          fontSize: 10.5,
-                          fontWeight: '600',
-                          fontVariant: ['tabular-nums'],
-                          fontFamily: pt.sans,
-                        }}
+                {list.map((e) => {
+                  const look = eventLook(e, p);
+                  const faded = e.done || d < p.today ? 0.55 : 1;
+                  if (look.look !== 'plain')
+                    return (
+                      <Pressable
+                        key={e.uid}
+                        testID={`week-ev-${e.uid}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={isBand(e) ? e.title : `${e.start} ${e.title}`}
+                        onPress={() => p.onOpen(e)}
+                        style={{ opacity: faded }}
                       >
-                        {e.start}
-                      </Text>
-                    )}
-                    <Text
-                      numberOfLines={5}
+                        <WeekMark
+                          pt={pt}
+                          title={e.title || t('planner.senza_titolo')}
+                          time={isBand(e) ? null : e.start}
+                          look={look}
+                          size={titleSize(e.title)}
+                        />
+                      </Pressable>
+                    );
+                  return (
+                    <Pressable
+                      key={e.uid}
+                      testID={`week-ev-${e.uid}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={e.allDay ? e.title : `${e.start} ${e.title}`}
+                      onPress={() => p.onOpen(e)}
                       style={{
-                        color: pt.ink,
-                        fontSize: titleSize(e.title),
-                        lineHeight: 13.5,
-                        fontWeight: '700',
-                        letterSpacing: -0.4,
-                        fontFamily: pt.sans,
-                        textDecorationLine: e.done ? 'line-through' : 'none',
+                        borderRadius: 7,
+                        paddingTop: 5,
+                        paddingBottom: 6,
+                        paddingLeft: 4,
+                        paddingRight: 2,
+                        gap: 2,
+                        backgroundColor: fill(e),
+                        opacity: faded,
                       }}
                     >
-                      {e.title || t('planner.senza_titolo')}
-                    </Text>
-                  </Pressable>
-                ))}
+                      {isBand(e) ? null : (
+                        <Text
+                          style={{
+                            color: pt.ink,
+                            opacity: 0.86,
+                            fontSize: 10.5,
+                            fontWeight: '600',
+                            fontVariant: ['tabular-nums'],
+                            fontFamily: pt.sans,
+                          }}
+                        >
+                          {e.start}
+                        </Text>
+                      )}
+                      <Text
+                        numberOfLines={5}
+                        style={{
+                          color: pt.ink,
+                          fontSize: titleSize(e.title),
+                          lineHeight: 13.5,
+                          fontWeight: '700',
+                          letterSpacing: -0.4,
+                          fontFamily: pt.sans,
+                          textDecorationLine: e.done ? 'line-through' : 'none',
+                        }}
+                      >
+                        {e.title || t('planner.senza_titolo')}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </Pressable>
             );
           })}
@@ -247,7 +277,9 @@ export function EventWeek(
                       left: b.col * col + (b.opens ? 2.5 : 0),
                       width: b.len * col - (b.opens ? 2.5 : 0) - (b.closes ? 2.5 : 0),
                       height: 22,
-                      justifyContent: 'center',
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 4,
                       paddingHorizontal: 5,
                       borderTopLeftRadius: b.opens ? 7 : 0,
                       borderBottomLeftRadius: b.opens ? 7 : 0,
@@ -256,9 +288,17 @@ export function EventWeek(
                       backgroundColor: fill(b.ev),
                     }}
                   >
+                    {b.opens && eventLook(b.ev, p).icon ? (
+                      <DayIcon
+                        name={eventLook(b.ev, p).icon!}
+                        color={markInk(pt, eventLook(b.ev, p).color)}
+                        size={13}
+                      />
+                    ) : null}
                     <Text
                       numberOfLines={1}
                       style={{
+                        flexShrink: 1,
                         color: pt.ink,
                         fontSize: 11,
                         fontWeight: '700',
