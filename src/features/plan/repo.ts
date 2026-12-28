@@ -693,6 +693,31 @@ export class PlanRepo {
     return { days, total, first, last, short, missing: short.reduce((n, x) => n + x.minutes, 0) };
   }
 
+  /**
+   * What is left of the old Plan page, that marked whole months on a sub-project without marking who contains it: the calendar always
+   * marks the parents too, so a day without its parent was highlighted by nobody and goes away. Only in these days: later on a project
+   * moved under another one has to keep its own (pn_togli_avanzi() on the website).
+   */
+  dropLeftovers(): boolean {
+    if (this.today() > '2026-12-31') return false;
+    const nodes = new Map(this.nodes().map((n) => [n.id, n]));
+    const painted = this.painted('0000-01-01');
+    const out: Mark[] = [];
+    for (const [id, days] of painted) {
+      const remove = [...days].filter((d) => {
+        let a = nodes.get(id)?.parent ?? null;
+        for (let guard = 0; a !== null && nodes.has(a) && guard < 30; guard++) {
+          if (!painted.get(a)?.has(d)) return true;
+          a = nodes.get(a)!.parent;
+        }
+        return false;
+      });
+      if (remove.length) out.push({ id, add: [], remove });
+    }
+    if (out.length) this.mark(out);
+    return out.length > 0;
+  }
+
   /** Evidenzia e cancella giorni (padri e figli li ha già messi chi chiama). Un giorno cancellato perde anche i suoi minuti. */
   mark(changes: Mark[]): void {
     const today = this.today();

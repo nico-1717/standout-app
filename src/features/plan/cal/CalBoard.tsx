@@ -139,8 +139,8 @@ export function MonthsDrawn({
       }
       return s;
     };
-    return drawLayers(model, quads, sel, days, { dark: c.dark, bg: c.bg });
-  }, [model, quads, sel, stroke, draft?.add, rest, extra, a, b, c.dark, c.bg]);
+    return drawLayers(model, quads, sel, days, { dark: c.dark, bg: c.bg }, !small);
+  }, [model, quads, sel, stroke, draft?.add, rest, extra, a, b, c.dark, c.bg, small]);
   const flags = useMemo(() => model.flags(sel), [model, sel]);
   const alone = useMemo(() => (sel ? NOBODY : model.alone()), [model, sel]);
   /** one month at a time: the dates are flags with their title */
@@ -152,11 +152,17 @@ export function MonthsDrawn({
   );
   const cut = useId();
   const marks = useMemo(
-    () => (small ? [] : quads.flatMap((q) => repeatMarks(model, q, view, sel, layers.lit, c.dark))),
-    [small, quads, model, view, sel, layers.lit, c.dark],
+    () =>
+      small
+        ? []
+        : quads.flatMap((q) => repeatMarks(model, q, view, sel, layers.lit, c.dark, layers.little)),
+    [small, quads, model, view, sel, layers, c.dark],
   );
   /** the numbers go up a little when something repeats */
-  const up = wide && model.repeating(sel).length ? NUMBER_UP : 0;
+  const up =
+    wide && (model.repeating(sel).length || [...layers.little.values()].some((l) => l.length))
+      ? NUMBER_UP
+      : 0;
   const height = boardHeight(quads);
   const width = Math.max(...quads.map((q) => q.x + q.w * 7));
   const z = FLAG[view];

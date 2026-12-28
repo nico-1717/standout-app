@@ -406,6 +406,7 @@ export function Row({
 export function Choice({
   testID,
   first,
+  badge,
   icon,
   iconColor,
   name,
@@ -415,6 +416,8 @@ export function Choice({
 }: {
   testID: string;
   first?: boolean;
+  /** something of its own in the place of the icon */
+  badge?: ReactNode;
   icon?: CalIcon;
   iconColor?: string;
   name: string;
@@ -440,6 +443,7 @@ export function Choice({
         opacity: pressed ? 0.6 : 1,
       })}
     >
+      {badge}
       {icon ? (
         <View
           style={{

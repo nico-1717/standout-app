@@ -9,7 +9,7 @@ import { hm, I, N, nextStep, wordColor } from '../calModel';
 import { addDays } from '../days';
 import { useCal } from './api';
 import { DatesOn, datesOn } from './DateWindow';
-import { RED, useCl } from './look';
+import { Flag, RED, useCl } from './look';
 import { Choice, Go, Head, Ic, Link, Nothing, Pill, Row, Segment, Step } from './parts';
 import { askAndroid, isoOf, noon, Picker } from './pickers';
 
@@ -292,12 +292,18 @@ export function DayWindow({ day }: { day: number }) {
 /** Up to when the ink is looked at. */
 export function UntilWindow() {
   const { model, act, words, back } = useCal();
+  const c = useCl();
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const d = model.data;
   const [y, m] = d.today.split('-').map(Number);
   const endOf = (k: number) => isoOf(new Date(y!, m! - 1 + k + 1, 0, 12));
   const chosen = d.untilChosen ? d.until : null;
+  /** the next important dates */
+  const next = [...model.titles(null)]
+    .filter(([day]) => day > model.today)
+    .sort((a, b) => a[0] - b[0])
+    .slice(0, 5);
   const put = (day: string | null) => {
     act.times((x) => ({ ...x, until: day }));
     back();
@@ -323,6 +329,17 @@ export function UntilWindow() {
           on={chosen === null}
           onPress={() => put(null)}
         />
+        {next.map(([day, e]) => (
+          <Choice
+            key={day}
+            testID={`cal-until-date-${I(day)}`}
+            badge={<Flag high={e.high} alone={e.alone} size={42} bg={c.sheet} />}
+            name={e.title}
+            sub={`${words.date(day)}, ${day - model.today === 1 ? t('cal.manca_uno') : t('cal.mancano', { n: day - model.today })}`}
+            on={chosen === I(day)}
+            onPress={() => put(I(day))}
+          />
+        ))}
         {[0, 1].map((k) => (
           <Choice
             key={k}

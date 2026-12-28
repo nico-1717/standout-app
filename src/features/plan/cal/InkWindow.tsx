@@ -27,6 +27,7 @@ const InkPen = memo(function InkPen({
   c,
   /** minutes for each point of the finger */
   scale,
+  min,
   max,
   onLive,
   onDrag,
@@ -42,6 +43,8 @@ const InkPen = memo(function InkPen({
   live: boolean;
   c: Cl;
   scale: number;
+  /** what repeats in it: it does not go under that */
+  min: number;
   max: number;
   onLive: (id: string | null) => void;
   onDrag: (id: string, minutes: number) => void;
@@ -62,7 +65,7 @@ const InkPen = memo(function InkPen({
     },
     onUpdate: (e) => {
       const m = at.minutes - e.translationY * at.scale;
-      onDrag(pen.id, Math.max(0, Math.min(at.max, Math.round(m / HOUR) * HOUR)));
+      onDrag(pen.id, Math.max(min, Math.min(at.max, Math.round(m / HOUR) * HOUR)));
     },
     onDeactivate: () => {
       setGrip(null);
@@ -132,16 +135,24 @@ export function InkWindow({ of }: { of: string | null }) {
   const draft = moving?.of === model ? moving.hours : undefined;
   const [live, setLive] = useState<string | null>(null);
 
-  const total = of ? model.left(of, draft) : model.allTime();
-  const spare = of ? total - model.leftInside(of, draft) : model.spare(draft);
   const inside = model.children(of);
+  const total = of ? model.inPen(of, draft) : model.allTime();
+  /** what repeats of the project itself: it is not for its parts */
+  const itself = of
+    ? model.pen(of).week && !model.hours(of, draft)
+      ? model.repeatedIn(of, draft) - inside.reduce((n, k) => n + model.repeatedIn(k, draft), 0)
+      : 0
+    : 0;
+  const spare = of
+    ? total - itself - inside.reduce((n, k) => n + model.inPen(k, draft), 0)
+    : model.spare(draft);
   // the ones with hours first, then the empty ones
   const list = of
     ? inside
-    : [...inside].sort((a, b) => Number(model.left(b) > 0) - Number(model.left(a) > 0));
+    : [...inside].sort((a, b) => Number(model.inPen(b) > 0) - Number(model.inPen(a) > 0));
   const h = of ? 206 : 232;
-  const most = Math.max(0, ...list.map((id) => model.left(id)));
-  const cap = of ? Math.max(60, model.left(of)) : Math.max(1800, most * 1.35);
+  const most = Math.max(0, ...list.map((id) => model.inPen(id)));
+  const cap = of ? Math.max(60, model.inPen(of)) : Math.max(1800, most * 1.35);
   const penW = Math.max(
     46,
     Math.min(
@@ -149,7 +160,6 @@ export function InkWindow({ of }: { of: string | null }) {
       (Math.min(520, width) - (of ? 152 : 164) - 6 * (list.length - 1)) / Math.max(1, list.length),
     ),
   );
-  const again = of ? 0 : model.repeated(draft);
   const even = Math.abs(spare) < 30;
   const me = of ? model.pen(of) : null;
 
@@ -169,9 +179,9 @@ export function InkWindow({ of }: { of: string | null }) {
       : t(spare < 0 ? 'cal.ink_sub_troppo' : 'cal.ink_sub');
 
   const drag = (id: string, minutes: number) => {
-    if (minutes === model.left(id, draft)) return;
+    if (minutes === model.inPen(id, draft)) return;
     if (minutes % 300 === 0) haptic.select();
-    latest.current = model.pour(id, minutes);
+    latest.current = model.fill(id, minutes);
     setMoving({ hours: latest.current, of: model });
   };
   const drop = () => {
@@ -181,22 +191,17 @@ export function InkWindow({ of }: { of: string | null }) {
     if (hours && !act.ink(hours)) setMoving(null);
   };
   const halves = () => {
-    const all = model.left(of!);
+    const all = model.inPen(of!);
     const each = Math.floor(all / list.length / 30) * 30;
     let d: InkDraft = new Map();
-    list.forEach((id, i) => (d = model.pour(id, i ? each : all - each * (list.length - 1), d)));
+    list.forEach((id, i) => (d = model.fill(id, i ? each : all - each * (list.length - 1), d)));
     act.ink(d);
   };
 
   return (
     <InkClock>
       <View testID="cal-ink">
-        <Head
-          title={title}
-          sub={sub + (again >= 60 ? ` ${t('cal.ink_ripete', { h: hoursText(again) })}` : '')}
-          button={t('cal.fatto')}
-          onButton={back}
-        />
+        <Head title={title} sub={sub} button={t('cal.fatto')} onButton={back} />
         {of ? null : (
           <Link
             testID="cal-ink-until"
@@ -277,7 +282,7 @@ export function InkWindow({ of }: { of: string | null }) {
           >
             {list.map((id) => {
               const pen = model.pen(id);
-              const m = model.left(id, draft);
+              const m = model.inPen(id, draft);
               const done = pen.hours ? pen.done : 0;
               return (
                 <InkPen
@@ -290,13 +295,16 @@ export function InkWindow({ of }: { of: string | null }) {
                   live={live === id}
                   c={c}
                   scale={cap / (h * 0.8)}
-                  max={model.left(id) + Math.max(0, spare)}
+                  min={model.repeatedIn(id, undefined, true)}
+                  max={model.inPen(id) + Math.max(0, spare)}
                   note={
-                    model.children(id).length && m
-                      ? t('cal.sue_parti')
-                      : done >= 30
-                        ? t('cal.fatte', { h: hoursText(done) })
-                        : ''
+                    m && !model.left(id, draft)
+                      ? t('cal.ogni_di')
+                      : model.children(id).length && m
+                        ? t('cal.sue_parti')
+                        : done >= 30
+                          ? t('cal.fatte', { h: hoursText(done) })
+                          : ''
                   }
                   onLive={setLive}
                   onDrag={drag}

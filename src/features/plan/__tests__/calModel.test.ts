@@ -17,6 +17,7 @@ import {
   restStrokes,
   rollFrom,
   scrollFor,
+  shareDays,
   strokeHeight,
   strokePath,
   titleLines,
@@ -214,6 +215,28 @@ describe('the ink', () => {
   });
 });
 
+describe('the days marked by the old Plan page', () => {
+  it('go away: a sub-project is never highlighted without who contains it', () => {
+    const db = memoryDb();
+    migrate(db);
+    const projects = new ProjectsRepo(db);
+    const plan = new PlanRepo(db, 7, () => new Date(2026, 11, 28, 10));
+    const polimi = projects.create({ name: 'Polimi' })!;
+    const year = projects.create({ name: '3 anno', parent: polimi })!;
+    const reti = projects.create({ name: 'Reti', parent: year })!;
+    const days = (id: string) => [...(plan.painted('2026-01-01').get(id) ?? [])].sort();
+    plan.mark([
+      { id: polimi, add: ['2027-01-04', '2027-01-05'], remove: [] },
+      { id: year, add: ['2027-01-04'], remove: [] },
+      { id: reti, add: ['2026-12-01', '2027-01-04', '2027-01-05'], remove: [] },
+    ]);
+    expect(plan.dropLeftovers()).toBe(true);
+    expect(days(reti)).toEqual(['2027-01-04']);
+    expect(days(polimi)).toHaveLength(2);
+    expect(plan.dropLeftovers()).toBe(false);
+  });
+});
+
 describe('where everything goes', () => {
   it.each([1, 2, 4, 12] as const)('%d months: every day is found under its own point', (view) => {
     const quads = layMonths(350, view, view === 12 ? MARCH - 2 : MARCH, 420);
@@ -265,6 +288,55 @@ describe('where everything goes', () => {
   it('a stroke is always the same for the same place, and different from the next', () => {
     expect(strokePath(100, 26, 3)).toBe(strokePath(100, 26, 3));
     expect(strokePath(100, 26, 3)).not.toBe(strokePath(100, 26, 4));
+  });
+
+  it('more projects on a day: from two hours up they are sheets, the others a small line', () => {
+    const { plan, projects, english, polimi, model, mark } = setup();
+    const gym = projects.create({ name: 'Gym', position: 'last' })!;
+    mark(polimi, [D(5), D(6), D(7), D(8)]);
+    mark(english, [D(5), D(6), D(7)]);
+    mark(gym, [D(6)]);
+    const on = (id: string, d: number, m: number) => plan.dayMinutes(id, I(d), m);
+    on(polimi, D(5), 150);
+    on(english, D(5), 120);
+    on(polimi, D(6), 150);
+    on(english, D(6), 119);
+    on(gym, D(6), 30);
+    on(polimi, D(7), 30);
+    on(english, D(7), 60);
+    const m = model();
+    const days = (id: string) => m.days(id, D(1), D(31));
+    const { big, little } = shareDays(m, days);
+    expect(new Set(big.get(D(5)))).toEqual(new Set([polimi, english]));
+    expect(big.get(D(6))).toEqual([polimi]);
+    expect(new Set(little.get(D(6))!.map((x) => x.pen.id))).toEqual(new Set([english, gym]));
+    expect(big.get(D(7))).toEqual([english]); // nobody gets to two hours: who has more
+    expect(big.get(D(8))).toEqual([polimi]);
+    const quads = layMonths(350, 1, MARCH, 300);
+    const look = { dark: true, bg: '#000000' };
+    const all = drawLayers(m, quads, null, days, look);
+    // the pile of the 5 (two sheets and what keeps them apart), then 6, 7 and 8
+    expect(all.strokes.filter((x) => x.color === '#000000')).toHaveLength(1);
+    expect(all.strokes).toHaveLength(6);
+    const lines = repeatMarks(m, quads[0]!, 1, null, all.lit, true, all.little);
+    expect(lines).toHaveLength(3);
+    expect(lines.every((x) => x.on && x.part === 0)).toBe(true);
+    // a preview is as before
+    expect(drawLayers(m, quads, null, days, look, false).little.size).toBe(0);
+  });
+
+  it('what repeats is in the pen, and the pen does not go under it', () => {
+    const { plan, english, model } = setup();
+    plan.saveTimes({ ...NO_TIMES, a: Array<number>(7).fill(120), until: '2030-03-13' });
+    plan.saveRepeat(english, Array<number>(7).fill(30), null, null);
+    const m = model();
+    expect(m.left(english)).toBe(0);
+    expect(m.inPen(english)).toBe(300);
+    expect(m.spare()).toBe(1200 - 300);
+    const more = m.fill(english, 480);
+    expect(m.inPen(english, more)).toBe(480); // what repeats is inside its hours
+    expect(m.spare(more)).toBe(1200 - 480);
+    expect(m.inPen(english, m.fill(english, 240))).toBe(300);
   });
 
   it('the pen taken is full, the others are pale', () => {

@@ -59,6 +59,7 @@ import { WeekWindow } from './WeekWindow';
 import { useCalWords, type CalWords } from './words';
 
 const VIEW_KEY = 'calendar.months';
+const LEFTOVERS_KEY = 'calendar.leftovers';
 const EDGE = 20;
 /** the measures of the page: today's line, the month's name, the names of the days, the line under the month */
 const TODAY_H = 66;
@@ -471,8 +472,14 @@ export function Calendar({
 
   /* every morning, and after every change, what was not done goes to the days after */
   useEffect(() => {
-    if (plan.redistribute()) changed();
-  }, [plan, version, changed]);
+    // once: the days marked by the old Plan page
+    let cleaned = false;
+    if (getState(db, LEFTOVERS_KEY) !== '1') {
+      cleaned = plan.dropLeftovers();
+      setState(db, LEFTOVERS_KEY, '1');
+    }
+    if (plan.redistribute() || cleaned) changed();
+  }, [plan, db, version, changed]);
 
   const from = Math.min(centre, thisMonth) - AROUND;
   const to = Math.max(centre, thisMonth) + 24 + AROUND;

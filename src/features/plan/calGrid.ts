@@ -87,6 +87,7 @@ export function layMonths(
 }
 
 const NONE: ReadonlySet<number> = new Set();
+const NOBODY: ReadonlyMap<number, never[]> = new Map();
 
 export const boardHeight = (quads: Quad[]) => Math.max(...quads.map(quadEnd));
 /** how high a stroke is: with one month at a time there is room for the small lines too */
@@ -418,20 +419,29 @@ export function repeatMarks(
   sel: string | null,
   lit: ReadonlySet<number>,
   dark: boolean,
+  little: ReadonlyMap<number, Little[]> = NOBODY,
 ): Mark[] {
   if (view > 2) return [];
   const one = view === 1;
   const who = model.repeating(sel);
   const out: Mark[] = [];
-  if (!who.length) return out;
+  if (!who.length && !little.size) return out;
   const first = firstOf(q.month);
   const off = dow(first);
   const A = strokeHeight(q);
   for (let i = 0; i < lengthOf(q.month); i++) {
     const d = first + i;
-    const day = who
-      .map((p) => ({ p, part: model.partDone(p, d) }))
-      .filter((x): x is { p: Pen; part: number } => x.part !== null && (one || x.part > 0))
+    const day = [
+      ...who.map((p) => ({ p, part: model.partDone(p, d), minutes: p.week![dow(d)]! })),
+      ...(little.get(d) ?? []).map(({ pen, minutes }) => {
+        const f = d > model.today || !minutes ? 0 : model.doneBy(pen.id, d) / minutes;
+        return { p: pen, part: f >= 0.9 ? 1 : f, minutes };
+      }),
+    ]
+      .filter(
+        (x): x is { p: Pen; part: number; minutes: number } =>
+          x.part !== null && (one || x.part > 0),
+      )
       .slice(0, 4);
     const n = day.length;
     if (!n) continue;
@@ -440,10 +450,10 @@ export function repeatMarks(
     const top = one ? A / 2 + 6.3 + (d === model.today ? 1 : 0) - (n > 2 ? 0.6 : 0) : A + 4.5;
     let gap = one ? (n > 3 ? 2.85 : n > 2 ? 3.3 : 4) : 2.7;
     if (one && n > 1) gap = Math.min(gap, (A - 1.5 - top) / (n - 1));
-    day.forEach(({ p, part }, r) => {
+    day.forEach(({ p, part, minutes }, r) => {
       const y = top + r * gap;
       if (y > q.h - 0.5) return;
-      const w = Math.max(8, Math.min(24, 2.71 * Math.sqrt(p.week![dow(d)]!))) * (one ? 1 : 0.85);
+      const w = Math.max(8, Math.min(24, 2.71 * Math.sqrt(minutes))) * (one ? 1 : 0.85);
       out.push({
         x: q.x + (((i + off) % 7) + 0.5) * q.w - w / 2,
         y: start + y,
@@ -470,7 +480,14 @@ export interface Thin {
   h: number;
   color: string;
 }
+/** A project with less than two hours on a day shared with others: a small line, not a stroke. */
+export interface Little {
+  pen: Pen;
+  minutes: number;
+}
 export interface Layers {
+  /** the small lines of the days with more projects */
+  little: ReadonlyMap<number, Little[]>;
   strokes: Stroke[];
   thin: Thin[];
   /** the days under a full stroke: their number is white */
@@ -481,12 +498,44 @@ export interface Layers {
  * The strokes of a page. With a pen taken: its days full, its brothers and the one above dim, its parts as thin lines. With none: the
  * main projects, the most important first, and who shares a day as a thin line.
  */
+/** On a shared day a project needs this much to be a sheet of its own. */
+const TWO_HOURS = 120;
+/**
+ * More projects highlighted on the same day: the ones with at least two hours are sheets one over the other (three at most), the others
+ * a small line under the number. One alone is always coloured; if nobody gets to two hours the one with more is. (disposti() on the website)
+ */
+export function shareDays(
+  model: CalModel,
+  days: (id: string) => ReadonlySet<number>,
+): { big: Map<number, string[]>; little: Map<number, Little[]> } {
+  const all = new Map<number, string[]>();
+  for (const id of model.inOrder(model.roots()))
+    for (const d of days(id)) all.set(d, [...(all.get(d) ?? []), id]);
+  const little = new Map<number, Little[]>();
+  for (const [d, ids] of all) {
+    if (ids.length === 1) continue;
+    const m = new Map(ids.map((id) => [id, model.minutesFor(id, d)]));
+    let big = ids.filter((id) => m.get(id)! >= TWO_HOURS).slice(0, 3);
+    if (!big.length) big = [ids.reduce((a, b) => (m.get(b)! > m.get(a)! ? b : a))];
+    all.set(d, big);
+    little.set(
+      d,
+      ids
+        .filter((id) => !big.includes(id))
+        .map((id) => ({ pen: model.pen(id), minutes: m.get(id)! })),
+    );
+  }
+  return { big: all, little };
+}
+
 export function drawLayers(
   model: CalModel,
   quads: Quad[],
   sel: string | null,
   days: (id: string) => ReadonlySet<number>,
   look: { dark: boolean; bg: string },
+  /** false = a preview: only strokes, and who shares a day as a thin line */
+  sheets = true,
 ): Layers {
   const strokes: Stroke[] = [];
   const thin: Thin[] = [];
@@ -538,6 +587,39 @@ export function drawLayers(
     }
   };
 
+  if (!sel && sheets) {
+    const { big: sheet, little } = shareDays(model, days);
+    // the days in a row with the same projects are one pile: each sheet comes out of the one above, below and on the side
+    const piles = new Map<string, Set<number>>();
+    for (const [d, ids] of sheet) {
+      const k = ids.join();
+      piles.set(k, (piles.get(k) ?? new Set()).add(d));
+      lit.add(d);
+    }
+    for (const [k, set] of piles) {
+      const ids = k.split(',');
+      for (const q of quads) {
+        const h = strokeHeight(q);
+        const dy = Math.min(5, (q.h - h - 1) / 2);
+        const dx = dy * 0.9;
+        const g = q.w > 30 ? 2.5 : 1.2;
+        for (const [r, c, n] of runs(set, q))
+          for (let i = ids.length - 1; i >= 0; i--) {
+            const d = strokePath(
+              n * q.w - 2 * g - dx * (ids.length - 1),
+              h,
+              r * 7 + c + n * 31 + q.month,
+              { x: q.x + c * q.w + g + dx * i, y: rowY(q, r) + 1 + dy * i },
+            );
+            const edge = strokeEdge(h);
+            // a thin line of the page keeps it apart from the one behind
+            if (i < ids.length - 1) strokes.push({ d, color: look.bg, edge: edge + dy * 0.6 });
+            strokes.push({ d, color: strokeColor(model.pen(ids[i]!).color), edge });
+          }
+      }
+    }
+    return { strokes, thin, lit, little };
+  }
   if (sel) {
     const mine = days(sel);
     const taken = new Set(mine);
@@ -572,7 +654,7 @@ export function drawLayers(
     }
     lines(below);
   }
-  return { strokes, thin, lit };
+  return { strokes, thin, lit, little: NOBODY };
 }
 
 /* ---------------- the pens at the bottom ---------------- */

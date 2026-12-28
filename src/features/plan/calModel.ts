@@ -259,7 +259,7 @@ export class CalModel {
     const mine = id ? new Set(this.branch(id)) : null;
     return [...this.pens.values()].filter((p) => p.week && (!mine || mine.has(p.id)));
   }
-  private doneBy(id: string, d: number): number {
+  doneBy(id: string, d: number): number {
     const day = this.data.done.get(I(d));
     return day ? this.branch(id).reduce((n, x) => n + (day.get(x) ?? 0), 0) : 0;
   }
@@ -368,6 +368,37 @@ export class CalModel {
         if (d !== p.skip && !this.rest.has(d)) n += p.week[dow(d)]!;
     }
     return n;
+  }
+  /** What repeats inside a project, up to that day; `free` = as if no hours had been given by hand. */
+  repeatedIn(id: string, draft?: InkDraft, free = false): number {
+    if (!free && this.hours(id, draft)) return 0;
+    const p = this.pen(id);
+    let n = 0;
+    if (p.week)
+      for (let d = this.today; d <= Math.min(this.until, p.until ?? this.until); d++)
+        if (d !== p.skip && !this.rest.has(d)) n += p.week[dow(d)]!;
+    return this.children(id).reduce((a, k) => a + this.repeatedIn(k, draft, free), n);
+  }
+  /** The ink seen in a pen: its hours and what repeats in it. It never goes under what repeats. */
+  inPen(id: string, draft?: InkDraft): number {
+    return this.left(id, draft) + this.repeatedIn(id, draft);
+  }
+  fill(id: string, minutes: number, draft?: InkDraft): Map<string, number> {
+    return this.pour(id, minutes <= this.repeatedIn(id, undefined, true) ? 0 : minutes, draft);
+  }
+  /** What goes to a project on a day (with what is inside it), without what repeats: the plan, or what was done if it is more. */
+  minutesFor(id: string, d: number): number {
+    const plan = this.data.plan.get(I(d));
+    const done = this.data.done.get(I(d));
+    let a = 0;
+    let b = 0;
+    for (const x of this.branch(id)) {
+      const p = this.pen(x);
+      if (p.week && !p.hours) continue;
+      a += plan?.get(x) ?? 0;
+      b += done?.get(x) ?? 0;
+    }
+    return d > this.today ? a : Math.max(a, b);
   }
   /** What is left of the time; under zero = too many hours. */
   spare(draft?: InkDraft): number {
