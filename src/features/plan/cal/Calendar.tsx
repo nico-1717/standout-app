@@ -933,7 +933,7 @@ export function Calendar({
             glasses
               ? {
                   backgroundColor: c.bg,
-                  borderWidth: 1,
+                  borderWidth: c.dark ? 1 : 0,
                   borderBottomWidth: 0,
                   borderColor: c.line,
                 }
@@ -942,82 +942,86 @@ export function Calendar({
         >
           {/* inside a window the gestures need their own root */}
           <GestureHandlerRootView style={{ flexGrow: 0, flexShrink: 1 }}>
-            {pages.map((p, i) => {
-              const over = i === pages.length - 1;
-              if (p.kind === 'week')
-                // over the month, which can still be seen behind it
+            <View style={{ flexShrink: 1 }}>
+              {pages.map((p, i) => {
+                const over = i === pages.length - 1;
+                if (p.kind === 'week')
+                  // over the month, which can still be seen behind it
+                  return (
+                    <View
+                      key={`${i}-week`}
+                      style={{ position: 'absolute', left: 0, right: 0, top: -14, bottom: 0 }}
+                    >
+                      <Pressable
+                        testID="cal-week-out"
+                        accessibilityRole="button"
+                        accessibilityLabel={t('comune.chiudi')}
+                        onPress={api.back}
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          right: 0,
+                          top: 0,
+                          bottom: -insets.bottom,
+                          borderTopLeftRadius: 30,
+                          borderTopRightRadius: 30,
+                          backgroundColor: 'rgba(0,0,0,.6)',
+                        }}
+                      />
+                      <Reanimated.View
+                        entering={SlideInDown.duration(280)}
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          right: 0,
+                          bottom: -insets.bottom,
+                          paddingTop: 24,
+                          paddingHorizontal: EDGE,
+                          paddingBottom: insets.bottom + 16,
+                          borderTopLeftRadius: 30,
+                          borderTopRightRadius: 30,
+                          backgroundColor: c.sheet,
+                        }}
+                      >
+                        <Window page={p} top={over} />
+                      </Reanimated.View>
+                    </View>
+                  );
+                const seen = over || pages[i + 1]?.kind === 'week';
                 return (
                   <View
-                    key={`${i}-week`}
-                    style={{ position: 'absolute', left: 0, right: 0, top: -14, bottom: 0 }}
+                    // a window stays as it was while another one is over it
+                    key={`${i}-${p.kind}-${p.kind === 'ink' ? p.of : ''}`}
+                    style={seen ? { flexShrink: 1 } : { display: 'none' }}
+                    accessibilityElementsHidden={!over}
+                    importantForAccessibility={over ? 'auto' : 'no-hide-descendants'}
                   >
-                    <Pressable
-                      testID="cal-week-out"
-                      accessibilityRole="button"
-                      accessibilityLabel={t('comune.chiudi')}
-                      onPress={api.back}
-                      style={{
-                        position: 'absolute',
-                        left: 0,
-                        right: 0,
-                        top: 0,
-                        bottom: -insets.bottom,
-                        borderTopLeftRadius: 30,
-                        borderTopRightRadius: 30,
-                        backgroundColor: 'rgba(0,0,0,.6)',
-                      }}
-                    />
-                    <Reanimated.View
-                      entering={SlideInDown.duration(280)}
-                      style={{
-                        position: 'absolute',
-                        left: 0,
-                        right: 0,
-                        bottom: -insets.bottom,
-                        paddingTop: 24,
-                        paddingHorizontal: EDGE,
-                        paddingBottom: insets.bottom + 16,
-                        borderTopLeftRadius: 30,
-                        borderTopRightRadius: 30,
-                        backgroundColor: c.sheet,
-                      }}
-                    >
-                      <Window page={p} top={over} />
-                    </Reanimated.View>
+                    {p.kind === 'pick' ? (
+                      <View
+                        style={{ height: screen * 0.78, paddingTop: 4, paddingHorizontal: EDGE }}
+                      >
+                        <Window page={p} top={over} />
+                      </View>
+                    ) : (
+                      <ScrollView
+                        // the glasses are filled up and down: the window stays still
+                        bounces={p.kind !== 'free'}
+                        showsVerticalScrollIndicator={false}
+                        keyboardShouldPersistTaps="handled"
+                        automaticallyAdjustKeyboardInsets={false}
+                        contentContainerStyle={{
+                          paddingTop: 14,
+                          paddingHorizontal: EDGE,
+                          paddingBottom: 24,
+                        }}
+                      >
+                        <Window page={p} top={over} />
+                      </ScrollView>
+                    )}
                   </View>
                 );
-              const seen = over || pages[i + 1]?.kind === 'week';
-              return (
-                <View
-                  // a window stays as it was while another one is over it
-                  key={`${i}-${p.kind}-${p.kind === 'ink' ? p.of : ''}`}
-                  style={seen ? { flexShrink: 1 } : { display: 'none' }}
-                  accessibilityElementsHidden={!over}
-                  importantForAccessibility={over ? 'auto' : 'no-hide-descendants'}
-                >
-                  {p.kind === 'pick' ? (
-                    <View style={{ height: screen * 0.78, paddingTop: 4, paddingHorizontal: EDGE }}>
-                      <Window page={p} top={over} />
-                    </View>
-                  ) : (
-                    <ScrollView
-                      // the glasses are filled up and down: the window stays still
-                      bounces={p.kind !== 'free'}
-                      showsVerticalScrollIndicator={false}
-                      keyboardShouldPersistTaps="handled"
-                      automaticallyAdjustKeyboardInsets={false}
-                      contentContainerStyle={{
-                        paddingTop: 14,
-                        paddingHorizontal: EDGE,
-                        paddingBottom: 24,
-                      }}
-                    >
-                      <Window page={p} top={over} />
-                    </ScrollView>
-                  )}
-                </View>
-              );
-            })}
+              })}
+            </View>
           </GestureHandlerRootView>
           {toast.node}
         </LowSheet>

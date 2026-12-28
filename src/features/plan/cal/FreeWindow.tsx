@@ -62,7 +62,7 @@ const Glass = memo(function Glass(p: {
 }) {
   const { c, water, level } = p;
   const wet = useAnimatedStyle(() => ({ height: withTiming(level, { duration: 160 }) }), [level]);
-  const over = p.own && level > p.h - 15;
+  const over = p.own && level > p.h - 7;
   return (
     <View
       testID={`cal-glass-${p.n}`}
