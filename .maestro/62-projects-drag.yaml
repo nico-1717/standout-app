@@ -25,8 +25,6 @@ name: The sub-projects carried with a finger, the history of a project from «st
 - pressKey: Enter
 - inputText: Five
 - pressKey: Enter
-- hideKeyboard:
-    optional: true
 - tapOn:
     text: Sub-projects
 - waitForAnimationToEnd
@@ -34,16 +32,25 @@ name: The sub-projects carried with a finger, the history of a project from «st
 # very slowly: for the first third of a second the finger is almost still, so the row comes off, then it carries it
 - startRecording: 91-drag
 - swipe:
-    from:
-      text: Four
-    direction: UP
-    duration: 25000
+    start: 35%, 68%
+    end: 35%, 52%
+    duration: 8000
 - waitForAnimationToEnd
 - takeScreenshot: 92-moved
 - tapOn:
     id: sub-notice-undo
 - waitForAnimationToEnd
 - takeScreenshot: 93-undone
+# a little to the right while it goes up: inside the one above
+- swipe:
+    start: 35%, 68%
+    end: 46%, 53%
+    duration: 8000
+- waitForAnimationToEnd
+- takeScreenshot: 93-inside
+- tapOn:
+    id: sub-notice-undo
+- waitForAnimationToEnd
 - stopRecording
 # «Drag to reorder»: the three lines carry the row at once
 - tapOn:
@@ -54,11 +61,9 @@ name: The sub-projects carried with a finger, the history of a project from «st
 - takeScreenshot: 98-reorder
 - startRecording: 99-grip
 - swipe:
-    from:
-      id: 'sub-grip-.*'
-      index: 3
-    direction: UP
-    duration: 6000
+    start: 92%, 68%
+    end: 92%, 52%
+    duration: 5000
 - waitForAnimationToEnd
 - takeScreenshot: 99-grip-moved
 - stopRecording
