@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { useReducedMotion } from 'react-native-reanimated';
+import Reanimated, { SlideInDown, useReducedMotion } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
@@ -45,6 +45,7 @@ import { CalBoard } from './CalBoard';
 import { DateWindow, DeadlineWindow } from './DateWindow';
 import { DayWindow, PriorityWindow, TodayWindow, UntilWindow } from './DayWindows';
 import { ForMeWindow } from './ForMe';
+import { FreeWindow } from './FreeWindow';
 import { Bottle, InkClock } from './Ink';
 import { InkWindow } from './InkWindow';
 import { useCl } from './look';
@@ -54,14 +55,14 @@ import { Pens, TRAY_H } from './Pens';
 import { PickWindow } from './PickWindow';
 import { strokeOf, type StrokeDraft } from './strokeOf';
 import { TimelineWindow } from './Timeline';
-import { TimeWindow } from './TimeWindow';
+import { WeekWindow } from './WeekWindow';
 import { useCalWords, type CalWords } from './words';
 
 const VIEW_KEY = 'calendar.months';
 const EDGE = 20;
 /** the measures of the page: today's line, the month's name, the names of the days, the line under the month */
 const TODAY_H = 66;
-const TITLE_H = 50;
+const TITLE_H = 60;
 const DAYS_H = 32;
 /** the line over the pens: the pen taken, undo, the bottle */
 const INFO_H = 71;
@@ -92,8 +93,10 @@ function Window({ page, top }: { page: CalPage; top: boolean }) {
       return <InkWindow of={page.of} />;
     case 'until':
       return <UntilWindow />;
-    case 'time':
-      return <TimeWindow />;
+    case 'free':
+      return <FreeWindow month={page.month ?? 0} />;
+    case 'week':
+      return <WeekWindow month={page.month} />;
     case 'overview':
       return <OverviewWindow />;
     case 'timeline':
@@ -243,18 +246,23 @@ function pencilText(
 function MonthBar({
   name,
   year,
+  free,
   view,
   still,
   onView,
   onOpen,
+  onFree,
 }: {
   name: string;
   /** null = there is no room for it */
   year: number | null;
+  /** the free hours left in the months seen: the way in to change them; null = they are over */
+  free: string | null;
   view: MonthsSeen;
   still?: boolean;
   onView: (v: MonthsSeen) => void;
   onOpen: (page: 'overview' | 'timeline') => void;
+  onFree: () => void;
 }) {
   const c = useCl();
   const { t } = useTranslation();
@@ -269,22 +277,49 @@ function MonthBar({
         paddingTop: 4,
       }}
     >
-      <Text
-        testID={id('month')}
-        accessibilityRole="header"
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.65}
-        style={{ flex: 1, color: c.t, fontSize: 29, fontWeight: '800', letterSpacing: -1.45 }}
-      >
-        {name}
-        {year !== null ? (
-          <Text style={{ color: c.t3, fontSize: 16, fontWeight: '500', letterSpacing: -0.3 }}>
-            {' '}
-            {year}
-          </Text>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text
+          testID={id('month')}
+          accessibilityRole="header"
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.65}
+          style={{ color: c.t, fontSize: 29, fontWeight: '800', letterSpacing: -1.45 }}
+        >
+          {name}
+          {year !== null ? (
+            <Text style={{ color: c.t3, fontSize: 16, fontWeight: '500', letterSpacing: -0.3 }}>
+              {' '}
+              {year}
+            </Text>
+          ) : null}
+        </Text>
+        {free !== null ? (
+          <Pressable
+            testID={id('free')}
+            accessibilityRole="button"
+            hitSlop={{ top: 8, bottom: 12, right: 16 }}
+            onPress={onFree}
+            style={({ pressed }) => ({
+              alignSelf: 'flex-start',
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 2,
+              height: 18,
+              marginTop: -3,
+              opacity: pressed ? 0.5 : 1,
+            })}
+          >
+            <Text
+              maxFontSizeMultiplier={1.1}
+              style={{ color: c.link, fontSize: 13.5, fontWeight: '700' }}
+            >
+              {free}
+            </Text>
+            <Ic name="right" size={13} width={2.8} color={c.link} />
+          </Pressable>
         ) : null}
-      </Text>
+      </View>
       <View
         accessibilityLabel={t('cal.mesi')}
         style={{ flexDirection: 'row', padding: 2, borderRadius: 18, backgroundColor: c.soft }}
@@ -659,9 +694,22 @@ export function Calendar({
   const spare = model.spare();
   const all = model.allTime();
 
+  /** the free hours are on the page's own colour */
+  const glasses = ['free', 'week'].includes(pages.at(-1)?.kind ?? '');
+
   const bar = {
     name,
     year: view === 1 && name.length * 15 + 46 <= nameRoom ? year : null,
+    free:
+      firstOf(month + view) > model.today
+        ? t('cal.ore_l', {
+            h: hoursText(model.freeBetween(firstOf(month), firstOf(month + view) - 1)),
+          })
+        : null,
+    onFree: () => {
+      haptic.tap();
+      api.open({ kind: 'free', month });
+    },
     view,
     onView: (v: MonthsSeen) => seeMonths(v),
     onOpen: (kind: 'overview' | 'timeline') => {
@@ -881,16 +929,71 @@ export function Calendar({
           label={t('cal.calendario')}
           least={pages.some((p) => p.kind === 'pick') ? screen * 0.78 : undefined}
           onClose={api.close}
+          style={
+            glasses
+              ? {
+                  backgroundColor: c.bg,
+                  borderWidth: 1,
+                  borderBottomWidth: 0,
+                  borderColor: c.line,
+                }
+              : undefined
+          }
         >
           {/* inside a window the gestures need their own root */}
           <GestureHandlerRootView style={{ flexGrow: 0, flexShrink: 1 }}>
             {pages.map((p, i) => {
               const over = i === pages.length - 1;
+              if (p.kind === 'week')
+                // over the month, which can still be seen behind it
+                return (
+                  <View
+                    key={`${i}-week`}
+                    style={{ position: 'absolute', left: 0, right: 0, top: -14, bottom: 0 }}
+                  >
+                    <Pressable
+                      testID="cal-week-out"
+                      accessibilityRole="button"
+                      accessibilityLabel={t('comune.chiudi')}
+                      onPress={api.back}
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        bottom: -insets.bottom,
+                        borderTopLeftRadius: 30,
+                        borderTopRightRadius: 30,
+                        backgroundColor: 'rgba(0,0,0,.6)',
+                      }}
+                    />
+                    <Reanimated.View
+                      entering={SlideInDown.duration(280)}
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        bottom: -insets.bottom,
+                        paddingTop: 24,
+                        paddingHorizontal: EDGE,
+                        paddingBottom: insets.bottom + 16,
+                        borderTopLeftRadius: 30,
+                        borderTopRightRadius: 30,
+                        backgroundColor: c.sheet,
+                      }}
+                    >
+                      <Window page={p} top={over} />
+                    </Reanimated.View>
+                  </View>
+                );
+              const seen = over || pages[i + 1]?.kind === 'week';
               return (
                 <View
                   // a window stays as it was while another one is over it
                   key={`${i}-${p.kind}-${p.kind === 'ink' ? p.of : ''}`}
-                  style={over ? { flexShrink: 1 } : { display: 'none' }}
+                  style={seen ? { flexShrink: 1 } : { display: 'none' }}
+                  accessibilityElementsHidden={!over}
+                  importantForAccessibility={over ? 'auto' : 'no-hide-descendants'}
                 >
                   {p.kind === 'pick' ? (
                     <View style={{ height: screen * 0.78, paddingTop: 4, paddingHorizontal: EDGE }}>
@@ -898,6 +1001,8 @@ export function Calendar({
                     </View>
                   ) : (
                     <ScrollView
+                      // the glasses are filled up and down: the window stays still
+                      bounces={p.kind !== 'free'}
                       showsVerticalScrollIndicator={false}
                       keyboardShouldPersistTaps="handled"
                       automaticallyAdjustKeyboardInsets={false}

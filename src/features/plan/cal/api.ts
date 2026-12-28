@@ -39,6 +39,8 @@ export interface CalActions {
   times: (change: (t: StudyTimes) => StudyTimes) => void;
   /** the free minutes of one day; null = as always */
   free: (d: number, minutes: number | null) => void;
+  /** the same for more days together */
+  freeDays: (days: [d: number, minutes: number | null][]) => void;
   /** the minutes of a project on a day, by hand; null = the count makes them again */
   minutes: (id: string, d: number, minutes: number | null) => void;
   priority: (id: string, prio: Priority) => void;
@@ -116,6 +118,14 @@ export function useCalActions(repos: CalRepos, model: CalModel, changed: () => v
         const now = change({ ...NO_TIMES, ...old });
         remember(() => plan.saveTimes(old));
         plan.saveTimes(now);
+        done();
+      },
+      freeDays: (days) => {
+        const l = days.filter(([d]) => d >= model.today);
+        if (!l.length) return;
+        const { overrides } = model.data.settings;
+        remember(() => plan.saveFreeDays(l.map(([d]) => [I(d), overrides[I(d)] ?? null])));
+        plan.saveFreeDays(l.map(([d, m]) => [I(d), m]));
         done();
       },
       free: (d, minutes) => {
@@ -206,7 +216,9 @@ export type CalPage =
   | { kind: 'date'; day: number; project: string | null; event?: CalEvent; only?: boolean }
   | { kind: 'ink'; of: string | null }
   | { kind: 'until' }
-  | { kind: 'time' }
+  /** the free hours of a month (this one if it is not said), and the usual week over them */
+  | { kind: 'free'; month?: number }
+  | { kind: 'week'; month: number }
   | { kind: 'overview' }
   | { kind: 'timeline' }
   | { kind: 'deadline'; id: string; which: 'due' | 'target' }

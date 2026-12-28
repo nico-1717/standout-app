@@ -297,6 +297,17 @@ export class CalModel {
     if (x !== undefined) return x;
     return Math.max(0, this.weekAt(d)[dow(d)]! - this.busyOn(d));
   }
+  /** What a day would have with the usual week, if it had not been changed by hand. */
+  usualOn(d: number): number {
+    return Math.max(0, this.weekAt(d, this.times, 'w')[dow(d)]! - this.busyOn(d));
+  }
+  /** The free minutes between two days, from today on; of today, what is left. */
+  freeBetween(a: number, b: number): number {
+    let n = 0;
+    for (let d = Math.max(a, this.today); d <= b; d++)
+      n += d === this.today ? Math.max(0, this.freeOn(d) - this.doneOn(d)) : this.freeOn(d);
+    return n;
+  }
   busyOn(d: number): number {
     return this.data.busy.get(I(d)) ?? 0;
   }
@@ -307,10 +318,7 @@ export class CalModel {
   }
   /** All the time there is, from today up to where the ink is looked at. */
   allTime(): number {
-    let n = 0;
-    for (let d = this.today; d <= this.until; d++)
-      n += d === this.today ? Math.max(0, this.freeOn(d) - this.doneOn(d)) : this.freeOn(d);
-    return n;
+    return this.freeBetween(this.today, this.until);
   }
 
   /* ---------------- the ink ---------------- */

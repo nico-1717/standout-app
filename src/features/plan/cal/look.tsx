@@ -50,6 +50,36 @@ export function useCl(): Cl {
   );
 }
 
+/** The water of the free hours: full = a day changed by hand, pale = one of the usual week. */
+export interface Water {
+  glass: string;
+  full: string;
+  fullTop: string;
+  pale: string;
+  paleTop: string;
+  paleText: string;
+  moon: string;
+}
+const DEEP: Water = {
+  glass: '#1B1B1F',
+  full: '#0F7FA8',
+  fullTop: '#63CDFF',
+  pale: '#27495C',
+  paleTop: '#4A7C94',
+  paleText: '#CFE2EC',
+  moon: '#FFE08A',
+};
+const CLEAR: Water = {
+  glass: '#EDEDF1',
+  full: '#0B7AA3',
+  fullTop: '#53C3EF',
+  pale: '#C9E3F0',
+  paleTop: '#86BFDB',
+  paleText: '#24566E',
+  moon: '#6E6A9E',
+};
+export const waterOf = (dark: boolean) => (dark ? DEEP : CLEAR);
+
 /** Red and yellow: a deadline or a very important date, a target or an important one. */
 export const RED = '#FF453A';
 export const YELLOW = '#E0A800';

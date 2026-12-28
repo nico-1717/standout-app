@@ -245,7 +245,7 @@ export function InkWindow({ of }: { of: string | null }) {
             <Pressable
               testID="cal-ink-time"
               accessibilityRole="button"
-              onPress={() => open({ kind: 'time' })}
+              onPress={() => open({ kind: 'free' })}
               style={{ alignItems: 'center', gap: 2 }}
             >
               <Bottle
@@ -346,7 +346,7 @@ export function InkWindow({ of }: { of: string | null }) {
               icon="clock"
               name={t('cal.piu_tempo')}
               sub={t('cal.piu_tempo_s')}
-              onPress={() => open({ kind: 'time' })}
+              onPress={() => open({ kind: 'free' })}
             />
           </View>
         ) : null}

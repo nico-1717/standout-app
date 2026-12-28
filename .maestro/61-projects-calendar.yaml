@@ -69,7 +69,7 @@ name: The calendar of the projects, a pen over the days, the ink and the windows
 - waitForAnimationToEnd
 - swipe:
     from:
-      id: cal-time-2
+      id: cal-glass-15
     direction: RIGHT
     duration: 900
 - waitForAnimationToEnd

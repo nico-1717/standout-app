@@ -452,6 +452,66 @@ describe('the calendar of the projects', () => {
     expect(screen.queryByTestId('cal-today')).toBeNull();
   });
 
+  test('the free hours: a day, the ones beside it, and more days together', async () => {
+    const { plan, planner } = setup();
+    planner.create({ title: 'Exam', date: day(14), allDay: true, importance: 'highest' });
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    // from today (Monday 4) on: 20 working days of 2h (the exam takes one), 4 Saturdays of 1h
+    expect(screen.getByTestId('cal-free')).toHaveTextContent('42h free');
+    await press('cal-free');
+    const free = () => plan.settings().overrides;
+    /** the last gesture made with the glasses on the screen */
+    const pan = () => mockPans.findLast((p) => String(p.onBegin).includes('menu'))!;
+    const H = 71;
+    const at = (d: number, up = 0) => {
+      const i = d - 1 + 4;
+      return { x: ((i % 7) + 0.5) * (580 / 7), y: (Math.floor(i / 7) + 0.5) * (H + 11) - up };
+    };
+    const move = async (from: { x: number; y: number }, ...to: { x: number; y: number }[]) => {
+      await act(async () => pan().onBegin!(from));
+      for (const p of to) await act(async () => pan().onUpdate!(p));
+      if (to.length) expect(screen.queryByTestId('cal-free-bubble')).toBeTruthy();
+      await act(async () => pan().onFinalize!({}));
+    };
+    // up by two hours: 6h are the whole glass. Then sideways: the next day gets the same
+    await move(at(6), at(6, 8), at(6, 8 + (H * 2) / 6));
+    expect(free()).toEqual({ [day(6)]: 240 });
+    await move(at(6), at(6, 8), at(7, 8));
+    expect(free()).toEqual({ [day(6)]: 240, [day(7)]: 240 });
+    expect(screen.getByTestId('cal-free-total')).toHaveTextContent('46h free');
+
+    // a tap: back to the usual, a rest day
+    await move(at(6));
+    expect(screen.getByTestId('cal-free-back')).toHaveTextContent('Back to 2h');
+    await press('cal-free-back');
+    expect(free()).toEqual({ [day(7)]: 240 });
+    await move(at(6));
+    expect(screen.queryByTestId('cal-free-back')).toBeNull();
+    await press('cal-free-rest');
+    expect(free()).toEqual({ [day(6)]: 0, [day(7)]: 240 });
+
+    // more days: from the menu, with a tap, and a whole column; the buttons and the finger move them all
+    await move(at(12));
+    await press('cal-free-more');
+    await move(at(13));
+    expect(screen.getByTestId('cal-free-picked')).toHaveTextContent('2 days4h');
+    await press('cal-free-plus');
+    expect(free()).toMatchObject({ [day(12)]: 150, [day(13)]: 150 });
+    await move(at(12), at(12, 8), at(12, 8 + H / 6));
+    expect(free()).toMatchObject({ [day(12)]: 210, [day(13)]: 210, [day(7)]: 240 });
+    await press('cal-free-column-4');
+    expect(screen.getByTestId('cal-free-picked')).toHaveTextContent(/^6 days/);
+    await press('cal-free-off');
+    expect(free()).toMatchObject({ [day(8)]: 0, [day(12)]: 0, [day(29)]: 0 });
+    await press('cal-free-usual');
+    expect(free()).toEqual({ [day(6)]: 0, [day(7)]: 240 });
+    await press('cal-free-stop');
+    await press('cal-sheet-done');
+    await press('cal-undo');
+    expect(free()).toMatchObject({ [day(12)]: 0 });
+  });
+
   test('the ink: a pen is filled, the time of a week is changed, until when', async () => {
     const { projects, plan } = setup();
     const p = projects.create({ name: 'Fisica' })!;
@@ -465,17 +525,19 @@ describe('the calendar of the projects', () => {
     expect(plan.goals().get(p)!.minutes).toBe(180);
 
     await press('cal-ink-time');
-    await fireEvent(screen.getByTestId('cal-time-0'), 'accessibilityAction', {
+    await press('cal-free-week');
+    await fireEvent(screen.getByTestId('cal-week-0'), 'accessibilityAction', {
       nativeEvent: { actionName: 'decrement' },
     });
     expect(plan.settings().times.a![0]).toBe(105);
-    await press('cal-time-mode-w');
-    await fireEvent(screen.getByTestId('cal-time-1'), 'accessibilityAction', {
+    await press('cal-week-mode-m');
+    await fireEvent(screen.getByTestId('cal-week-1'), 'accessibilityAction', {
       nativeEvent: { actionName: 'increment' },
     });
-    expect(plan.settings().times.w[day(4)]).toEqual([105, 135, 120, 120, 120, 60, 0]);
-    await press('cal-time-usual');
-    expect(plan.settings().times.w).toEqual({});
+    expect(plan.settings().times.m['2030-03']).toEqual([105, 135, 120, 120, 120, 60, 0]);
+    await press('cal-week-usual');
+    expect(plan.settings().times.m).toEqual({});
+    await press('cal-week-out');
   });
 
   test('«for me»: the days it would highlight, kept with one tap and undone with another', async () => {
@@ -504,7 +566,7 @@ describe('the calendar of the projects', () => {
     await press('cal-pen-*me');
     expect(screen.getByText(/short/)).toBeTruthy();
     await press('cal-forme-time');
-    expect(screen.getByText('How much can you study?')).toBeTruthy();
+    expect(screen.getByTestId('cal-free-window')).toBeTruthy();
   });
 
   test('inside a project: its pen is already the first, and only its things are there', async () => {

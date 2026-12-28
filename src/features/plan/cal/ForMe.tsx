@@ -109,7 +109,7 @@ export function ForMeWindow({ top }: { top: boolean }) {
             icon="clock"
             name={t('cal.pm_tempo')}
             sub={t('cal.pm_tempo_s')}
-            onPress={() => open({ kind: 'time' })}
+            onPress={() => open({ kind: 'free' })}
           />
           {who.end !== null ? (
             <Choice
