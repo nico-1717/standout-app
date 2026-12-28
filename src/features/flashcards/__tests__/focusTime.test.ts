@@ -203,6 +203,26 @@ describe('decks always have a project', () => {
     expect(decksWithoutProject(s.db, s.game)).toEqual([{ uuid: s.b, name: 'Networks' }]);
   });
 
+  test('an old game: the time the website wrote stays as it is, only the project is given', () => {
+    const s = setup();
+    s.play(20000);
+    // the website does not believe an old stretch with a long pause inside, and it wrote less
+    s.db.run('UPDATE pomodoro_sessions SET duration_seconds = 900 WHERE mode = 2');
+    // the oldest games have no order and no chosen decks: only the answers
+    const cards = s.db.all<{ uuid: string }>('SELECT uuid FROM fc_study_cards ORDER BY uuid');
+    s.db.run('DELETE FROM fc_study_sequence');
+    s.db.run('DELETE FROM fc_study_game_decks');
+    s.db.run('DELETE FROM fc_study_plays');
+    s.db.run('INSERT INTO fc_study_plays (uuid, game_uuid, card_uuid) VALUES (?, ?, ?)', [
+      'p1',
+      s.game,
+      cards[0]!.uuid,
+    ]);
+    const p = linkDeckInto(s, s.root, s.polimi)!;
+    expect(s.focus()).toHaveLength(1);
+    expect(s.focus()[0]).toMatchObject({ duration_seconds: 900, project_uuid: p });
+  });
+
   test('a second deck in the same project gets a sub-project with its name', () => {
     const s = setup();
     const first = linkDeckInto(s, s.a, s.polimi)!;

@@ -70,7 +70,10 @@ export function deckProjects(db: SqlDb): Map<string, string> {
   return out;
 }
 
-/** The decks of a study game with how many of its cards each one has (the decks chosen, if the order is not there). */
+/**
+ * The decks of a study game with how many of its cards each one has. If the order is not there: the decks chosen, or those of
+ * the cards answered (the oldest games).
+ */
 function gameDecks(db: SqlDb, game: string): { deck: string; cards: number }[] {
   const rows = db.all<{ deck: string; cards: number }>(
     `SELECT c.category_uuid AS deck, COUNT(*) AS cards
@@ -79,14 +82,25 @@ function gameDecks(db: SqlDb, game: string): { deck: string; cards: number }[] {
     [game],
   );
   if (rows.length) return rows;
-  return db.all(
+  const chosen = db.all<{ deck: string; cards: number }>(
     'SELECT deck_uuid AS deck, 1 AS cards FROM fc_study_game_decks WHERE game_uuid = ?',
+    [game],
+  );
+  if (chosen.length) return chosen;
+  return db.all(
+    `SELECT c.category_uuid AS deck, COUNT(*) AS cards
+       FROM fc_study_plays s JOIN fc_study_cards c ON c.uuid = s.card_uuid
+      WHERE s.game_uuid = ? GROUP BY c.category_uuid`,
     [game],
   );
 }
 
-/** The project of a game: the course's one, or the one with most cards among the linked decks. */
-export function gameProject(db: SqlDb, game: string): string | null {
+/** The project of a game: the course's one, or the one with most cards among the linked decks (`of`, if already read). */
+export function gameProject(
+  db: SqlDb,
+  game: string,
+  of: Map<string, string> = deckProjects(db),
+): string | null {
   const g = db.all<{ kind: string; course: string | null }>(
     'SELECT kind, course_uuid AS course FROM fc_games WHERE uuid = ?',
     [game],
@@ -100,7 +114,6 @@ export function gameProject(db: SqlDb, game: string): string | null {
         [g.course],
       )[0]?.p ?? null
     );
-  const of = deckProjects(db);
   const weight = new Map<string, number>();
   for (const { deck, cards } of gameDecks(db, game)) {
     const p = of.get(deck);
@@ -166,7 +179,7 @@ export function markFocus(db: SqlDb, duration: string, now: string): void {
     });
 }
 
-/** After a deck is linked: the time played when it had no project goes to its project. */
+/** After a deck is linked: the time played when it had no project goes to its project. The time itself does not change. */
 export function markOrphans(db: SqlDb, now: string): void {
   const orphans = new Set(
     db
@@ -176,10 +189,17 @@ export function markOrphans(db: SqlDb, now: string): void {
       .map((r) => r.uuid),
   );
   if (!orphans.size) return;
-  for (const d of db.all<{ uuid: string }>(
-    `SELECT uuid FROM fc_game_durations WHERE duration_seconds >= ${FOCUS_MIN_SECONDS}`,
-  ))
-    if (orphans.has(focusUuid(d.uuid))) markFocus(db, d.uuid, now);
+  const of = deckProjects(db);
+  const project = new Map<string, string | null>();
+  for (const d of db.all<{ uuid: string; game: string }>(
+    `SELECT uuid, game_uuid AS game FROM fc_game_durations WHERE duration_seconds >= ${FOCUS_MIN_SECONDS}`,
+  )) {
+    const session = focusUuid(d.uuid);
+    if (!orphans.has(session)) continue;
+    if (!project.has(d.game)) project.set(d.game, gameProject(db, d.game, of));
+    const to = project.get(d.game);
+    if (to) patchRow(db, 'pomodoro_sessions', session, { project_uuid: to, updated_at: now });
+  }
 }
 
 export interface NamedDeck {
