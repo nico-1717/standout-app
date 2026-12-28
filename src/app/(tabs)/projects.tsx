@@ -198,17 +198,19 @@ export default function ProjectsScreen() {
     onlyWorked: opts.solo_attivi ? data.worked : null,
     order: opts.ordine,
   };
+  /** the first projects are always by name: the order one chooses is for the sub-projects */
+  const rootOpts = { ...treeOpts, order: 'alfabetico' as const, collapsed: parents };
   /** the projects of the same level in the order of the list: a swipe on the wave goes to them */
   const brothers = me
     ? flatten(all, {
-        ...treeOpts,
+        ...(crumbs.length ? treeOpts : rootOpts),
         // the open one is there even when the done ones are hidden
         keep: new Set([...lingering, me.uuid]),
         collapsed: parents,
         root: me.parent_uuid && family.get(me.parent_uuid) ? me.parent_uuid : null,
       }).map((r) => r.project)
     : [];
-  const roots = flatten(all, { ...treeOpts, collapsed: parents });
+  const roots = flatten(all, rootOpts);
   const favourites = data.favourites.flatMap((id) => family.get(id) ?? []);
   const from = last ?? data.lastWorked;
   const found = searchByName(all, totals, query);
@@ -359,7 +361,6 @@ export default function ProjectsScreen() {
             onGo={() => {
               if (found[0]) open(found[0].uuid);
             }}
-            onOptions={() => setShowOptions(true)}
           />
         )}
         <ScrollBridgeContext.Provider value={bridge}>

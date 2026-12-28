@@ -244,20 +244,26 @@ describe('Projects › All', () => {
     expect(nameShown()).toBe('Perché');
   });
 
-  test('"show completed" off hides them; order by name; the page opens from a row', async () => {
+  test('the first page has no settings: they are in a project; the first projects are by name', async () => {
     const { projects } = setup();
-    const b = projects.create({ name: 'Beta' })!;
-    const a = projects.create({ name: 'Alpha' })!;
+    const b = projects.create({ name: 'Beta', position: 'last' })!;
+    const a = projects.create({ name: 'Alpha', position: 'last' })!;
+    projects.create({ name: 'Part', parent: a });
     projects.cycleStatus(b);
     const view = await renderPage();
-    await fireEvent.press(screen.getByTestId('proj-options'));
-    await fireEvent.press(screen.getByTestId('opt-completati'));
-    await redraw(view);
-    expect(screen.queryByTestId(`proj-row-${b}`)).toBeNull();
-    await fireEvent.press(screen.getByTestId('opt-order-alfabetico'));
-    await fireEvent.press(screen.getByTestId('proj-options-close'));
+    expect(screen.queryByLabelText('Settings')).toBeNull();
+    const rows = () =>
+      screen.getAllByTestId(/^proj-row-/).map((x) => String(x.props.testID).slice(9));
+    expect(rows()).toEqual([a, b]);
+    // the page opens from a row; the done ones are hidden from its settings
     await fireEvent.press(screen.getByTestId(`proj-row-${a}`));
     expect(nameShown()).toBe('Alpha');
+    await fireEvent.press(screen.getByTestId('sub-options'));
+    await fireEvent.press(screen.getByTestId('opt-completati'));
+    await fireEvent.press(screen.getByTestId('proj-options-close'));
+    await fireEvent.press(screen.getByTestId('proj-back'));
+    await redraw(view);
+    expect(rows()).toEqual([a]);
   });
 
   test('the avatar opens the account', async () => {

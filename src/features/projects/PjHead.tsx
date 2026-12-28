@@ -13,24 +13,21 @@ import { useDropZone } from './DropZones';
 import type { Family } from './family';
 import type { Project } from './logic';
 import { hm } from './look';
-import { PjIcon } from './PjIcons';
 import { PjGlyph, usePj } from './PjLook';
 import { fold } from './search';
 
 /* The top of the Projects pages, as on the website: the search on the first page, the way back on the page of a project. */
 
-/** The first page: the search, the settings, the account. */
+/** The first page: the search, the account. */
 export function SearchHead({
   value,
   onChange,
   onGo,
-  onOptions,
 }: {
   value: string;
   onChange: (v: string) => void;
   /** «go» on the keyboard: the first result */
   onGo: () => void;
-  onOptions: () => void;
 }) {
   const c = usePj();
   const { t } = useTranslation();
@@ -85,9 +82,6 @@ export function SearchHead({
           }}
         />
       </View>
-      <Tool testID="proj-options" label={t('progetti.impostazioni')} onPress={onOptions}>
-        <PjIcon name="gear" color={c.t} size={20} />
-      </Tool>
       <Avatar
         testID="proj-avatar"
         letter={(name.trim().charAt(0) || '·').toUpperCase()}
