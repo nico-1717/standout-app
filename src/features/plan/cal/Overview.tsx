@@ -1,183 +1,376 @@
+import { useId, type ReactNode } from 'react';
 import { Pressable, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import Svg, { ClipPath, Defs, G, Path, Rect } from 'react-native-svg';
+import Svg, { ClipPath, Defs, Path } from 'react-native-svg';
 
 import { Text } from '@/ui/CappedText';
 
 import { strokePath } from '../calGrid';
-import { hoursText, mix, strokeColor, wordColor, type Pen } from '../calModel';
+import {
+  hm,
+  hoursText,
+  mix,
+  monthOf,
+  strokeColor,
+  wordColor,
+  type CalModel,
+  type ComingDate,
+  type NextStep,
+} from '../calModel';
 import { useCal } from './api';
-import { useCl, type Cl } from './look';
-import { Foot, Head, Link, Nothing } from './parts';
+import { TitleFlag, useCl, type Cl } from './look';
+import { Head, Nothing } from './parts';
+import type { CalWords } from './words';
 
-const HIGH = 46;
+const HIGH = 32;
+/** the line with the dots, at the left */
+const LINE = 26;
 
-/** The red stripes of the hours one misses. */
-function stripes(from: number, to: number): string {
-  let d = '';
-  for (let x = from - 20; x < to; x += 8) d += `M${x.toFixed(1)} 42L${(x + 18).toFixed(1)} 4`;
-  return d;
+type T = (key: string, values?: Record<string, unknown>) => string;
+
+/** «4 to 11 Jan», «11 and 12 Jan», «now, until 3 Jan». */
+function whenText(s: NextStep, today: number, words: CalWords, t: T): string {
+  const short = (d: number) => words.write(d, { day: 'numeric', month: 'short' }).replace('.', '');
+  const to = short(s.to);
+  if (s.from === today) return s.to === today ? t('cal.pan_oggi') : t('cal.pan_ora', { d: to });
+  if (s.from === s.to) return to;
+  const from = monthOf(s.from) === monthOf(s.to) ? String(words.number(s.from)) : short(s.from);
+  if (s.to === s.from + 1) return t('cal.pan_e', { a: from, b: to });
+  const some = s.days < s.to - s.from + 1 - s.rests;
+  return t('cal.pan_dal', { a: from, b: to }) + (some ? `, ${t('cal.n_g', { n: s.days })}` : '');
 }
 
-/** One project as a stroke: full where it has got, a white mark where it should be today. */
-function Bar({ pen, w, c, seed }: { pen: Pen; w: number; c: Cl; seed: number }) {
-  const all = Math.max(pen.hours, pen.done);
-  const at = Math.min(1, pen.done / all) * w;
-  const should = pen.should === null ? null : Math.min(1, pen.should / all) * w;
-  const key = `clip-${pen.id}`;
+/** A row on the line: its dot, and the line that goes on to the next one. */
+function Row({
+  first,
+  last,
+  dot,
+  dotTop,
+  testID,
+  onPress,
+  c,
+  children,
+}: {
+  first: boolean;
+  last: boolean;
+  /** null = an empty dot: a date */
+  dot: string | null;
+  dotTop: number;
+  testID: string;
+  onPress: () => void;
+  c: Cl;
+  children: ReactNode;
+}) {
   return (
-    <Svg width={w} height={HIGH} style={{ marginTop: 1, marginLeft: -2 }}>
-      <Defs>
-        <ClipPath id={key}>
-          <Path d={strokePath(w, 34, seed, { x: 0, y: 6 })} />
-        </ClipPath>
-        <ClipPath id={`${key}-late`}>
-          <Rect x={at} y={0} width={Math.max(1, (should ?? at) - at)} height={HIGH} />
-        </ClipPath>
-      </Defs>
-      <G clipPath={`url(#${key})`}>
-        <Rect width={w} height={HIGH} fill={mix(pen.color, c.bg, 0.34)} />
-        <Rect width={at} height={HIGH} fill={strokeColor(pen.color)} />
-        {should !== null && at > should ? (
-          <Rect
-            x={should}
-            width={at - should}
-            height={HIGH}
-            fill={mix(pen.color, '#ffffff', 0.7)}
-          />
-        ) : null}
-        {should !== null && should > at ? (
-          <G clipPath={`url(#${key}-late)`}>
-            <Path d={stripes(at, should)} stroke="#FF7A6B" strokeWidth={3} />
-          </G>
-        ) : null}
-      </G>
-      {should !== null ? (
-        <Rect
-          x={Math.min(w - 4, Math.max(1, should - 1.5))}
-          y={0}
-          width={3}
-          height={HIGH}
-          rx={1.5}
-          fill={c.t}
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => ({
+        paddingLeft: LINE,
+        paddingBottom: 16,
+        opacity: pressed ? 0.7 : 1,
+      })}
+    >
+      {first && last ? null : (
+        <View
+          style={{
+            position: 'absolute',
+            left: 6,
+            top: first ? dotTop + 6 : 0,
+            width: 2,
+            ...(last ? { height: dotTop + 6 } : { bottom: 0 }),
+            backgroundColor: c.line,
+          }}
         />
-      ) : null}
-    </Svg>
+      )}
+      <View
+        style={{
+          position: 'absolute',
+          left: -4,
+          top: dotTop - 4,
+          width: 22,
+          height: 22,
+          borderRadius: 11,
+          padding: 4,
+          backgroundColor: c.sheet,
+        }}
+      >
+        <View
+          style={{
+            flex: 1,
+            borderRadius: 7,
+            backgroundColor: dot ?? c.sheet,
+            borderWidth: dot ? 0 : 3,
+            borderColor: c.t,
+          }}
+        />
+      </View>
+      {children}
+    </Pressable>
   );
 }
 
-/** Every project with its hours: how far it has got, where it should be, and if it all fits in the time. */
+/** The stroke of a step: when, how much a day, and how much of it is done. */
+function StepBar({
+  of,
+  w,
+  seed,
+  when,
+  each,
+  c,
+  model,
+}: {
+  of: NextStep;
+  w: number;
+  seed: number;
+  when: string;
+  each: string;
+  c: Cl;
+  model: CalModel;
+}) {
+  const key = useId();
+  const color = strokeColor(model.pen(of.id).color);
+  const some = of.done >= 5;
+  const at = (of.done / Math.max(1, of.done + of.left)) * w;
+  const path = strokePath(w, HIGH, seed);
+  const word = { color: '#ffffff', fontSize: 13.5 } as const;
+  return (
+    <View
+      style={{
+        height: HIGH,
+        marginTop: 5,
+        paddingLeft: 15,
+        paddingRight: 16,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+      }}
+    >
+      <Svg width={w} height={HIGH} style={{ position: 'absolute', left: 0, top: 0 }}>
+        <Defs>
+          <ClipPath id={key}>
+            <Path d={path} />
+          </ClipPath>
+        </Defs>
+        <Path
+          d={path}
+          fill={some && c.dark ? mix(color, c.sheet, 0.45) : color}
+          stroke={some && c.dark ? mix(color, c.sheet, 0.45) : color}
+          strokeWidth={3}
+          strokeLinejoin="round"
+        />
+        {some ? (
+          <Path
+            clipPath={`url(#${key})`}
+            d={`M-4 -4H${(at + 4).toFixed(1)}L${(at - 4).toFixed(1)} ${HIGH + 4}H-4Z`}
+            fill={c.dark ? color : mix(color, '#000000', 0.72)}
+          />
+        ) : null}
+      </Svg>
+      <Text numberOfLines={1} style={{ ...word, flexShrink: 1, fontWeight: '700' }}>
+        {when}
+      </Text>
+      <Text style={{ ...word, fontWeight: '600' }}>{each}</Text>
+    </View>
+  );
+}
+
+/** What comes next: the projects in order from today, with the important dates between them. */
 export function OverviewWindow() {
   const { model, words, back, open, show } = useCal();
   const c = useCl();
-  const { t } = useTranslation();
-  const W = Math.min(620, useWindowDimensions().width) - 40;
-  const { root } = model;
-  const list = [...(root ? [root] : []), ...model.children(root)].filter(
-    (id) => model.pens.has(id) && model.pen(id).hours,
+  const { t: translate } = useTranslation();
+  const t: T = (k, v) => String(translate(k as 'cal.oggi', v as never));
+  const w = Math.min(620, useWindowDimensions().width) - 40 - LINE;
+  const steps = model.nextSteps();
+  type Line = { day: number; step?: NextStep; date?: ComingDate };
+  const rows: Line[] = [
+    ...model.comingDates().map((date) => ({ day: date.day, date })),
+    ...steps.map((step) => ({ day: step.from, step })),
+  ].sort((a, b) => a.day - b.day);
+
+  const again = model
+    .repeating(model.root)
+    .filter((p) => p.until === null || p.until >= model.today);
+  const even = again.every((p) => p.week!.every((m) => m === p.week![0]));
+  const lost = model.withoutDays();
+
+  const small = (text: string, bad: boolean) => (
+    <Text style={{ color: bad ? c.no : c.t2, fontSize: 13.5, lineHeight: 18, fontWeight: '500' }}>
+      {text}
+    </Text>
   );
-  const most = Math.max(1, ...list.map((id) => Math.max(model.pen(id).hours, model.pen(id).done)));
-  const spare = model.spare();
+  const foot = (title: string, list: ReactNode[]) =>
+    list.length ? (
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'baseline',
+          columnGap: 16,
+          rowGap: 4,
+          marginTop: 4,
+          marginBottom: 8,
+          paddingTop: 12,
+          borderTopWidth: 1,
+          borderTopColor: c.line,
+        }}
+      >
+        <Text style={{ color: c.t2, fontSize: 14, fontWeight: '500' }}>{title}</Text>
+        {list}
+      </View>
+    ) : null;
+
   return (
     <View testID="cal-overview">
       <Head
-        title={t('cal.panoramica')}
-        sub={list.length ? t('cal.pan_sub') : ''}
+        title={t('cal.pan_t')}
+        sub={rows.length ? t('cal.pan_s') : ''}
         button={t('cal.fatto')}
         onButton={back}
       />
-      {list.length ? (
-        <View style={{ marginTop: 8 }}>
-          {list.map((id, i) => {
-            const p = model.pen(id);
-            const diff = p.should === null ? 0 : p.done - p.should;
-            const [word, ink] =
-              p.should === null
-                ? ['', c.t]
-                : Math.abs(diff) < 30
-                  ? [t('cal.in_orario'), c.t]
-                  : diff > 0
-                    ? [t('cal.avanti', { h: hoursText(diff) }), c.yes]
-                    : [t('cal.indietro_h', { h: hoursText(-diff) }), c.no];
-            return (
-              <Pressable
-                key={id}
-                testID={`cal-overview-${id}`}
-                accessibilityRole="button"
-                onPress={() => show(id)}
-                style={{ paddingVertical: 9 }}
-              >
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'baseline',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                  }}
+      {rows.length ? (
+        <View style={{ marginTop: 16 }}>
+          {rows.map(({ step: s, date: d }, i) => {
+            const place = { first: i === 0, last: i === rows.length - 1, c };
+            if (s) {
+              const p = model.pen(s.id);
+              const none = s.left < 3 && s.done < 5;
+              return (
+                <Row
+                  key={`${s.id}-${s.from}`}
+                  {...place}
+                  testID={`cal-overview-${s.id}`}
+                  dot={strokeColor(p.color)}
+                  dotTop={4}
+                  onPress={() => show(s.id, s.from)}
                 >
-                  <Text
-                    numberOfLines={1}
-                    style={{
-                      flexShrink: 1,
-                      color: wordColor(p.color, c.dark),
-                      fontSize: 19,
-                      fontWeight: '800',
-                      letterSpacing: -0.66,
-                    }}
-                  >
-                    {p.name}
-                  </Text>
-                  <Text style={{ color: ink, fontSize: 15, fontWeight: '700' }}>{word}</Text>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        flexShrink: 1,
+                        color: wordColor(p.color, c.dark),
+                        fontSize: 17,
+                        fontWeight: '700',
+                        letterSpacing: -0.34,
+                      }}
+                    >
+                      {p.name}
+                    </Text>
+                    <Text style={{ color: c.t, fontSize: 17, fontWeight: '700' }}>
+                      {hoursText(s.left)}
+                    </Text>
+                  </View>
+                  <StepBar
+                    of={s}
+                    w={w}
+                    seed={i + 5}
+                    model={model}
+                    c={c}
+                    when={whenText(s, model.today, words, t)}
+                    each={
+                      s.days > 1 && s.left >= 3
+                        ? t('cal.pan_al_giorno', {
+                            h: hm(Math.max(5, Math.round(s.left / s.days / 5) * 5)),
+                          })
+                        : ''
+                    }
+                  />
+                  {none || p.short >= 30 ? (
+                    <View style={{ marginTop: 3 }}>
+                      {small(
+                        none ? t('cal.pan_zero') : t('cal.ore_corto', { h: hoursText(p.short) }),
+                        true,
+                      )}
+                    </View>
+                  ) : null}
+                </Row>
+              );
+            }
+            const n = d!.day - model.today;
+            const h = d!.project && n > 0 ? model.plannedBefore(d!.project, d!.day, steps) : null;
+            // almost nothing for it before the day: it is said
+            const few = h !== null && h < 60;
+            return (
+              <Row
+                key={`${d!.event?.id ?? `${d!.project}-${d!.which}`}`}
+                {...place}
+                testID={`cal-overview-date-${i}`}
+                dot={null}
+                dotTop={12}
+                onPress={() =>
+                  d!.event
+                    ? open({ kind: 'date', day: d!.day, project: d!.project, event: d!.event })
+                    : open({ kind: 'deadline', id: d!.project!, which: d!.which! })
+                }
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 13 }}>
+                  <TitleFlag
+                    of={{ title: d!.title, high: d!.high, alone: d!.alone, n: 1 }}
+                    w={90}
+                    on={c.sheet}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: c.t, fontSize: 15.5, fontWeight: '700' }}>
+                      {words.date(d!.day)}
+                    </Text>
+                    {small(
+                      few
+                        ? h < 3
+                          ? t('cal.pan_niente')
+                          : t('cal.pan_solo', { h: hm(Math.round(h / 5) * 5) })
+                        : n === 0
+                          ? words.up(t('cal.oggi_stesso'))
+                          : n === 1
+                            ? t('cal.manca_uno')
+                            : t('cal.mancano', { n }),
+                      few,
+                    )}
+                  </View>
                 </View>
-                <Bar
-                  pen={p}
-                  w={Math.max(96, W * Math.sqrt(Math.max(p.hours, p.done) / most))}
-                  c={c}
-                  seed={i + 1}
-                />
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}>
-                  <Text style={{ flexShrink: 1, color: c.t2, fontSize: 13.5, lineHeight: 19 }}>
-                    <Text style={{ color: c.t, fontWeight: '700' }}>
-                      {t('cal.h_mancano', { h: hoursText(model.left(id)) })}
-                    </Text>{' '}
-                    {p.end === null
-                      ? t('cal.senza_data')
-                      : t(p.exam ? 'cal.esame_il' : 'cal.entro', { d: words.date(p.end) })}
-                  </Text>
-                  <Text style={{ color: c.t2, fontSize: 13.5, lineHeight: 19 }}>
-                    {t('cal.x_di_y', { a: hoursText(p.done), b: hoursText(p.hours) })}
-                  </Text>
-                </View>
-                {p.short >= 30 ? (
-                  <Text style={{ color: c.no, fontSize: 13.5, lineHeight: 19 }}>
-                    {t('cal.ore_corto', { h: hoursText(p.short) })}
-                  </Text>
-                ) : null}
-              </Pressable>
+              </Row>
             );
           })}
         </View>
       ) : (
-        <Nothing>{t('cal.pan_vuota')}</Nothing>
+        <Nothing>{t('cal.pan_vuoto')}</Nothing>
       )}
-      <Foot
-        color={spare < 0 ? c.no : c.yes}
-        title={
-          spare < 0
-            ? t('cal.troppe', { h: hoursText(-spare) })
-            : t('cal.avanzano', { h: hoursText(spare) })
-        }
-        sub={t('cal.studierai', {
-          a: hoursText(model.allTime()),
-          b: hoursText(model.taken()),
-        })}
-      >
-        <Link
-          testID="cal-overview-ink"
-          label={t('cal.tuo_ink')}
-          onPress={() => open({ kind: 'ink', of: null })}
-        />
-      </Foot>
+      {foot(
+        even ? words.up(t('cal.ogni_di')) : t('cal.pan_ripete'),
+        again.map((p) => (
+          <Text
+            key={p.id}
+            style={{ color: wordColor(p.own, c.dark), fontSize: 15, fontWeight: '700' }}
+          >
+            {`${p.name} ${
+              even
+                ? hm(p.week![0]!)
+                : p.week!.every((m) => m === p.week![0])
+                  ? t('cal.ogni_giorno', { h: hm(p.week![0]!) })
+                  : t('cal.a_settimana', { h: hm(p.week!.reduce((a, b) => a + b, 0)) })
+            }`}
+          </Text>
+        )),
+      )}
+      {foot(
+        t('cal.pan_senza'),
+        lost.map((p) => (
+          <Pressable
+            key={p.id}
+            testID={`cal-overview-${p.id}`}
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={() => show(p.id)}
+          >
+            <Text style={{ color: wordColor(p.color, c.dark), fontSize: 15, fontWeight: '700' }}>
+              {`${p.name} ${hoursText(p.hours - p.done)}`}
+            </Text>
+          </Pressable>
+        )),
+      )}
     </View>
   );
 }

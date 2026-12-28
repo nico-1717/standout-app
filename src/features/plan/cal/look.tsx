@@ -88,8 +88,10 @@ export const YELLOW = '#E0A800';
  * A date with its title, on a real flag: the pole at the left of its day, never wider than the day. Red = very important, yellow =
  * important, only the edge = it is not of a project yet. More dates on the same day: another one comes out behind it.
  */
-export function TitleFlag({ of, w }: { of: FlagTitle; w: number }) {
+/** `on` = what is behind it, if it is not the page. */
+export function TitleFlag({ of, w, on }: { of: FlagTitle; w: number; on?: string }) {
   const c = useCl();
+  const bg = on ?? c.bg;
   const W = Math.min(w - 2, 104);
   const font = W > 74 ? 11 : 9;
   const more = of.n > 1 ? 3 : 0;
@@ -108,7 +110,7 @@ export function TitleFlag({ of, w }: { of: FlagTitle; w: number }) {
     <View testID={of.alone ? 'cal-title-alone' : 'cal-title'} style={{ width: W, height: FLAG_H }}>
       <Svg width={W} height={FLAG_H} style={{ position: 'absolute', overflow: 'visible' }}>
         {more ? (
-          <Path d={cloth(3, -3)} fill={color} stroke={c.bg} strokeWidth={1.6} opacity={0.6} />
+          <Path d={cloth(3, -3)} fill={color} stroke={bg} strokeWidth={1.6} opacity={0.6} />
         ) : null}
         <Path
           d="M2 4V35"
@@ -118,8 +120,8 @@ export function TitleFlag({ of, w }: { of: FlagTitle; w: number }) {
         />
         <Path
           d={cloth(0, 0)}
-          fill={of.alone ? c.bg : color}
-          stroke={of.alone ? color : c.bg}
+          fill={of.alone ? bg : color}
+          stroke={of.alone ? color : bg}
           strokeWidth={1.6}
           strokeDasharray={of.alone ? [3.2, 2.4] : undefined}
         />

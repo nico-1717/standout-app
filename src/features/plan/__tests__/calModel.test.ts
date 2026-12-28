@@ -689,3 +689,50 @@ describe('the other way of resting: only what repeats', () => {
     expect(strokeOf(m, wipe, x.polimi).light.size).toBe(1);
   });
 });
+
+describe('what comes next', () => {
+  it('the parts in order, each with its days, its hours and what is done', () => {
+    const x = setup();
+    x.mark(x.basi, [D(12), D(13)]);
+    x.mark(x.reti, [D(2), D(4), D(5), D(6)]);
+    // more than a week later it is another step
+    x.mark(x.reti, [D(25)]);
+    const m = x.model();
+    expect(m.nextSteps().map((s) => [s.id, s.from, s.to, s.days, s.left])).toEqual([
+      [x.reti, D(4), D(6), 3, 360],
+      [x.basi, D(12), D(13), 2, 240],
+      [x.reti, D(25), D(25), 1, 120],
+    ]);
+    // inside a project only its own
+    x.mark(x.english, [D(7)]);
+    expect(x.model().nextSteps()).toHaveLength(4);
+    expect(x.model(x.polimi).nextSteps()).toHaveLength(3);
+    // how much of it is before a date, for the part and for who contains it
+    const steps = m.nextSteps();
+    expect(m.plannedBefore(x.basi, D(13), steps)).toBe(120);
+    expect(m.plannedBefore(x.polimi, D(13), steps)).toBe(480);
+    expect(m.plannedBefore(x.english, D(13), steps)).toBe(0);
+  });
+
+  it('who has ink and no days is said apart, once', () => {
+    const x = setup();
+    x.plan.ink([
+      { id: x.polimi, minutes: 600 },
+      { id: x.reti, minutes: 300 },
+      { id: x.english, minutes: 300 },
+    ]);
+    expect(
+      x
+        .model()
+        .withoutDays()
+        .map((p) => p.name),
+    ).toEqual(['Polimi', 'English']);
+    x.mark(x.basi, [D(12)]);
+    expect(
+      x
+        .model()
+        .withoutDays()
+        .map((p) => p.name),
+    ).toEqual(['Reti', 'English']);
+  });
+});

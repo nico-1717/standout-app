@@ -647,11 +647,7 @@ export function partsOf(
   n: number,
   days: (id: string) => ReadonlySet<number>,
 ): { from: number; id: string }[] {
-  // the lowest ones highlighted that day, or itself
-  const inside = (x: string, d: number): string[] => {
-    const l = model.children(x).filter((k) => days(k).has(d));
-    return l.length ? l.flatMap((k) => inside(k, d)) : [x];
-  };
+  const inside = (x: string, d: number) => model.lowestOn(x, d, days);
   const out: { from: number; id: string }[] = [];
   let before = '';
   const put = (from: number, x: string) => {

@@ -570,44 +570,6 @@ export function Arrow({
   );
 }
 
-/** The foot of a window: a number that counts and what one can do about it. */
-export function Foot({
-  title,
-  sub,
-  color,
-  children,
-}: {
-  title: string;
-  sub: string;
-  color?: string;
-  children?: ReactNode;
-}) {
-  const c = useCl();
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        marginTop: 12,
-        paddingTop: 12,
-        borderTopWidth: 1,
-        borderTopColor: c.line,
-      }}
-    >
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text
-          style={{ color: color ?? c.t, fontSize: 18, fontWeight: '800', letterSpacing: -0.54 }}
-        >
-          {title}
-        </Text>
-        <Text style={{ color: c.t2, fontSize: 13, fontWeight: '500' }}>{sub}</Text>
-      </View>
-      {children}
-    </View>
-  );
-}
-
 export function Nothing({ children }: { children: string }) {
   const c = useCl();
   return (

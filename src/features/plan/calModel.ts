@@ -149,6 +149,31 @@ export interface FlagTitle {
   n: number;
 }
 
+/** What is studied in some days near each other, by one project. */
+export interface NextStep {
+  id: string;
+  /** the first and the last day to come */
+  from: number;
+  to: number;
+  /** how many days, and how many between them are of rest */
+  days: number;
+  rests: number;
+  /** minutes: what is left, and what was done since it started */
+  left: number;
+  done: number;
+}
+/** An important date that comes: an event, or the deadline (or the target) of a project. */
+export interface ComingDate {
+  day: number;
+  title: string;
+  high: boolean;
+  /** not linked to a project yet */
+  alone: boolean;
+  project: string | null;
+  event: CalEvent | null;
+  which: 'due' | 'target' | null;
+}
+
 export class CalModel {
   readonly today: number;
   readonly pens = new Map<string, Pen>();
@@ -487,6 +512,110 @@ export class CalModel {
     if (d < this.today || !this.wantsPart(id, d, id)) return m;
     const mine = this.branch(id).reduce((n, x) => n + this.minutesOn(x, d), 0);
     return Math.max(m, this.partOn(id, d, id) + mine);
+  }
+  /** The lowest parts of a project highlighted on a day, or itself if there is none. */
+  lowestOn(id: string, d: number, days: (id: string) => ReadonlySet<number>): string[] {
+    const l = this.children(id).filter((k) => days(k).has(d));
+    return l.length ? l.flatMap((k) => this.lowestOn(k, d, days)) : [id];
+  }
+  /**
+   * What comes next, in order: the parts highlighted from today on. A step is the days near each other of a part; after more than a week
+   * without it another one starts. (passi() on the website)
+   */
+  nextSteps(): NextStep[] {
+    const known = new Map<string, ReadonlySet<number>>();
+    const days = (id: string) => {
+      let s = known.get(id);
+      if (!s)
+        known.set(id, (s = new Set([...this.highlighted(id)].filter((d) => !this.rest.has(d)))));
+      return s;
+    };
+    const mine = new Map<string, number[]>();
+    for (const id of this.root ? [this.root] : this.roots())
+      for (const d of days(id))
+        for (const x of this.lowestOn(id, d, days)) mine.set(x, [...(mine.get(x) ?? []), d]);
+    const out: NextStep[] = [];
+    for (const [id, list] of mine) {
+      list.sort((a, b) => a - b);
+      const groups: number[][] = [];
+      for (const d of list) {
+        const g = groups.at(-1);
+        if (g && d - g.at(-1)! <= 7) g.push(d);
+        else groups.push([d]);
+      }
+      for (const g of groups) {
+        const next = g.filter((d) => d >= this.today);
+        if (!next.length) continue;
+        const from = next[0]!;
+        const to = next.at(-1)!;
+        let done = 0;
+        for (let d = g[0]!; d <= this.today; d++) done += this.doneBy(id, d);
+        let left = 0;
+        for (const d of next)
+          left += Math.max(0, this.hoursOn(id, d) - (d === this.today ? this.doneBy(id, d) : 0));
+        let rests = 0;
+        for (let d = from; d <= to; d++) if (this.rest.has(d)) rests++;
+        out.push({ id, from, to, days: next.length, rests, left, done });
+      }
+    }
+    return out.sort((a, b) => a.from - b.from);
+  }
+  /** The important dates from today on. (dateInArrivo() on the website) */
+  comingDates(most = 8): ComingDate[] {
+    const mine = this.root ? new Set(this.branch(this.root)) : null;
+    const out: ComingDate[] = [];
+    for (const e of this.data.events) {
+      const project = e.project && this.pens.has(e.project) ? e.project : null;
+      if ((mine && !(project && mine.has(project))) || N(e.to) < this.today) continue;
+      out.push({
+        day: Math.max(N(e.from), this.today),
+        title: e.title,
+        high: e.high,
+        alone: !project,
+        project,
+        event: e,
+        which: null,
+      });
+    }
+    for (const p of this.pens.values())
+      if (!mine || mine.has(p.id))
+        for (const which of ['due', 'target'] as const) {
+          const day = p[which];
+          if (day !== null && day >= this.today)
+            out.push({
+              day,
+              title: p.name,
+              high: which === 'due',
+              alone: false,
+              project: p.id,
+              event: null,
+              which,
+            });
+        }
+    return out.sort((a, b) => a.day - b.day).slice(0, most);
+  }
+  /** How much of some steps is for a project (with who is inside and above it) before a day. */
+  plannedBefore(id: string, day: number, steps: NextStep[]): number {
+    const near = new Set([...this.branch(id), ...this.line(id)]);
+    let n = 0;
+    for (const s of steps)
+      if (near.has(s.id))
+        for (const d of this.highlighted(s.id))
+          if (d >= s.from && d <= s.to && d < day && !this.rest.has(d)) n += this.hoursOn(s.id, d);
+    return n;
+  }
+  /** Who has ink and not a day to use it on; not who is inside another of them. */
+  withoutDays(): Pen[] {
+    const all = this.root ? this.branch(this.root) : [...this.pens.keys()];
+    const lost = new Set(
+      all.filter((id) => {
+        const p = this.pen(id);
+        return p.hours > p.done && !this.branch(id).some((x) => this.daysToCome(x).length);
+      }),
+    );
+    return [...lost]
+      .filter((id) => !this.line(id).some((a) => a !== id && lost.has(a)))
+      .map((id) => this.pen(id));
   }
   /** The highlighted days still to come, the ones that are counted over the pens. */
   daysToCome(id: string): number[] {
