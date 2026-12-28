@@ -795,6 +795,8 @@ export class PlanRepo {
       const remove = [...days].filter((d) => {
         let a = nodes.get(id)?.parent ?? null;
         for (let guard = 0; a !== null && nodes.has(a) && guard < 30; guard++) {
+          // a parent that is finished is not on the calendar: there its part is on its own
+          if (nodes.get(a)!.status === 'completed') return false;
           if (!painted.get(a)?.has(d)) return true;
           a = nodes.get(a)!.parent;
         }

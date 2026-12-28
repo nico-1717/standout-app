@@ -20,6 +20,7 @@ import { haptic } from '@/ui/motion';
 
 import {
   layRoll,
+  samePlace,
   monthAtTop,
   placeOf,
   ROLL,
@@ -28,6 +29,7 @@ import {
   type MonthsSeen,
   type Tool,
 } from '../calGrid';
+import { fullTime, GLASS_FOOT, glassHeight, weekHeights } from '../dayGlass';
 import {
   CalModel,
   firstOf,
@@ -534,7 +536,26 @@ export function Calendar({
   // the lines with a date leave room for its flag: the roll changes only when these days do
   const datedKey = useMemo(() => [...model.titles(root).keys()].sort().join(), [model, root]);
   const dated = useMemo(() => new Set(datedKey ? datedKey.split(',').map(Number) : []), [datedKey]);
-  const roll = useMemo(() => layRoll(W, view, first, room, dated), [W, view, first, room, dated]);
+  /** the time of every day: each week is as tall as its tallest day; the roll changes only when these heights do */
+  const weeksKey = useMemo(
+    () => (allTime ? JSON.stringify(weekHeights(model, first, ROLL, dated)) : ''),
+    [allTime, model, first, dated],
+  );
+  const tallest = glassHeight(fullTime(model));
+  const roll = useMemo(
+    () =>
+      layRoll(
+        W,
+        view,
+        first,
+        room,
+        dated,
+        weeksKey
+          ? { tall: tallest, foot: GLASS_FOOT, weeks: JSON.parse(weeksKey) as number[][] }
+          : null,
+      ),
+    [W, view, first, room, dated, weeksKey, tallest],
+  );
   /** the page is here when the name of the month gets to the top, and stays there */
   const stick = Math.max(0, nameAt - cap);
   const roof = cap + TITLE_H + (view === 1 ? DAYS_H : 0);
@@ -570,13 +591,42 @@ export function Calendar({
     return () => bridge.scrollTo(0);
   }, [bridge]);
 
+  // when the weeks get taller (or lower) the one at the top stays there
+  const rolled = useRef(roll);
+  useEffect(() => {
+    const old = rolled.current;
+    rolled.current = roll;
+    if (old === roll || old.view !== 1 || roll.view !== 1) return;
+    if (old.lines[0]!.first !== roll.lines[0]!.first) return;
+    if (!old.lines[0]!.quads[0]!.glass && !roll.lines[0]!.quads[0]!.glass) return;
+    const page = bridge.offset();
+    if (page <= stick || goal.current !== null) return;
+    bridge.scrollTo(Math.max(0, Math.round(stick + samePlace(old, roll, page - stick))));
+  }, [roll, stick, bridge]);
+
   /** A month at the top. The first of the roll is seen with the top of the page; before it the roll starts again from there. */
-  const goTo = (which: number, v: MonthsSeen, softly = false) => {
+  const goTo = (which: number, v: MonthsSeen, softly = false, clock = allTime) => {
     const m = v === 12 ? which - (which % 12) : which;
     const same = v === view;
     const inside = same && m >= first && m < first + ROLL - 2 * v;
     const start = inside ? first : same && m < first ? m : rollFrom(v, m, thisMonth);
-    const next = inside ? roll : layRoll(W, v, start, roomFor(v), dated);
+    const next =
+      inside && clock === allTime
+        ? roll
+        : layRoll(
+            W,
+            v,
+            start,
+            roomFor(v),
+            dated,
+            clock && v === 1
+              ? {
+                  tall: tallest,
+                  foot: GLASS_FOOT,
+                  weeks: weekHeights(model, start, ROLL, dated),
+                }
+              : null,
+          );
     const at = placeOf(next, m);
     const y = at ? Math.round(stick + at) : 0;
     const far = Math.abs(m - month) > 3 * v;
@@ -591,10 +641,15 @@ export function Calendar({
     goal.current = y;
     setJump((j) => ({ to: y ? y - stick : -stick, n: j.n + 1 }));
   };
-  const seeMonths = (v: MonthsSeen, which?: number) => {
+  const seeMonths = (v: MonthsSeen, which?: number, clock = v === 1 && time) => {
     setState(db, VIEW_KEY, String(v));
     if (v === 12 && view !== 12) setBefore(month);
-    goTo(which ?? (view === 12 && yearOf(before) === yearOf(month) ? before : month), v);
+    goTo(
+      which ?? (view === 12 && yearOf(before) === yearOf(month) ? before : month),
+      v,
+      false,
+      clock,
+    );
   };
 
   /** with a tool in hand the whole month has to be seen: if the pens cover a part of it, the page goes up */
@@ -912,7 +967,7 @@ export function Calendar({
             setTime(!allTime);
             setState(db, TIME_KEY, allTime ? '0' : '1');
             // the hours are written in the days only with one month at a time
-            if (!allTime && view !== 1) seeMonths(1);
+            if (!allTime && view !== 1) seeMonths(1, undefined, true);
           }}
           style={({ pressed }) => ({
             width: 42,

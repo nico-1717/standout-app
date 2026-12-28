@@ -22,7 +22,6 @@ import {
   rollFrom,
   scrollFor,
   shareDays,
-  stepLayers,
   strokeHeight,
   strokePath,
   titleLines,
@@ -888,16 +887,5 @@ describe('the time of a day', () => {
     // and a pen inside a pen is not turned twice
     expect(m.pen(x.reti).color).toBe(turnHue(m.pen(x.reti).own, -24));
     expect(m.pen(deep).color).toBe(turnHue(m.pen(deep).own, 26));
-  });
-  it('the colours of a step are one over the other', () => {
-    const l = stepLayers(
-      { w: 50, h: 40, day: 3, x: 0, y: 0 },
-      [
-        { color: 'a', minutes: 30 },
-        { color: 'b', minutes: 90 },
-      ],
-      'bg',
-    );
-    expect(l.map((s) => s.color)).toEqual(['a', 'bg', 'b']);
   });
 });

@@ -14,8 +14,6 @@ import {
   drawLayers,
   flagTop,
   hourSteps,
-  numberOn,
-  stepLayers,
   lightMoons,
   linesNear,
   NUMBER_UP,
@@ -42,6 +40,8 @@ import {
   type CalModel,
   type FlagTitle,
 } from '../calModel';
+import { fullTime, heightOf } from '../dayGlass';
+import { DayGlasses } from './DayGlasses';
 import { Flag, TitleFlag, useCl, type Cl } from './look';
 import { strokeOf, type RestOf, type StrokeDraft } from './strokeOf';
 import type { CalWords } from './words';
@@ -113,14 +113,7 @@ export type HoursSeen = 'pen' | 'all' | null;
 const NO_LITTLE: ReadonlyMap<number, never[]> = new Map();
 
 /** The hours of a highlighted day, with its number small in the corner. */
-const HourText = memo(function HourText({
-  of,
-  parts,
-}: {
-  of: Step;
-  /** the colours of the step, from the top to the bottom */
-  parts?: { minutes: number }[];
-}) {
+const HourText = memo(function HourText({ of }: { of: Step }) {
   // to the five minutes: «1h10», with the letters smaller
   const m = Math.round(of.minutes / 5) * 5;
   const [, big, unit, rest] = /^(\d+)([hm])(\d*)$/.exec(m ? shortHours(m) : '0h')!;
@@ -134,7 +127,7 @@ const HourText = memo(function HourText({
         style={{
           position: 'absolute',
           left: 8.5,
-          top: parts ? numberOn(of.h, parts, of.flag ? 8 : 1.5) : of.flag ? 8 : 1.5,
+          top: of.flag ? 8 : 1.5,
           color: '#ffffff',
           opacity: 0.9,
           fontSize: 8.5,
@@ -223,7 +216,7 @@ export function MonthsDrawn({
           const x = model.dayTime(d, days);
           if (x.total >= 1) time.set(d, x);
         }
-      return { strokes: [], thin: [], lit: NOBODY, little: NO_LITTLE, mine: time, time };
+      return { strokes: [], thin: [], lit: NOBODY, little: NO_LITTLE, mine: null, time };
     }
     return {
       ...drawLayers(model, quads, sel, days, { dark: c.dark, bg: c.bg }, !small, hours === 'pen'),
@@ -236,13 +229,14 @@ export function MonthsDrawn({
   const wide = view === 1 && !small;
   const titles = useMemo(() => (wide ? model.titles(sel) : NO_TITLES), [model, sel, wide]);
   const rests = useMemo(
-    () => restStrokes(quads, view, rest, flags, titles),
-    [quads, view, rest, flags, titles],
+    // among the glasses they are drawn with them
+    () => (layers.time ? [] : restStrokes(quads, view, rest, flags, titles)),
+    [layers, quads, view, rest, flags, titles],
   );
   const cut = useId();
   const marks = useMemo(
     () =>
-      small || layers.mine
+      small || layers.mine || layers.time
         ? []
         : quads.flatMap((q) =>
             repeatMarks(model, q, view, sel, layers.lit, c.dark, layers.little, light),
@@ -251,48 +245,24 @@ export function MonthsDrawn({
   );
   const moons = useMemo(
     () =>
-      small || layers.mine || !light.size || (view !== 1 && sel)
+      small || layers.mine || layers.time || !light.size || (view !== 1 && sel)
         ? []
         : quads.flatMap((q) => lightMoons(model, q, view, light, rest, layers.lit, marks)),
     [small, layers, light, view, sel, quads, model, rest, marks],
   );
   const steps = useMemo(
     () =>
-      layers.time
-        ? hourSteps(
-            quads,
-            new Set(layers.time.keys()),
-            (d) => layers.time!.get(d)!.total,
-            titles,
-            Math.max(180, ...(model.times.a ?? model.usual())),
-          )
-        : layers.mine && sel
-          ? hourSteps(quads, new Set(layers.mine.keys()), (d) => model.hoursOn(sel, d), titles)
-          : [],
+      layers.mine && sel
+        ? hourSteps(quads, new Set(layers.mine.keys()), (d) => model.hoursOn(sel, d), titles)
+        : [],
     [layers, quads, model, sel, titles],
   );
-  /** the time of each day in the colours of who takes it, from the top: the biggest is at the bottom, under the hours; what is free is grey */
-  const split = useMemo(
-    () =>
-      new Map(
-        [...(layers.time ?? [])].map(([d, { parts }]) => [
-          d,
-          [...parts].reverse().map((p) => ({
-            color: p.id ? strokeColor(model.pen(p.id).color) : c.dark ? '#36363C' : '#8E8E98',
-            minutes: p.minutes,
-          })),
-        ]),
-      ),
-    [layers, model, c.dark],
-  );
-  const bands = useMemo(
-    () => (layers.time ? steps.flatMap((s) => stepLayers(s, split.get(s.day)!, c.bg)) : []),
-    [layers, steps, split, c.bg],
-  );
+  const full = fullTime(model);
   const ink = sel ? strokeColor(model.pen(sel).color) : '';
   /** the numbers go up a little when something repeats */
   const up =
     wide &&
+    !layers.time &&
     (light.size || model.repeating(sel).length || [...layers.little.values()].some((l) => l.length))
       ? NUMBER_UP
       : 0;
@@ -319,17 +289,7 @@ export function MonthsDrawn({
             strokeLinejoin="round"
           />
         ))}
-        {bands.map((s, i) => (
-          <Path
-            key={`time-${i}`}
-            d={s.d}
-            fill={s.color}
-            stroke={s.color}
-            strokeWidth={s.edge}
-            strokeLinejoin="round"
-          />
-        ))}
-        {(layers.time ? [] : steps).map((s) => (
+        {steps.map((s) => (
           <Path
             key={s.day}
             d={s.d}
@@ -368,6 +328,17 @@ export function MonthsDrawn({
           </G>
         ))}
       </Svg>
+      {layers.time ? (
+        <DayGlasses
+          model={model}
+          quads={quads}
+          time={layers.time}
+          rest={rest}
+          width={width}
+          height={height}
+          c={c}
+        />
+      ) : null}
       {layers.thin.map((l, i) => (
         <View
           key={i}
@@ -446,11 +417,17 @@ export function MonthsDrawn({
                   x={at(i).x}
                   y={
                     at(i).y +
-                    (up ? -up - (d === model.today ? 1.5 : 0) : i >= 0 && titles.has(d) ? 2 : 0)
+                    (q.glass
+                      ? q.glass + 3
+                      : up
+                        ? -up - (d === model.today ? 1.5 : 0)
+                        : i >= 0 && titles.has(d)
+                          ? 2
+                          : 0)
                   }
                   w={q.w}
-                  h={h}
-                  size={NUMBER[view]}
+                  h={q.glass ? 21 : h}
+                  size={q.glass ? 15 : NUMBER[view]}
                   color={
                     i < 0
                       ? c.t3
@@ -462,7 +439,7 @@ export function MonthsDrawn({
                             : '#6B6B73'
                           : on
                             ? '#ffffff'
-                            : layers.mine
+                            : layers.mine || (layers.time && !layers.time.has(d))
                               ? c.t3
                               : c.t
                   }
@@ -477,6 +454,8 @@ export function MonthsDrawn({
               const f = i >= 0 ? flags.get(first + i) : undefined;
               if (!f) return null;
               const p = at(i);
+              // on the glass of its day
+              if (q.glass) p.y += q.glass - heightOf(model, first + i, q.glass, full) - 3;
               const title = titles.get(first + i);
               if (title)
                 return (
@@ -502,7 +481,7 @@ export function MonthsDrawn({
         );
       })}
       {steps.map((s) => (
-        <HourText key={s.day} of={s} parts={split.get(s.day)} />
+        <HourText key={s.day} of={s} />
       ))}
       {marks.length || moons.length ? (
         <Svg
