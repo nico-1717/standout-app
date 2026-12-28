@@ -533,25 +533,21 @@ describe('the hours of the highlighted days', () => {
     ]);
   });
 
-  it('the highlighted days fill the pens of the parts, up to the hours of the project they are in', () => {
+  it('the highlighted days fill the pens of the parts with all their time, whatever hours were given by hand', () => {
     const x = setup();
     x.mark(x.reti, [D(5), D(6)]);
     x.mark(x.basi, [D(6), D(7), D(8)]);
     x.plan.ink([{ id: x.polimi, minutes: 360 }]);
     x.plan.redistribute();
     const m = x.model();
-    const pen = (id: string, draft?: Map<string, number>) => m.inPen(id, draft);
-    expect(pen(x.polimi)).toBe(360);
+    const pen = (id: string) => m.inPen(id);
+    expect(pen(x.polimi)).toBe(m.daysToCome(x.polimi).reduce((n, d) => n + m.freeOn(d), 0));
     expect(pen(x.reti)).toBeGreaterThan(0);
-    expect(pen(x.reti) + pen(x.basi)).toBeCloseTo(360, 5);
+    expect(pen(x.reti) + pen(x.basi)).toBeCloseTo(pen(x.polimi), 5);
     expect(m.toGive(x.polimi)).toBeCloseTo(0, 5);
     // the pen says what its days say
     const days = m.daysToCome(x.reti).reduce((n, d) => n + m.hoursOn(x.reti, d), 0);
     expect(pen(x.reti)).toBeCloseTo(days, 5);
-    // hours given by hand come out of the days of the other
-    const draft = m.fill(x.reti, 240);
-    expect(pen(x.reti, draft)).toBe(240);
-    expect(pen(x.basi, draft)).toBeCloseTo(120, 5);
   });
 
   it('a main project without ink takes the free time of its days, and the bottle has less', () => {
@@ -561,8 +557,10 @@ describe('the hours of the highlighted days', () => {
     const m = x.model();
     expect(m.inPen(x.english)).toBe(240);
     expect(m.spare()).toBe(before - 240);
-    // given by hand it does not count twice
-    expect(m.spare(m.fill(x.english, 60))).toBe(before - 60);
+    // hours by hand do not change it: its days say how much it has
+    x.plan.ink([{ id: x.english, minutes: 60 }]);
+    x.plan.redistribute();
+    expect(x.model().inPen(x.english)).toBe(240);
   });
 
   it('counts only the days to come that are not of rest', () => {

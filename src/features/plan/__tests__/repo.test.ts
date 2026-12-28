@@ -215,7 +215,7 @@ describe('PlanRepo highlighted days and minutes', () => {
 describe('PlanRepo sharing the hours', () => {
   const twoHours = { ...NO_TIMES, a: Array<number>(7).fill(120) };
 
-  test('highlighting is enough: the hours go among the days, and only what changes is written', () => {
+  test('highlighting is enough: the days give all their time, and only what changes is written', () => {
     const { db, projects, repo } = setup();
     const p = projects.create({ name: 'Esame' })!;
     repo.saveTimes(twoHours);
@@ -229,7 +229,8 @@ describe('PlanRepo sharing the hours', () => {
     expect(repo.redistribute()).toBe(true);
     const first = blocks(db);
     expect(first.map((b) => b[0])).toEqual(['2030-03-05', '2030-03-06', '2030-03-07']);
-    expect(first.reduce((n, b) => n + Number(b[2]), 0)).toBe(240);
+    // 4 hours were given by hand, but three days are highlighted
+    expect(first.reduce((n, b) => n + Number(b[2]), 0)).toBe(360);
     expect(first.every((b) => b[3] === 'auto')).toBe(true);
 
     // nothing changed: nothing written, nothing to send
@@ -237,12 +238,11 @@ describe('PlanRepo sharing the hours', () => {
     expect(repo.redistribute()).toBe(false);
     expect(mutations(db)).toEqual([]);
 
-    // a day by hand is not touched: the others share the rest
+    // what is put by hand is not touched, and the day gives the rest too
     repo.dayMinutes(p, '2030-03-06', 30);
     repo.redistribute();
     const then = blocks(db);
     expect(then.find((b) => b[0] === '2030-03-06')).toEqual(['2030-03-06', p, 30, 'manual']);
-    expect(then.reduce((n, b) => n + Number(b[2]), 0)).toBe(240);
   });
 
   test('«for me» proposes the days and writes nothing', () => {

@@ -118,14 +118,15 @@ const tapDay = async (day: number) => {
   });
 };
 const day = (n: number) => `2030-03-${String(n).padStart(2, '0')}`;
-const total = (plan: PlanRepo, id: string) =>
-  [...plan.compute({ onlyPainted: true }).rows.values()].reduce(
-    (n, per) => n + (per.get(id)?.study ?? 0),
-    0,
-  );
+/** the minutes written on its days */
+const total = (id: string) =>
+  (mockServices as { db: ReturnType<typeof memoryDb> }).db.all<{ n: number | null }>(
+    'SELECT SUM(minutes) AS n FROM plan_days WHERE project_uuid = ?',
+    [id],
+  )[0]!.n ?? 0;
 
 describe('the calendar of the projects', () => {
-  test('a pen highlights days and the hours go on them by themselves; again on a day takes it away', async () => {
+  test('a pen highlights days and takes all their time; again on a day takes it away', async () => {
     const { projects, plan } = setup();
     const p = projects.create({ name: 'Fisica' })!;
     plan.ink([{ id: p, minutes: 300 }]);
@@ -139,10 +140,11 @@ describe('the calendar of the projects', () => {
     expect(screen.getByTestId('cal-said')).toHaveTextContent(/Fisica\s+5h/);
     await stroke(5, 8);
     expect(plan.painted(day(1)).get(p)).toEqual(new Set([day(5), day(6), day(7), day(8)]));
-    expect(total(plan, p)).toBe(300);
+    // Tuesday to Friday, two hours each: not the 5 hours given by hand
+    expect(total(p)).toBe(480);
     await stroke(8);
     expect(plan.painted(day(1)).get(p)!.has(day(8))).toBe(false);
-    expect(total(plan, p)).toBe(300);
+    expect(total(p)).toBe(360);
 
     // one step back, then another
     await press('cal-undo');
@@ -201,16 +203,18 @@ describe('the calendar of the projects', () => {
     plan.mark([{ id: p, add: [day(5), day(6), day(7)], remove: [] }]);
     mockParams = { view: 'cal' };
     await render(tree(<ProjectsScreen />));
-    // opening it has shared the hours
-    expect(total(plan, p)).toBe(240);
+    // opening it has given it all the time of its days
+    expect(total(p)).toBe(360);
     await tapDay(5);
     expect(screen.getByText('Tuesday 5')).toBeTruthy();
     expect(plan.manual(day(4)).size).toBe(0);
+    // the day is full: there is no more to take, but some can be given back
     await press(`cal-min-${p}-more`);
-    const chosen = plan.manual(day(4)).get(day(5))!.get(p)!;
-    expect(chosen).toBeGreaterThan(80);
-    // the others share what is left
-    expect(total(plan, p) + chosen).toBe(240);
+    expect(total(p)).toBe(360);
+    await press(`cal-min-${p}-less`);
+    expect(plan.manual(day(4)).size).toBe(0);
+    expect(total(p)).toBeLessThan(360);
+    expect(total(p)).toBeGreaterThan(300);
 
     await press('cal-day-add');
     // the same selector as everywhere
@@ -280,8 +284,7 @@ describe('the calendar of the projects', () => {
     plan.ink([{ id: p, minutes: 240 }]);
     plan.mark([{ id: p, add: [day(5), day(6), day(7), day(8)], remove: [] }]);
     const rests = () => Object.keys(plan.settings().overrides).sort();
-    const with0 = (n: number) =>
-      plan.compute({ onlyPainted: true }).rows.get(day(n))?.get(p)?.study;
+    const with0 = (n: number) => plan.toDo(day(n))[0]?.goal;
     mockParams = { view: 'cal' };
     await render(tree(<ProjectsScreen />));
     await press('cal-pen-*rest');
@@ -289,7 +292,8 @@ describe('the calendar of the projects', () => {
     await stroke(6, 7);
     expect(rests()).toEqual([day(6), day(7)]);
     expect(with0(6)).toBeUndefined();
-    expect(total(plan, p)).toBe(240);
+    expect(with0(5)).toBe(120);
+    expect(total(p)).toBe(240);
     // a tap takes one away, and it can be undone
     await stroke(6);
     expect(rests()).toEqual([day(7)]);
@@ -316,7 +320,7 @@ describe('the calendar of the projects', () => {
     // the day says it, and asks nothing
     await press('cal-pen-*rest');
     await tapDay(6);
-    expect(screen.getByText('Nothing is asked. The hours go to the other days.')).toBeTruthy();
+    expect(screen.getByText('Nothing is asked on this day.')).toBeTruthy();
     expect(screen.queryByTestId('cal-day-add')).toBeNull();
     expect(screen.queryByTestId(`cal-min-${p}-more`)).toBeNull();
     expect(screen.getByTestId('cal-day-off').props.value).toBe(true);
@@ -679,7 +683,7 @@ describe('the calendar of the projects', () => {
     expect(plan.painted(day(1)).size).toBe(0);
     await press('cal-forme-keep');
     expect(plan.painted(day(1)).get(p)!.size).toBeGreaterThanOrEqual(5);
-    expect(total(plan, p)).toBe(600);
+    expect(total(p)).toBeGreaterThanOrEqual(600);
     await press('cal-undo');
     expect(plan.painted(day(1)).size).toBe(0);
   });

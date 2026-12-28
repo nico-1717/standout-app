@@ -11,6 +11,9 @@ export interface Glass {
   total: number;
   /** who has them; what is missing is still to give */
   own: ReadonlyMap<string, number>;
+  /** today: what each one has already done, and all together; it is not in the glass any more */
+  done?: ReadonlyMap<string, number>;
+  had?: number;
 }
 /** If a project can be given a day (not after its end). */
 export type Can = (id: string, d: number) => boolean;
@@ -129,6 +132,35 @@ export function pull(
   );
 }
 
+/** The least of a day that is left to a pen: under it the day would no longer be its own. */
+const LEAST = 5;
+/**
+ * A pen with more or fewer hours, only on the days that are already its own: down, each one a little less and none is lost; up, it takes
+ * back what nobody has. (allarga() on the website)
+ */
+export function widen(l: Glass[], id: string, minutes: number): Glass[] {
+  const now = heldBy(l, id);
+  if (now <= 0) return l;
+  const spare = sum(l.map((g) => (g.own.has(id) ? freeIn(g) : 0)));
+  return l.map((g) => {
+    const has = g.own.get(id);
+    if (!has) return g;
+    const m =
+      minutes <= now
+        ? Math.max(Math.min(LEAST, has), (has * minutes) / now)
+        : has + (spare ? (freeIn(g) * Math.min(spare, minutes - now)) / spare : 0);
+    return give(g, id, m);
+  });
+}
+/** The most and the least a pen can have on its own days. */
+export const roomOf = (l: Glass[], id: string): [least: number, most: number] => {
+  const mine = l.filter((g) => g.own.has(id));
+  return [
+    sum(mine.map((g) => Math.min(LEAST, g.own.get(id)!))),
+    sum(mine.map((g) => g.own.get(id)! + freeIn(g))),
+  ];
+};
+
 /** Who is in a glass from the top to the bottom: as in the list; with more than two the pen in use is at the bottom. */
 export function stack(kids: string[], active: string | null): string[] {
   return kids.length > 2 && active && kids.includes(active)
@@ -197,61 +229,34 @@ export const canTake =
     return end === null || d < end;
   };
 
-/** The minutes of each day as the plan would give them if some projects had no hours of their own. */
-export type Recount = (without: ReadonlySet<string>) => Map<string, Map<string, number>>;
-
 /**
- * The glasses of a project: its days to come and the ones of its parts. If the parts have hours of their own, the time of a day is what
- * the project would have without them.
+ * The glasses of a project: its days to come and the ones of its parts. With null, all the time there is: every day up to where the ink
+ * is looked at, shared by the main projects.
  */
-export function glassesOf(model: CalModel, of: string, recount: Recount): Glass[] {
+export function glassesOf(model: CalModel, of: string | null): Glass[] {
   const kids = model.children(of);
-  const above = model.line(of).some((x) => model.pen(x).hours > model.pen(x).done);
-  const days = new Set([of, ...kids].flatMap((x) => model.daysToCome(x)));
-  const byHand = new Set(
-    kids.flatMap((k) => model.branch(k)).filter((id) => model.pen(id).hours > 0),
-  );
-  const plain = byHand.size
-    ? new CalModel(
-        {
-          ...model.data,
-          nodes: model.data.nodes.map((n) => (byHand.has(n.id) ? { ...n, hours: 0, done: 0 } : n)),
-          plan: recount(byHand),
-        },
-        model.root,
-      )
-    : model;
-  const lit = (k: string, d: number) => model.branch(k).some((x) => model.highlighted(x).has(d));
-  const done = (k: string, d: number) => (d === model.today ? model.doneBy(k, d) : 0);
-  // who has hours by hand keeps what the plan gives it; the others share the rest
-  const fixed = kids.filter((k) => byHand.has(k));
-  const others = kids.filter((k) => !fixed.includes(k));
-  return [...days]
-    .filter((d) => above || d <= model.until)
+  const days = of
+    ? [...new Set([of, ...kids].flatMap((x) => model.daysToCome(x)))]
+    : Array.from({ length: Math.max(0, model.until - model.today + 1) }, (_, i) => model.today + i);
+  return days
+    .filter((d) => d <= model.until && !model.rest.has(d))
     .sort((a, b) => a - b)
     .flatMap((d) => {
-      const own = new Map<string, number>();
-      const put = (k: string, m: number) => {
-        if (m >= CRUMB) own.set(k, m);
-      };
-      // a day it is not on would be counted as if it were: only what the plan gives it
-      const now = (k: string) =>
-        (lit(k, d) ? model.hoursOn(k, d) : model.minutesFor(k, d)) - done(k, d);
-      let total = plain.timeOn(of, d);
-      if (!byHand.size) {
-        for (const k of kids) put(k, now(k));
-        total = Math.max(total, sum(own.values()));
-      } else {
-        const had = fixed.map((k) => Math.max(0, now(k)));
-        const less = Math.min(1, total / (sum(had) || 1));
-        fixed.forEach((k, i) => put(k, had[i]! * less));
-        const rest = total - sum(had) * less;
-        const here = others.filter((k) => lit(k, d));
-        const weights = here.map((k) => plain.hoursOn(k, d));
-        const all = sum(weights);
-        here.forEach((k, i) => put(k, all ? (rest * weights[i]!) / all : 0));
-      }
-      return total < 5 ? [] : [{ d, total, own }];
+      const today = d === model.today;
+      const done = new Map(today ? kids.map((k) => [k, model.doneOwn(k, d)]) : []);
+      const own = new Map(
+        kids.flatMap((k) => {
+          const m = model.sharesOn(k, d) ? model.sharedOn(k, d) - (done.get(k) ?? 0) : 0;
+          return m >= CRUMB ? [[k, m] as const] : [];
+        }),
+      );
+      const had = !today
+        ? 0
+        : of
+          ? model.doneOwn(of, d)
+          : sum(kids.filter((k) => model.sharesOn(k, d)).map((k) => done.get(k) ?? 0));
+      const total = Math.max(model.poolOn(of, d, of ?? '') - had, sum(own.values()));
+      return total < 5 ? [] : [{ d, total, own, ...(had ? { done, had } : {}) }];
     });
 }
 
@@ -261,7 +266,7 @@ export function glassesOf(model: CalModel, of: string, recount: Recount): Glass[
  */
 export function writeGlasses(
   model: CalModel,
-  of: string,
+  of: string | null,
   l: Glass[],
 ): {
   marks: { id: string; add: string[]; remove: string[] }[];
@@ -290,15 +295,16 @@ export function writeGlasses(
   for (const g of l) {
     const day = I(g.d);
     for (const k of kids) moved(model.marks(k, [g.d], g.own.has(k)));
-    const parts = [...g.own].map(([k, m]) => [k, Math.round((m / g.total) * 1000)] as const);
+    const all = g.total + (g.had ?? 0);
+    const parts = [...g.own].map(
+      ([k, m]) => [k, Math.round(((m + (g.done?.get(k) ?? 0)) / all) * 1000)] as const,
+    );
     if (parts.some(([, x]) => Math.abs(x - 1000 / parts.length) > 1.5))
       for (const [k, x] of parts) (shares[k] ??= {})[day] = Math.max(1, x);
   }
-  // a part that got a day has no hours of its own, nor who is inside it
-  const with_ = kids.filter((k) => l.some((g) => g.own.has(k)) || model.daysToCome(k).length);
-  const hours = with_
-    .flatMap((k) => model.branch(k))
-    .filter((id) => model.pen(id).hours > 0)
+  // a part that got a day has no hours of its own any more
+  const hours = kids
+    .filter((k) => model.pen(k).hours > 0 && l.some((g) => g.own.has(k)))
     .map((id) => ({ id, minutes: 0 }));
   return { marks: [...changes.values()], hours, shares };
 }

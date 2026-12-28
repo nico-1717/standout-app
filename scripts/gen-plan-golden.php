@@ -21,6 +21,8 @@ $b = strpos($src, "/* ----------------------------------------------------------
 if ($a === false || $b === false) { fwrite(STDERR, "piano_api.php non ha la forma attesa\n"); exit(1); }
 $codice = substr($src, $a, $b - $a);
 $codice = str_replace("function pn_oggi(): string { return date('Y-m-d'); }", "function pn_oggi(): string { return GOLD_OGGI; }", $codice);
+// la pulizia dei giorni rimasti indietro la fa solo il sito, e solo fino a fine 2026: non e' una regola del piano
+$codice = str_replace("if (pn_oggi() > '2026-12-31') return;", 'return;', $codice);
 eval($codice);
 
 /* ---------- l'utente di prova ---------- */

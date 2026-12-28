@@ -14,6 +14,8 @@ import {
   mostFor,
   pour,
   pull,
+  roomOf,
+  widen,
   stack,
   writeGlasses,
   type Glass,
@@ -137,7 +139,7 @@ function setup() {
   };
   mark(pes, [D(5), D(7)]);
   mark(api, [D(6), D(8)]);
-  const glasses = (m: CalModel) => glassesOf(m, anno, (ids) => plan.without(ids));
+  const glasses = (m: CalModel) => glassesOf(m, anno);
   return { plan, anno, pes, api, model, mark, save, glasses };
 }
 
@@ -182,7 +184,7 @@ describe('the days shared, on the calendar', () => {
 
   it('hours given by hand become the time of their days', () => {
     const { plan, pes, api, model, save, glasses } = setup();
-    // more than its days hold: only what has a place is there
+    // more than its days hold, or less: the days say how much there is
     plan.ink([
       { id: api, minutes: 600 },
       { id: pes, minutes: 100 },
@@ -192,7 +194,7 @@ describe('the days shared, on the calendar', () => {
     const l = glasses(m);
     expect(l.map((g) => g.total)).toEqual([120, 120, 120, 120]);
     expect(heldBy(l, api)).toBe(240);
-    expect(heldBy(l, pes)).toBe(100);
+    expect(heldBy(l, pes)).toBe(240);
     save(pull(l, pes, 200, NO, canTake(m)));
     m = model();
     expect(m.pen(api).hours).toBe(0);
@@ -208,12 +210,13 @@ describe('the days shared, on the calendar', () => {
     let m = model();
     const l = glasses(m);
     const time = l.reduce((n, g) => n + g.total, 0);
-    expect(time).toBe(240);
+    // all the time of its four days, not the 4 hours given by hand
+    expect(time).toBe(480);
     save(pull(l, api, heldBy(l, api) + 30, new Set([D(5)]), canTake(m)));
     m = model();
-    expect(m.pen(anno).hours).toBe(240);
-    expect(m.inPen(api)).toBeCloseTo(150, 0);
-    expect(m.inPen(pes)).toBeCloseTo(90, 0);
+    expect(m.inPen(anno)).toBeCloseTo(480, 0);
+    expect(m.inPen(api)).toBeCloseTo(270, 0);
+    expect(m.inPen(pes)).toBeCloseTo(210, 0);
   });
 
   it('with hours both to the project and to its parts, the time is the one it would have without them', () => {
@@ -259,6 +262,46 @@ describe('the days shared, on the calendar', () => {
     expect(plan.hoursOn(api, D(5))).toBeCloseTo(30);
     mark(anno, [D(9)]);
     expect(model().hoursOn(api, D(5))).toBeCloseTo(30);
+  });
+});
+
+describe('the main pens', () => {
+  it('a pen with days gives a little of each one back, and takes it again; no day is lost', () => {
+    const { anno, pes, api, model, plan } = setup();
+    const save = (l: Glass[]) => {
+      const m = model();
+      const w = writeGlasses(m, null, l);
+      plan.mark(w.marks);
+      plan.ink(w.hours);
+      plan.saveTimes({ ...m.times, s: w.shares });
+      plan.redistribute();
+    };
+    const all = glassesOf(model(), null);
+    expect(heldBy(all, anno)).toBe(480);
+    expect(roomOf(all, anno)).toEqual([20, 480]);
+    const free = model().spare();
+    save(widen(all, anno, 240));
+    let m = model();
+    expect(m.inPen(anno)).toBeCloseTo(240, 0);
+    expect(m.spare()).toBeCloseTo(free + 240, 0);
+    expect(m.inPen(pes)).toBeCloseTo(120, 0);
+    expect(m.inPen(api)).toBeCloseTo(120, 0);
+    save(widen(glassesOf(m, null), anno, 0));
+    m = model();
+    expect(m.daysToCome(anno)).toHaveLength(4);
+    save(widen(glassesOf(m, null), anno, 9999));
+    m = model();
+    expect(m.inPen(anno)).toBeCloseTo(480, 0);
+    expect(m.times.s).toEqual({});
+  });
+
+  it('the blocks written are what the calendar shows', () => {
+    const { plan, pes, api, model } = setup();
+    plan.ink([{ id: api, minutes: 130 }]);
+    plan.redistribute();
+    expect(model().hoursOn(api, D(8))).toBe(120);
+    expect(plan.toDo('2030-03-08').map((x) => [x.project, x.goal])).toEqual([[api, 120]]);
+    expect(plan.toDo('2030-03-07').map((x) => [x.project, x.goal])).toEqual([[pes, 120]]);
   });
 });
 

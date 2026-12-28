@@ -43,7 +43,7 @@ export interface CalActions {
   /** new hours: what `CalModel.pour` gives; false = nothing changed */
   ink: (hours: ReadonlyMap<string, number>) => boolean;
   /** the days of a project shared among its parts */
-  share: (of: string, glasses: Glass[]) => void;
+  share: (of: string | null, glasses: Glass[]) => void;
   times: (change: (t: StudyTimes) => StudyTimes, kind?: UndoKind) => void;
   /** the free minutes of one day; null = as always */
   free: (d: number, minutes: number | null) => void;

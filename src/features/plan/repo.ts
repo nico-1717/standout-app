@@ -20,6 +20,8 @@ import {
   GOAL_KINDS,
   PRIORITIES,
   addDays,
+  capacity,
+  deadlineOf,
   inherit,
   measuredPace,
   paintedFor,
@@ -34,6 +36,7 @@ import {
   type Priority,
   isRest,
 } from './engine';
+import { shareOut } from './parts';
 import { parseWeek, toDoOn, toParts, weekOf, type ToDo } from './repeat';
 import { NO_TIMES, readTimes, writeTimes, type StudyTimes } from './time';
 
@@ -536,14 +539,12 @@ export class PlanRepo {
   /* ---------------- il calendario ---------------- */
 
   /** Fa il conto. Non scrive niente. */
-  compute(
-    o: { onlyPainted?: boolean; free?: ReadonlySet<string>; goals?: Map<string, Goal> } = {},
-  ): PlanResult {
+  compute(o: { onlyPainted?: boolean; free?: ReadonlySet<string> } = {}): PlanResult {
     const today = this.today();
     return plan({
       today,
       nodes: this.nodes(),
-      goals: this.goals(),
+      goals: this.byDays(),
       done: this.done(),
       manual: this.manual(today),
       painted: this.painted(today),
@@ -554,23 +555,58 @@ export class PlanRepo {
     });
   }
 
-  /** The minutes of each day as they would be if these projects had no hours of their own (the blocks made by hand stay). */
-  without(ids: ReadonlySet<string>): Map<string, Map<string, number>> {
-    const goals = new Map(this.goals());
-    for (const id of ids) {
+  /**
+   * The goals as the calendar counts them: who has highlighted days to come takes the time of those days, all of it, and the hours it was
+   * given by hand are not looked at (they are still written: without days they count again). (pn_con_giorni on the website)
+   */
+  private byDays(): Map<string, Goal> {
+    const lit = this.painted(this.today());
+    return new Map(
+      [...this.goals()].map(([id, g]) => [
+        id,
+        lit.get(id)?.size && g.kind !== 'daily' ? { ...g, minutes: 0 } : g,
+      ]),
+    );
+  }
+
+  /**
+   * The free time of the highlighted days, given to the parts that have them: what the calendar shows, written among the blocks so that
+   * the lists of the day know it too. (pn_riempi on the website)
+   */
+  private fill(result: PlanResult): { p: string; d: string; m: number }[] {
+    const today = this.today();
+    const painted = this.painted(today);
+    const settings = this.settings();
+    const manual = this.manual(today);
+    const list = this.nodes();
+    const map = new Map(list.map((n) => [n.id, n]));
+    const goals = this.byDays();
+    const hours = (id: string) => {
       const g = goals.get(id);
-      if (g && g.kind !== 'daily') goals.set(id, { ...g, minutes: 0 });
-    }
-    const out = new Map<string, Map<string, number>>();
-    const put = (d: string, id: string, m: number) => {
-      const per = out.get(d) ?? new Map<string, number>();
-      out.set(d, per.set(id, (per.get(id) ?? 0) + m));
+      return !!g?.active && g.kind !== 'daily' && g.minutes > 0;
     };
-    for (const [d, per] of this.compute({ onlyPainted: true, goals }).rows)
-      for (const [id, k] of per) if (k.study) put(d, id, k.study);
-    const { overrides } = this.settings();
-    for (const [d, per] of this.manual(this.today()))
-      if (!isRest(d, { overrides })) for (const [id, m] of per) put(d, id, m);
+    const days = [...new Set([...painted.values()].flatMap((s) => [...s]))].sort();
+    const busy = days.length ? this.busy(today, days.at(-1)!) : new Map<string, number>();
+    const out: { p: string; d: string; m: number }[] = [];
+    for (const d of days) {
+      if (isRest(d, settings)) continue;
+      let free = capacity(d, settings, busy);
+      for (const k of result.rows.get(d)?.values() ?? []) free -= k.study ?? 0;
+      for (const m of manual.get(d)?.values() ?? []) free -= m;
+      if (free < 5) continue;
+      const give = shareOut({
+        list,
+        day: d,
+        painted,
+        shares: settings.times.s,
+        hours,
+        closed: (id) => (deadlineOf(map, goals, id, today) ?? '9999') <= d,
+      });
+      for (const [p, x] of give(null, free)) {
+        const m = Math.round(x / 5) * 5;
+        if (m > 0) out.push({ p, d, m });
+      }
+    }
     return out;
   }
 
@@ -629,6 +665,10 @@ export class PlanRepo {
       const fresh = new Map<string, { p: string; d: string; m: number }>();
       for (const [d, per] of r.rows)
         for (const [p, k] of per) if (k.study) fresh.set(key(p, d, 'study'), { p, d, m: k.study });
+      for (const f of this.fill(r)) {
+        const k = key(f.p, f.d, 'study');
+        fresh.set(k, { ...f, m: f.m + (fresh.get(k)?.m ?? 0) });
+      }
       const kept = new Set<string>();
       for (const b of now) {
         const k = key(b.p, b.d, b.k);
@@ -651,7 +691,7 @@ export class PlanRepo {
     const source: CalSource = {
       today,
       nodes: this.nodes(),
-      goals: this.goals(),
+      goals: this.byDays(),
       done: this.done(),
       painted: this.painted('0000-01-01'),
       settings,
@@ -665,7 +705,8 @@ export class PlanRepo {
         .map((p) => [p.uuid, { name: p.name, color: p.color || '#8E8E93' }]),
     );
     const nodes = calendarNodes(source);
-    const until = inkUntil(source, nodes);
+    // the hours given by hand still say up to when one is looking
+    const until = inkUntil(source, calendarNodes({ ...source, goals: this.goals() }));
 
     const byDay = new Map<string, Map<string, number>>();
     const yesterday: Block[] = [];
@@ -681,9 +722,18 @@ export class PlanRepo {
         yesterday.push({ project: b.p, day: b.d, minutes: b.m, manual: b.s === 'manual' });
       full.set(b.d, (full.get(b.d) ?? 0) + b.m);
       if (isRest(b.d, settings)) continue;
+      // from today on, what the days are filled with is counted by the model, which knows how it is shared: here only what is planned
+      if (b.d >= today && b.s !== 'manual') continue;
       const per = byDay.get(b.d) ?? new Map<string, number>();
       byDay.set(b.d, per.set(b.p, (per.get(b.p) ?? 0) + b.m));
     }
+    for (const [d, rows] of result.rows)
+      if (d >= from && d <= to)
+        for (const [p, k] of rows) {
+          if (!k.study) continue;
+          const per = byDay.get(d) ?? new Map<string, number>();
+          byDay.set(d, per.set(p, (per.get(p) ?? 0) + k.study));
+        }
     const done = new Map<string, Map<string, number>>();
     for (const [p, per] of source.done)
       for (const [d, m] of per)

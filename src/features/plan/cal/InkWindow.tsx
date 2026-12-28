@@ -6,7 +6,7 @@ import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 
 import { hoursText, wordColor, type CalModel, type InkDraft } from '../calModel';
-import { glassesOf } from '../share';
+import { glassesOf, roomOf, widen, type Glass } from '../share';
 import { useCal } from './api';
 import { Bottle, FullPen, InkClock, Stripes } from './Ink';
 import { InkPen } from './InkPen';
@@ -73,10 +73,10 @@ function Repeating({ model, c }: { model: CalModel; c: Cl }) {
 
 /** The ink of everybody, or of a project among its parts: when they have days to come, it is the time of those days. */
 export function InkWindow({ of }: { of: string | null }) {
-  const { model, repo } = useCal();
+  const { model } = useCal();
   const glasses = useMemo(
-    () => (of && model.children(of).length ? glassesOf(model, of, (ids) => repo.without(ids)) : []),
-    [model, of, repo],
+    () => (of && model.children(of).length ? glassesOf(model, of) : []),
+    [model, of],
   );
   return of && glasses.length ? (
     <ShareInk key={of} of={of} glasses={glasses} />
@@ -99,12 +99,21 @@ function HourInk({ of }: { of: string | null }) {
   const latest = useRef<InkDraft | null>(null);
   const draft = moving?.of === model ? moving.hours : undefined;
   const [live, setLive] = useState<string | null>(null);
+  // who has highlighted days has the time of those days: its pen gives some of it back, or takes it again
+  const glasses = useMemo(() => (of ? [] : glassesOf(model, null)), [model, of]);
+  const byDays = (id: string) => glasses.some((g) => g.own.has(id));
+  const [pulled, setPulled] = useState<{ id: string; minutes: number; of: CalModel } | null>(null);
+  const pull = pulled?.of === model ? pulled : null;
+  const next = useRef<Glass[] | null>(null);
+  /** a pen that was pulled more than its days hold */
+  const [full, setFull] = useState<string | null>(null);
+  const inPen = (id: string) => (pull?.id === id ? pull.minutes : model.inPen(id, draft));
 
   const inside = model.children(of);
   const total = of ? model.inPen(of, draft) : model.allTime();
-  const spare = of ? model.toGive(of, draft) : model.spare(draft);
-  /** what the days take gives way to the hours given by hand */
-  const soft = model.daysInside(of);
+  const spare = of
+    ? model.toGive(of, draft)
+    : model.spare(draft) + (pull ? model.inPen(pull.id) - pull.minutes : 0);
   // the ones with hours first, then the empty ones
   const list = of
     ? inside
@@ -131,20 +140,33 @@ function HourInk({ of }: { of: string | null }) {
       : spare < 0
         ? t('cal.ink_troppo', { h: hoursText(-spare) })
         : t('cal.ink_resta', { h: hoursText(spare) });
-  const sub = me
-    ? t('cal.ink_di_sub', { n: me.name, h: hoursText(total) })
-    : even
-      ? t('cal.ink_sub_zero', { h: hoursText(total) })
-      : t(spare < 0 ? 'cal.ink_sub_troppo' : 'cal.ink_sub');
+  const sub = full
+    ? t('cal.dai_piena', { n: model.pen(full).name, h: hoursText(inPen(full)) })
+    : me
+      ? t('cal.ink_di_sub', { n: me.name, h: hoursText(total) })
+      : even
+        ? t('cal.ink_sub_zero', { h: hoursText(total) })
+        : t(spare < 0 ? 'cal.ink_sub_troppo' : 'cal.ink_sub');
 
-  const drag = (id: string, minutes: number) => {
-    if (minutes === model.inPen(id, draft)) return;
+  const drag = (id: string, minutes: number, over?: boolean) => {
+    const more = over && byDays(id);
+    if (more && full !== id) haptic.warning();
+    setFull(more ? id : null);
+    if (Math.abs(minutes - inPen(id)) < 0.5) return;
     if (minutes % 300 === 0) haptic.select();
+    if (byDays(id)) {
+      next.current = widen(glasses, id, model.fromDays(id) + minutes - model.inPen(id));
+      setPulled({ id, minutes, of: model });
+      return;
+    }
     latest.current = model.fill(id, minutes);
     setMoving({ hours: latest.current, of: model });
   };
   const drop = () => {
     setLive(null);
+    const days = next.current;
+    next.current = null;
+    if (days) act.share(null, days);
     const hours = latest.current;
     latest.current = null;
     if (hours && !act.ink(hours)) setMoving(null);
@@ -159,7 +181,16 @@ function HourInk({ of }: { of: string | null }) {
 
   /** only what was just changed in here */
   const undo = (
-    <UndoHere kind="ink" testID="cal-ink-undo" top={of ? 0 : -3} onUndo={() => setMoving(null)} />
+    <UndoHere
+      kind="ink"
+      testID="cal-ink-undo"
+      top={of ? 0 : -3}
+      onUndo={() => {
+        setMoving(null);
+        setPulled(null);
+        setFull(null);
+      }}
+    />
   );
 
   return (
@@ -254,7 +285,9 @@ function HourInk({ of }: { of: string | null }) {
           >
             {list.map((id) => {
               const pen = model.pen(id);
-              const m = model.inPen(id, draft);
+              const m = inPen(id);
+              const [least, most] = byDays(id) ? roomOf(glasses, id) : [0, 0];
+              const fixed = model.inPen(id) - model.fromDays(id);
               const done = pen.hours ? pen.done : 0;
               const again = model.repeatedIn(id, undefined, true);
               const days = model.daysToCome(id).length;
@@ -270,11 +303,11 @@ function HourInk({ of }: { of: string | null }) {
                   c={c}
                   scale={cap / (h * 0.8)}
                   repeats={again}
-                  min={again}
-                  max={model.inPen(id) + Math.max(0, spare) + soft - model.fromDays(id)}
+                  min={most ? fixed + least : again}
+                  max={most ? fixed + most : model.inPen(id) + Math.max(0, spare)}
                   note={
                     m && !model.left(id, draft)
-                      ? model.fromDays(id, draft) < 1
+                      ? model.fromDays(id) < 1
                         ? t('cal.ogni_di')
                         : days === 1
                           ? t('cal.un_g')
