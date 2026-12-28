@@ -212,7 +212,7 @@ function pencilText(
       bad: spare < 0 || !!few,
       good: spare >= 0 && !few,
       sub: t('cal.da_fare_tempo', {
-        a: hoursText(model.used() + model.repeated()),
+        a: hoursText(model.taken()),
         b: hoursText(model.allTime()),
       }),
     };

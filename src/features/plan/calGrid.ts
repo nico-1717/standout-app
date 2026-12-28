@@ -394,8 +394,10 @@ export interface Mark {
   thick: number;
   part: number;
   color: string;
-  /** it is on a stroke: what is left is white and see-through */
   on: boolean;
+  /** what is left: from today on the colour of the project, lighter; on the days gone by grey (white on a stroke) */
+  rest: string;
+  soft: number;
 }
 /** How many lines there are at most under a day. */
 export function repeatRows(model: CalModel, sel: string | null): number {
@@ -409,8 +411,8 @@ export const NUMBER_UP = 5;
 const markColor = (c: string, dark: boolean) =>
   dark ? wordColor(c, true) : mix(c, '#000000', lum(c) > 0.6 ? 0.78 : 0.9);
 /**
- * What repeats, under the number of its days (segni() on the website): a line for each project, as long as its time. Grey until it is
- * done. With two months only what was done is there; with more there is no room.
+ * What repeats, under the number of its days (segni() on the website): a line for each project, as long as its time. Lighter until it is
+ * done, grey if the day is gone. With two months only what was done is there; with more there is no room.
  */
 export function repeatMarks(
   model: CalModel,
@@ -453,6 +455,7 @@ export function repeatMarks(
     day.forEach(({ p, part, minutes }, r) => {
       const y = top + r * gap;
       if (y > q.h - 0.5) return;
+      const color = on ? mix(p.own, '#ffffff', 0.72) : markColor(p.own, dark);
       const w = Math.max(8, Math.min(24, 2.71 * Math.sqrt(minutes))) * (one ? 1 : 0.85);
       out.push({
         x: q.x + (((i + off) % 7) + 0.5) * q.w - w / 2,
@@ -460,8 +463,13 @@ export function repeatMarks(
         w,
         thick: n > 3 ? 1.45 : n > 2 || !one ? 1.6 : 1.8,
         part: part ? Math.max(0.12, part) : 0,
-        color: on ? mix(p.own, '#ffffff', 0.72) : markColor(p.own, dark),
+        color,
         on,
+        ...(d >= model.today
+          ? { rest: color, soft: on ? 0.62 : 0.5 }
+          : on
+            ? { rest: '#ffffff', soft: 0.42 }
+            : { rest: dark ? '#5A5A63' : '#B2B2BA', soft: 1 }),
       });
     });
   }
@@ -570,7 +578,7 @@ export function shareDays(
   const little = new Map<number, Little[]>();
   for (const [d, ids] of all) {
     if (ids.length === 1) continue;
-    const m = new Map(ids.map((id) => [id, model.minutesFor(id, d)]));
+    const m = new Map(ids.map((id) => [id, model.hoursOn(id, d)]));
     let big = ids.filter((id) => m.get(id)! >= TWO_HOURS).slice(0, 3);
     if (!big.length) big = [ids.reduce((a, b) => (m.get(b)! > m.get(a)! ? b : a))];
     all.set(d, big);

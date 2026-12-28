@@ -437,8 +437,8 @@ export function MonthsDrawn({
                 {m.part < 1 ? (
                   <Path
                     d={to(1)}
-                    stroke={m.on ? '#ffffff' : c.dark ? '#5A5A63' : '#B2B2BA'}
-                    opacity={m.on ? 0.42 : 1}
+                    stroke={m.rest}
+                    opacity={m.soft}
                     strokeWidth={m.thick}
                     strokeLinecap="round"
                   />

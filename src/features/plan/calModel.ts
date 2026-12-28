@@ -381,7 +381,57 @@ export class CalModel {
   }
   /** The ink seen in a pen: its hours and what repeats in it. It never goes under what repeats. */
   inPen(id: string, draft?: InkDraft): number {
-    return this.left(id, draft) + this.repeatedIn(id, draft);
+    return this.left(id, draft) + this.repeatedIn(id, draft) + this.fromDays(id, draft);
+  }
+  /**
+   * The highlighted days of who has no hours of its own fill its pen: its part of the hours of the project it is in, or of the free time
+   * up to where the ink is looked at. What is given by hand comes out of there. (daGiorni() on the website)
+   */
+  private readonly parts = new Map<string, number>();
+  private partSaved(id: string): number {
+    const known = this.parts.get(id);
+    if (known !== undefined) return known;
+    const filled = (x: string) => this.pen(x).hours > this.pen(x).done;
+    let n = 0;
+    if (!filled(id)) {
+      const above = this.line(id).some(filled);
+      for (const d of this.daysToCome(id))
+        if (above || d <= this.until) n += this.partOn(id, d, id);
+    }
+    this.parts.set(id, n);
+    return n;
+  }
+  private partNow(id: string, draft?: InkDraft): number {
+    const saved = this.partSaved(id);
+    if (!saved || this.hours(id, draft) > (this.pen(id).hours ? this.pen(id).done : 0)) return 0;
+    return Math.max(0, saved - (this.left(id, draft) - this.left(id)));
+  }
+  /** What the parts of a project (or all of them) can take with their days: without the hours given and what repeats. */
+  private forDays(id: string | null, draft?: InkDraft): number {
+    if (!id) return this.allTime() - this.used(draft) - this.repeated(draft);
+    const kids = this.children(id);
+    const again = (l: string[]) => l.reduce((n, k) => n + this.repeatedIn(k, draft), 0);
+    const itself = this.pen(id).week && !this.hours(id, draft) ? again([id]) - again(kids) : 0;
+    return this.inPen(id, draft) - this.leftInside(id, draft) - again(kids) - itself;
+  }
+  fromDays(id: string, draft?: InkDraft): number {
+    const mine = this.partNow(id, draft);
+    if (!mine) return 0;
+    const up = this.parent(id);
+    const all = this.children(up).reduce((n, k) => n + this.partNow(k, draft), 0);
+    return mine * Math.min(1, Math.max(0, this.forDays(up, draft)) / all);
+  }
+  /** What the parts of a project (or all the main ones) take with their days. */
+  daysInside(id: string | null, draft?: InkDraft): number {
+    return this.children(id).reduce((n, k) => n + this.fromDays(k, draft), 0);
+  }
+  /** What is still to be given inside a project; under zero = too much was given. */
+  toGive(id: string, draft?: InkDraft): number {
+    return this.forDays(id, draft) - this.daysInside(id, draft);
+  }
+  /** All that takes time: the hours given, what repeats, the highlighted days. */
+  taken(draft?: InkDraft): number {
+    return this.used(draft) + this.repeated(draft) + this.daysInside(null, draft);
   }
   fill(id: string, minutes: number, draft?: InkDraft): Map<string, number> {
     return this.pour(id, minutes <= this.repeatedIn(id, undefined, true) ? 0 : minutes, draft);
@@ -401,16 +451,37 @@ export class CalModel {
     return d > this.today ? a : Math.max(a, b);
   }
   /**
-   * The hours of a highlighted day: what the plan gives. A project without ink has the time that day leaves free from what repeats and
-   * from the others (not from who is above it). (oreIl() on the website)
+   * If on that day a project takes a part of the free time: it, or something inside it, is highlighted and has no ink. `me` = the one
+   * being looked at, also when its stroke is not saved yet. (vuoleParte() on the website)
+   */
+  private wantsPart(id: string, d: number, me: string): boolean {
+    const p = this.pen(id);
+    if (p.hours > p.done || (p.end !== null && d >= p.end)) return false;
+    const lit = (x: string) => x === me || this.highlighted(x).has(d);
+    const inside = this.children(id).filter((k) => this.branch(k).some(lit));
+    return inside.length ? inside.some((k) => this.wantsPart(k, d, me)) : lit(id) && !this.left(id);
+  }
+  private partOn(id: string, d: number, me: string): number {
+    if (!this.wantsPart(id, d, me)) return 0;
+    const up = this.parent(id);
+    let all: number;
+    if (up) all = this.partOn(up, d, me) + this.minutesOn(up, d);
+    else {
+      all = this.freeOn(d) - (d === this.today ? this.doneOn(d) : 0);
+      for (const x of this.pens.keys()) all -= this.minutesOn(x, d);
+      all = Math.max(0, all);
+    }
+    return all / this.children(up).filter((k) => this.wantsPart(k, d, me)).length;
+  }
+  /**
+   * The hours of a highlighted day: what the plan gives. The projects without ink share in equal parts the time that day leaves free from
+   * what repeats and what is planned: first the main ones, then inside each one its parts. (oreIl() on the website)
    */
   hoursOn(id: string, d: number): number {
     const m = this.minutesFor(id, d);
-    if (m || d < this.today || this.left(id)) return m;
-    const mine = new Set([...this.branch(id), ...this.line(id)]);
-    let busy = 0;
-    for (const p of this.pens.values()) if (!mine.has(p.id)) busy += this.minutesOn(p.id, d);
-    return Math.max(0, this.freeOn(d) - busy);
+    if (d < this.today || !this.wantsPart(id, d, id)) return m;
+    const mine = this.branch(id).reduce((n, x) => n + this.minutesOn(x, d), 0);
+    return Math.max(m, this.partOn(id, d, id) + mine);
   }
   /** The highlighted days still to come, the ones that are counted over the pens. */
   daysToCome(id: string): number[] {
@@ -432,7 +503,7 @@ export class CalModel {
   }
   /** What is left of the time; under zero = too many hours. */
   spare(draft?: InkDraft): number {
-    return this.allTime() - this.used(draft) - this.repeated(draft);
+    return this.allTime() - this.taken(draft);
   }
   /**
    * New hours left to a project. If they go under those given to its parts, the parts shrink in proportion. Gives back the hours of

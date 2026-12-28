@@ -169,7 +169,7 @@ export function OverviewWindow() {
         }
         sub={t('cal.studierai', {
           a: hoursText(model.allTime()),
-          b: hoursText(model.used() + model.repeated()),
+          b: hoursText(model.taken()),
         })}
       >
         <Link

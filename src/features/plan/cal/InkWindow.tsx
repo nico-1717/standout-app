@@ -197,15 +197,9 @@ export function InkWindow({ of }: { of: string | null }) {
 
   const inside = model.children(of);
   const total = of ? model.inPen(of, draft) : model.allTime();
-  /** what repeats of the project itself: it is not for its parts */
-  const itself = of
-    ? model.pen(of).week && !model.hours(of, draft)
-      ? model.repeatedIn(of, draft) - inside.reduce((n, k) => n + model.repeatedIn(k, draft), 0)
-      : 0
-    : 0;
-  const spare = of
-    ? total - itself - inside.reduce((n, k) => n + model.inPen(k, draft), 0)
-    : model.spare(draft);
+  const spare = of ? model.toGive(of, draft) : model.spare(draft);
+  /** what the days take gives way to the hours given by hand */
+  const soft = model.daysInside(of);
   // the ones with hours first, then the empty ones
   const list = of
     ? inside
@@ -346,6 +340,7 @@ export function InkWindow({ of }: { of: string | null }) {
               const m = model.inPen(id, draft);
               const done = pen.hours ? pen.done : 0;
               const again = model.repeatedIn(id, undefined, true);
+              const days = model.daysToCome(id).length;
               return (
                 <InkPen
                   key={id}
@@ -359,10 +354,14 @@ export function InkWindow({ of }: { of: string | null }) {
                   scale={cap / (h * 0.8)}
                   repeats={again}
                   min={again}
-                  max={model.inPen(id) + Math.max(0, spare)}
+                  max={model.inPen(id) + Math.max(0, spare) + soft - model.fromDays(id)}
                   note={
                     m && !model.left(id, draft)
-                      ? t('cal.ogni_di')
+                      ? model.fromDays(id, draft) < 1
+                        ? t('cal.ogni_di')
+                        : days === 1
+                          ? t('cal.un_g')
+                          : t('cal.n_g', { n: days })
                       : m && again >= 30
                         ? t('cal.di_cui_ogni', { h: hoursText(again) })
                         : model.children(id).length && m

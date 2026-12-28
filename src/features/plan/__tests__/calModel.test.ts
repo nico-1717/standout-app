@@ -511,6 +511,55 @@ describe('the hours of the highlighted days', () => {
     expect(m.repeatShares().map((s) => s.pen.name)).toEqual(['English']);
   });
 
+  it('two projects highlighted on the same day share its free time', () => {
+    const x = setup();
+    x.mark(x.reti, [D(5), D(6)]);
+    x.mark(x.basi, [D(5)]);
+    const m = x.model();
+    expect([m.hoursOn(x.reti, D(5)), m.hoursOn(x.basi, D(5))]).toEqual([60, 60]);
+    // the one they are in has it all
+    expect(m.hoursOn(x.polimi, D(5))).toBe(120);
+    expect(m.hoursOn(x.reti, D(6))).toBe(120);
+    // a third one, outside Polimi: half to it and half to Polimi, that shares its own
+    x.mark(x.english, [D(5)]);
+    const n = x.model();
+    expect([x.polimi, x.english, x.reti, x.basi].map((id) => n.hoursOn(id, D(5)))).toEqual([
+      60, 60, 30, 30,
+    ]);
+  });
+
+  it('the highlighted days fill the pens of the parts, up to the hours of the project they are in', () => {
+    const x = setup();
+    x.mark(x.reti, [D(5), D(6)]);
+    x.mark(x.basi, [D(6), D(7), D(8)]);
+    x.plan.ink([{ id: x.polimi, minutes: 360 }]);
+    x.plan.redistribute();
+    const m = x.model();
+    const pen = (id: string, draft?: Map<string, number>) => m.inPen(id, draft);
+    expect(pen(x.polimi)).toBe(360);
+    expect(pen(x.reti)).toBeGreaterThan(0);
+    expect(pen(x.reti) + pen(x.basi)).toBeCloseTo(360, 5);
+    expect(m.toGive(x.polimi)).toBeCloseTo(0, 5);
+    // the pen says what its days say
+    const days = m.daysToCome(x.reti).reduce((n, d) => n + m.hoursOn(x.reti, d), 0);
+    expect(pen(x.reti)).toBeCloseTo(days, 5);
+    // hours given by hand come out of the days of the other
+    const draft = m.fill(x.reti, 240);
+    expect(pen(x.reti, draft)).toBe(240);
+    expect(pen(x.basi, draft)).toBeCloseTo(120, 5);
+  });
+
+  it('a main project without ink takes the free time of its days, and the bottle has less', () => {
+    const x = setup();
+    const before = x.model().spare();
+    x.mark(x.english, [D(5), D(6)]);
+    const m = x.model();
+    expect(m.inPen(x.english)).toBe(240);
+    expect(m.spare()).toBe(before - 240);
+    // given by hand it does not count twice
+    expect(m.spare(m.fill(x.english, 60))).toBe(before - 60);
+  });
+
   it('counts only the days to come that are not of rest', () => {
     const x = setup();
     x.mark(x.polimi, [D(1), D(4), D(5)]);
