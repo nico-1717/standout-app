@@ -121,7 +121,7 @@ function Pen({
   const room = nameRoom(s, low);
   const font = s.font / k;
   const line = font * 1.3;
-  const top = s.back ? 84 : 54;
+  const top = s.back ? 82 : 52;
   const ink = s.back || s.kind === 'date' ? '#fff' : s.kind === 'pen' ? onPen(color) : '#111111';
   return (
     <Animated.View

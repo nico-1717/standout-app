@@ -332,9 +332,9 @@ export function layPens(
   return { pens, tools, seen, full: Math.max(seen, x + 4), from, to };
 }
 
-/** How long the name on a pen can be, in the measures of the drawing (52 wide). */
+/** How long the name on a pen can be, in the measures of the drawing (52 wide): from under the cone to the line at the bottom. */
 export const nameRoom = (p: PenSpot, low: number) =>
-  Math.max(0, Math.round((172 - low - p.y - (62 * p.w) / 52 - (p.back ? 24 : 0)) / (p.w / 52)));
+  Math.max(0, Math.round((172 - low - p.y) / (p.w / 52)) - (p.back ? 84 : 54));
 
 /** Where the row of pens has to scroll so that the one taken is seen with its parts. */
 export function scrollFor(t: Tray, now: number, sel: string | null): number {
