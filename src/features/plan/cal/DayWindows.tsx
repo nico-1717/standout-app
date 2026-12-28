@@ -143,10 +143,20 @@ export function DayWindow({ day }: { day: number }) {
   const rest = !past && model.rest.has(day);
   const dates = datesOn(model, day);
 
+  /** who shares the day changes its part of it; the others have their own minutes */
+  const setMinutes = (id: string, m: number) => {
+    if (!model.sharesOn(id, day)) {
+      act.minutes(id, day, m);
+      return;
+    }
+    const s = model.sharesFor(id, day, m);
+    if (s) act.times((x) => ({ ...x, s }));
+    else say(t('cal.giorno_pieno'));
+  };
   const less = (id: string, now: number) => {
     const m = nextStep(now, -1);
     if (m > 0) {
-      act.minutes(id, day, m);
+      setMinutes(id, m);
       return;
     }
     // what repeats cannot be taken away from one day here
@@ -161,7 +171,9 @@ export function DayWindow({ day }: { day: number }) {
   useEffect(() => {
     put.current = (id) => {
       act.mark(id, [day], true);
-      if (!model.left(id)) act.minutes(id, day, 30);
+      // it takes a part of the time there is; if there is none it gets some of its own
+      const above = model.line(id).some((x) => model.left(x));
+      if (!above && model.poolOn(model.parent(id), day, id) < 5) act.minutes(id, day, 30);
     };
   });
   const add = () => open({ kind: 'pick', onPick: (id) => id && put.current(id) });
@@ -205,7 +217,7 @@ export function DayWindow({ day }: { day: number }) {
                     testID={`cal-min-${x.id}`}
                     text={x.minutes ? hm(x.minutes) : '–'}
                     onLess={() => less(x.id, x.minutes)}
-                    onMore={() => act.minutes(x.id, day, nextStep(x.minutes, 1))}
+                    onMore={() => setMinutes(x.id, nextStep(x.minutes, 1))}
                   />
                   {day === model.today ? (
                     <Go

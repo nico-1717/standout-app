@@ -152,11 +152,23 @@ export function TimelineWindow() {
   };
 
   const list = page === 'dates' ? dates() : [];
+  // of the days to come, who takes their time; of the ones gone by, what was planned
+  const week =
+    page === 'week'
+      ? [0, 1, 2, 3, 4, 5, 6].map((i) =>
+          monday + i < model.today
+            ? null
+            : new Map(model.agenda(monday + i).map((x) => [x.id, x.minutes])),
+        )
+      : [];
   const lines =
     page === 'week'
       ? weekLines(
           [...model.pens.values()].filter((p) => !mine || mine.has(p.id)),
-          (id, i) => model.minutesOn(id, monday + i),
+          (id, i) => {
+            const day = week[i];
+            return day ? (day.get(id) ?? 0) : model.minutesOn(id, monday + i);
+          },
         )
       : [];
   return (

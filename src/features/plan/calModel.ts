@@ -215,14 +215,16 @@ export class CalModel {
       if (l) l.push(p.id);
       else this.kids.set(p.parent, [p.id]);
     }
-    const turn = (parent: string | null) => {
-      let i = 0;
+    // `above` = how many parents in a row had the colour turned already: one does not take theirs
+    const turn = (parent: string | null, above = 0) => {
+      let i = above;
       for (const id of this.children(parent)) {
         const p = this.pens.get(id)!;
-        // the project that is open keeps its own: its name is over the calendar, in that colour
-        if (parent && id !== root && p.own === this.pens.get(parent)!.own)
-          p.color = turnHue(this.pens.get(parent)!.color, TURNS[i++ % TURNS.length]!);
-        turn(id);
+        // the project that is open keeps its own: its name is over the calendar, in that colour. What repeats too: it is a line, and an
+        // hour among others, without its parent near it
+        const same = !!parent && id !== root && !p.week && p.own === this.pens.get(parent)!.own;
+        if (same) p.color = turnHue(p.own, TURNS[i++ % TURNS.length]!);
+        turn(id, same ? above + 1 : 0);
       }
     };
     turn(null);
@@ -491,16 +493,50 @@ export class CalModel {
     const inside = this.children(id).filter((k) => this.branch(k).some(lit));
     return inside.length ? inside.some((k) => this.wantsPart(k, d, me)) : lit(id) && !this.left(id);
   }
+  /** The time of a day that the parts of a project (or all the main ones) share. (pozzo() on the website) */
+  poolOn(up: string | null, d: number, me: string): number {
+    if (up) return this.partOn(up, d, me) + this.minutesOn(up, d);
+    let all = this.freeOn(d) - (d === this.today ? this.doneOn(d) : 0);
+    for (const x of this.pens.keys()) all -= this.minutesOn(x, d);
+    return Math.max(0, all);
+  }
+  /** Its time on that day is a part of the one of the project above it (or of the free time), not hours of its own. */
+  sharesOn(id: string, d: number): boolean {
+    return this.highlighted(id).has(d) && this.wantsPart(id, d, id);
+  }
+  /**
+   * So many minutes on a day to who shares it: first what nobody has, then the others' in proportion. Gives back how the days are shared;
+   * null = there is not so much time on that day. (quotePer() on the website)
+   */
+  sharesFor(id: string, d: number, minutes: number): StudyTimes['s'] | null {
+    const up = this.parent(id);
+    const pool = this.poolOn(up, d, id);
+    const fixed = this.branch(id).reduce((n, x) => n + this.minutesOn(x, d), 0);
+    const m = Math.max(0, minutes - fixed);
+    if (m > pool + 0.5) return null;
+    const here = this.children(up).filter((k) => this.wantsPart(k, d, id));
+    const now = new Map(here.map((k) => [k, this.partOn(k, d, id)]));
+    const others = here.filter((k) => k !== id);
+    const theirs = others.reduce((n, k) => n + now.get(k)!, 0);
+    const less = theirs > pool - m ? (pool - m) / theirs : 1;
+    const day = I(d);
+    const out: StudyTimes['s'] = {};
+    for (const [k, per] of Object.entries(this.times.s)) {
+      const keep = Object.entries(per).filter(
+        ([x]) => x !== day || this.pens.get(k)?.parent !== up,
+      );
+      if (keep.length) out[k] = Object.fromEntries(keep);
+    }
+    for (const k of here) {
+      const v = k === id ? m : now.get(k)! * less;
+      out[k] = { ...out[k], [day]: Math.max(1, Math.round((v / Math.max(1, pool)) * 1000)) };
+    }
+    return out;
+  }
   private partOn(id: string, d: number, me: string): number {
     if (!this.wantsPart(id, d, me)) return 0;
     const up = this.parent(id);
-    let all: number;
-    if (up) all = this.partOn(up, d, me) + this.minutesOn(up, d);
-    else {
-      all = this.freeOn(d) - (d === this.today ? this.doneOn(d) : 0);
-      for (const x of this.pens.keys()) all -= this.minutesOn(x, d);
-      all = Math.max(0, all);
-    }
+    const all = this.poolOn(up, d, me);
     // shared as it was chosen, if it was chosen for the ones that are there now; or else in equal parts
     const day = I(d);
     const share = (k: string) => this.times.s[k]?.[day] ?? 0;
@@ -527,8 +563,32 @@ export class CalModel {
     return Math.max(m, this.partOn(id, d, id) + mine);
   }
   /**
-   * All the time of a day and who takes it: the projects highlighted (the parts furthest inside) and what repeats; what is missing is free
-   * (id null). The biggest first. Of a day gone by, what was done. (tempoDi() on the website)
+   * Who takes the time of a day, from today on: the projects highlighted (the parts furthest inside, not who is above them) and what
+   * repeats. (partiDelGiorno() on the website)
+   */
+  dayParts(
+    d: number,
+    days: (id: string) => ReadonlySet<number> = (id) => this.highlighted(id),
+  ): { id: string; minutes: number }[] {
+    if (this.rest.has(d)) return [];
+    const seen = new Set<string>();
+    const parts: { id: string; minutes: number }[] = [];
+    for (const root of this.roots())
+      if (days(root).has(d))
+        for (const id of this.lowestOn(root, d, days)) {
+          for (const x of this.branch(id)) seen.add(x);
+          for (const x of this.line(id)) if (!this.pen(x).week) seen.add(x);
+          parts.push({ id, minutes: this.hoursOn(id, d) });
+        }
+    for (const id of this.pens.keys()) {
+      const minutes = seen.has(id) ? 0 : this.minutesOn(id, d);
+      if (minutes >= 1) parts.push({ id, minutes });
+    }
+    return parts;
+  }
+  /**
+   * All the time of a day and who takes it; what is missing is free (id null). The biggest first. Of a day gone by, what was done.
+   * (tempoDi() on the website)
    */
   dayTime(
     d: number,
@@ -544,26 +604,9 @@ export class CalModel {
     }
     if (this.rest.has(d)) return { total: 0, parts: [] };
     const total = Math.max(this.freeOn(d), d === this.today ? this.doneOn(d) : 0);
-    const seen = new Set<string>();
-    let parts: { id: string | null; minutes: number }[] = [];
-    for (const root of this.roots()) {
-      if (!days(root).has(d)) continue;
-      const mine = this.lowestOn(root, d, days);
-      let left = this.hoursOn(root, d);
-      for (const id of mine) {
-        const minutes = this.hoursOn(id, d);
-        for (const x of this.branch(id)) seen.add(x);
-        for (const x of this.line(id)) if (!this.pen(x).week) seen.add(x);
-        left -= minutes;
-        parts.push({ id, minutes });
-      }
-      for (const x of this.branch(root)) if (!seen.has(x)) left -= this.minutesOn(x, d);
-      // what the project has not given to its parts yet
-      if (left >= 5 && !mine.includes(root)) parts.push({ id: root, minutes: left });
-    }
-    for (const id of this.pens.keys())
-      if (!seen.has(id)) parts.push({ id, minutes: this.minutesOn(id, d) });
-    parts = parts.filter((p) => p.minutes >= 1);
+    let parts: { id: string | null; minutes: number }[] = this.dayParts(d, days).filter(
+      (p) => p.minutes >= 1,
+    );
     const taken = parts.reduce((n, p) => n + p.minutes, 0);
     if (taken > total)
       parts = parts.map((p) => ({ id: p.id, minutes: (p.minutes * total) / taken }));
@@ -728,25 +771,23 @@ export class CalModel {
     if (b) return b;
     return this.repeatsOn(id, d) ? this.pen(id).week![dow(d)]! : 0;
   }
-  /** What there is on a day: what was studied if it is gone, the blocks if it has to come. The most first. */
+  /** What there is on a day: what was studied if it is gone, who takes its time if it has to come. The most first. */
   agenda(d: number): { id: string; minutes: number }[] {
-    const past = d < this.today;
-    if (!past && this.rest.has(d)) return [];
-    const ids = new Set<string>();
-    const from = (past ? this.data.done : this.data.plan).get(I(d));
-    for (const id of from?.keys() ?? []) if (this.pens.has(id)) ids.add(id);
-    if (!past) {
-      for (const p of this.pens.values()) if (this.repeatsOn(p.id, d)) ids.add(p.id);
-      // highlighted but with no minutes: the lowest of the branch is seen
-      for (const p of this.pens.values())
-        if (
-          this.highlighted(p.id).has(d) &&
-          !this.branch(p.id).some((x) => ids.has(x) || (x !== p.id && this.highlighted(x).has(d)))
-        )
-          ids.add(p.id);
-    }
-    return [...ids]
-      .map((id) => ({ id, minutes: past ? from!.get(id)! : this.minutesOn(id, d) }))
+    const l =
+      d < this.today
+        ? [...(this.data.done.get(I(d)) ?? [])]
+            .filter(([id]) => this.pens.has(id))
+            .map(([id, minutes]) => ({ id, minutes }))
+        : this.dayParts(d);
+    return l
+      .map(({ id, minutes }) => ({
+        id,
+        // a part of a day is said to the five minutes
+        minutes:
+          d >= this.today && this.sharesOn(id, d)
+            ? Math.round(minutes / 5) * 5
+            : Math.round(minutes),
+      }))
       .sort((a, b) => b.minutes - a.minutes);
   }
   todo(): (ToDo & { pen: Pen })[] {

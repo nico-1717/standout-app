@@ -794,7 +794,7 @@ describe('the time of a day', () => {
     // Sunday there is no time
     expect(m.dayTime(D(10), (id) => m.highlighted(id)).total).toBe(0);
   });
-  it('what a project has not given to its parts is of the project', () => {
+  it('what a project has not given to its parts is free', () => {
     const x = setup();
     x.mark(x.reti, [D(5)]);
     const id = x.reti;
@@ -803,9 +803,53 @@ describe('the time of a day', () => {
       120,
       [
         [id, 90],
-        [x.polimi, 30],
+        [null, 30],
       ],
     ]);
+  });
+  it('the hours of a project are seen on the part that has the day, and change there', () => {
+    const x = setup();
+    x.mark(x.reti, [D(5), D(6)]);
+    x.mark(x.basi, [D(6)]);
+    x.plan.ink([{ id: x.polimi, minutes: 240 }]);
+    x.plan.redistribute();
+    let m = x.model();
+    // not of who is above
+    expect(m.agenda(D(5))).toEqual([{ id: x.reti, minutes: 120 }]);
+    expect(m.agenda(D(6)).map((a) => a.minutes)).toEqual([60, 60]);
+    // the day is full; the other one gives the minutes
+    expect(m.sharesFor(x.reti, D(5), 125)).toBeNull();
+    x.plan.saveTimes({ ...m.times, s: m.sharesFor(x.reti, D(6), 90)! });
+    m = x.model();
+    expect(m.agenda(D(6))).toEqual([
+      { id: x.reti, minutes: 90 },
+      { id: x.basi, minutes: 30 },
+    ]);
+    // less: what is left is of nobody
+    x.plan.saveTimes({ ...m.times, s: m.sharesFor(x.reti, D(5), 45)! });
+    m = x.model();
+    expect(m.agenda(D(5))).toEqual([{ id: x.reti, minutes: 45 }]);
+    expect(m.hoursOn(x.reti, D(6))).toBeCloseTo(90);
+  });
+  it('the main projects share the free time of a day', () => {
+    const x = setup();
+    x.mark(x.english, [D(5)]);
+    let m = x.model();
+    x.plan.saveTimes({ ...m.times, s: m.sharesFor(x.english, D(5), 30)! });
+    m = x.model();
+    expect(m.agenda(D(5))).toEqual([{ id: x.english, minutes: 30 }]);
+  });
+  it('what repeats has its own colour, however far inside it is', () => {
+    const x = setup();
+    const deep = x.projects.create({ name: 'Deep', parent: x.reti, position: 'last' })!;
+    const again = x.projects.create({ name: 'Again', parent: deep, position: 'last' })!;
+    x.plan.saveRepeat(again, [20, 20, 20, 20, 20, 20, 20], null, null);
+    const m = x.model();
+    expect(m.pen(again).own).toBe(m.pen(x.polimi).own);
+    expect(m.pen(again).color).toBe(m.pen(again).own);
+    // and a pen inside a pen is not turned twice
+    expect(m.pen(x.reti).color).toBe(turnHue(m.pen(x.reti).own, -24));
+    expect(m.pen(deep).color).toBe(turnHue(m.pen(deep).own, 26));
   });
   it('the colours of a step are one over the other', () => {
     const l = stepLayers(

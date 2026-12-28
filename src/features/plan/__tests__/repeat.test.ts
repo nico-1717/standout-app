@@ -1,5 +1,5 @@
 import type { Goal, PlanNode } from '../engine';
-import { minutesOn, parseWeek, toDoOn, weekOf } from '../repeat';
+import { minutesOn, parseWeek, toDoOn, toParts, weekOf } from '../repeat';
 
 const goal = (x: Partial<Goal> = {}): Goal => ({
   active: true,
@@ -129,4 +129,27 @@ test('a finished project, or a parent switched off or finished, is not there', (
   expect(
     run([node('p'), node('a', 'p')], { a: goal(), p: goal({ kind: 'plain', active: false }) }),
   ).toEqual([]);
+});
+
+test('the hours of a project go to its parts highlighted on that day', () => {
+  const nodes = [node('polimi'), node('anno', 'polimi'), node('pes', 'anno'), node('api', 'anno')];
+  const goals = new Map([['polimi', goal({ kind: 'plain', minutes: 600 })]]);
+  const all = (lit: string[], shares = {}) =>
+    Object.fromEntries(
+      toParts(
+        new Map([['polimi', 160]]),
+        nodes,
+        goals,
+        new Map(lit.map((id) => [id, new Set([DAY])])),
+        shares,
+        DAY,
+      ),
+    );
+  expect(all(['polimi'])).toEqual({ polimi: 160 });
+  expect(all(['polimi', 'anno', 'pes'])).toEqual({ pes: 160 });
+  expect(all(['polimi', 'anno', 'pes', 'api'])).toEqual({ pes: 80, api: 80 });
+  const some = { pes: { [DAY]: 750 }, api: { [DAY]: 125 } };
+  expect(all(['polimi', 'anno', 'pes', 'api'], some)).toEqual({ pes: 120, api: 20 });
+  // chosen for others: in equal parts again
+  expect(all(['polimi', 'anno', 'pes'], some)).toEqual({ pes: 160 });
 });

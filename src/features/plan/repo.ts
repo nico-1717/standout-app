@@ -34,7 +34,7 @@ import {
   type Priority,
   isRest,
 } from './engine';
-import { parseWeek, toDoOn, weekOf, type ToDo } from './repeat';
+import { parseWeek, toDoOn, toParts, weekOf, type ToDo } from './repeat';
 import { NO_TIMES, readTimes, writeTimes, type StudyTimes } from './time';
 
 /* ---------------- tipi ---------------- */
@@ -288,7 +288,10 @@ export class PlanRepo {
         .map((r) => [r.p, Number(r.s ?? 0)]),
     );
     const light = settings.times.r.includes(day);
-    return toDoOn(this.nodes(), goals, this.painted(day), blocks, seconds, day, light);
+    const nodes = this.nodes();
+    const painted = this.painted(day);
+    const mine = toParts(blocks, nodes, goals, painted, settings.times.s, day);
+    return toDoOn(nodes, goals, painted, mine, seconds, day, light);
   }
 
   /** Everything that repeats, in the order of the projects. */

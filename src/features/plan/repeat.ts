@@ -42,6 +42,63 @@ export interface ToDo {
 const RANK = { must: 0, should: 1, nice: 2 } as const;
 
 /**
+ * The blocks of a day given to who really has it: the hours of a project go to its parts highlighted on that day, as they are shared (or
+ * in equal parts); what is still to give is of nobody. (pr_alle_parti on the website)
+ */
+export function toParts(
+  blocks: Map<string, number>,
+  list: PlanNode[],
+  goals: Map<string, Goal>,
+  painted: Map<string, Set<string>>,
+  shares: Record<string, Record<string, number>>,
+  day: string,
+): Map<string, number> {
+  const kids = new Map<string, string[]>();
+  for (const n of list)
+    if (n.parent !== null && n.status !== 'completed')
+      kids.set(n.parent, [...(kids.get(n.parent) ?? []), n.id]);
+  const inside = (id: string) => kids.get(id) ?? [];
+  const hours = (id: string) => {
+    const g = goals.get(id);
+    return !!g?.active && g.kind !== 'daily' && g.minutes > 0;
+  };
+  const lit = (id: string): boolean => !!painted.get(id)?.has(day) || inside(id).some(lit);
+  const free = (id: string): boolean => !hours(id) && inside(id).every(free);
+  const wants = (id: string): boolean => {
+    if (hours(id)) return false;
+    const l = inside(id).filter(lit);
+    return l.length ? l.some(wants) : lit(id) && free(id);
+  };
+  const out = new Map<string, number>();
+  const put = (id: string, m: number) => out.set(id, (out.get(id) ?? 0) + m);
+  const give = (id: string, m: number) => {
+    const here = inside(id).filter(wants);
+    if (!here.length) {
+      put(id, m);
+      return;
+    }
+    const share = (k: string) => shares[k]?.[day] ?? 0;
+    const chosen = inside(id).filter(share);
+    const all = chosen.reduce((n, k) => n + share(k), 0);
+    const asChosen = chosen.length === here.length && here.every(share);
+    for (const k of here)
+      give(k, asChosen ? (m * share(k)) / Math.max(1000, all) : m / here.length);
+  };
+  for (const [id, m] of blocks) {
+    const g = goals.get(id);
+    if (!g || !hours(id)) {
+      put(id, m);
+      continue;
+    }
+    // what repeats in it is its own
+    const again = Math.min(m, minutesOn(g, day));
+    if (again) put(id, again);
+    if (m > again) give(id, m - again);
+  }
+  return new Map([...out].map(([id, m]) => [id, Math.round(m)]));
+}
+
+/**
  * What is to do on a day: what repeats and the blocks on the calendar, with how much is already done. Nine tenths of the time are
  * done. First what is missing, what matters most first.
  */
