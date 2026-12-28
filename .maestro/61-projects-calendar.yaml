@@ -26,16 +26,14 @@ name: The calendar of the projects, a pen over the days, the ink and the windows
 - takeScreenshot: 82-pen-in-hand
 # the finger over the days: they are highlighted and the page stays still
 - swipe:
-    from:
-      id: cal-grid
-    direction: RIGHT
+    start: 20%, 52%
+    end: 80%, 52%
     duration: 900
 - waitForAnimationToEnd
 - takeScreenshot: 83-a-line
 - swipe:
-    from:
-      id: cal-grid
-    direction: DOWN
+    start: 35%, 50%
+    end: 35%, 62%
     duration: 900
 - waitForAnimationToEnd
 - takeScreenshot: 84-down
@@ -49,7 +47,7 @@ name: The calendar of the projects, a pen over the days, the ink and the windows
     index: 0
 - waitForAnimationToEnd
 - tapOn:
-    id: cal-grid
+    point: 35%, 55%
 - waitForAnimationToEnd
 - takeScreenshot: 86-a-day
 - tapOn:
@@ -93,3 +91,41 @@ name: The calendar of the projects, a pen over the days, the ink and the windows
     id: cal-months-4
 - waitForAnimationToEnd
 - takeScreenshot: 91-four-months
+# the months one under the other: the top goes away, the name stays
+- tapOn:
+    id: cal-months-1
+- waitForAnimationToEnd
+- swipe:
+    start: 50%, 60%
+    end: 50%, 30%
+    duration: 600
+- waitForAnimationToEnd
+- takeScreenshot: 92-scrolled
+- tapOn:
+    id: cal-top-after
+- waitForAnimationToEnd
+- takeScreenshot: 93-next-month
+# a pen in hand and the finger down to the edge: the page goes on by itself
+- tapOn:
+    id: 'cal-pen-[0-9a-f]{8}-.*'
+    index: 0
+- waitForAnimationToEnd
+- swipe:
+    start: 35%, 40%
+    end: 35%, 66%
+    duration: 4000
+- waitForAnimationToEnd
+- takeScreenshot: 94-to-the-edge
+- tapOn:
+    id: 'cal-pen-.rest'
+- waitForAnimationToEnd
+- swipe:
+    start: 20%, 45%
+    end: 60%, 45%
+    duration: 900
+- waitForAnimationToEnd
+- takeScreenshot: 95-rest-days
+- tapOn:
+    id: cal-top-months-2
+- waitForAnimationToEnd
+- takeScreenshot: 96-two-months
