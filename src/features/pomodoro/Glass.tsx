@@ -21,7 +21,7 @@ import { tints, type Tints } from './pageLogic';
 
 /**
  * The windows of the Pomodoro page, in glass as on the website: the page behind stays and fades, the window takes its colour, the
- * texts are white. With `REAL_GLASS`, on iOS 26 it is the real glass of the system; otherwise the same colours without the blur.
+ * texts are white. On iOS 26 it is the real glass of the system (seen on the simulator); otherwise the same colours without the blur.
  */
 
 const TintContext = createContext<Tints>(tints(null));
@@ -32,17 +32,11 @@ export const WHITE_VEIL = 'rgba(255,255,255,.18)';
 /** what takes something off, readable on any colour */
 export const GLASS_RED = '#FFD8D3';
 
-/** The glass of the system waits for a check on the simulator: until then the same colours, without the blur. */
-const REAL_GLASS: boolean = false;
 let glass: boolean | undefined;
 function hasGlass(): boolean {
   if (glass === undefined) {
     try {
-      glass =
-        REAL_GLASS &&
-        Platform.OS === 'ios' &&
-        isLiquidGlassAvailable() &&
-        isGlassEffectAPIAvailable();
+      glass = Platform.OS === 'ios' && isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
     } catch {
       glass = false; // a build without the native part
     }

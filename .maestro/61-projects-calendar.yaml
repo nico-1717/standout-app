@@ -1,0 +1,95 @@
+appId: app.standout.mobile
+name: The calendar of the projects, a pen over the days, the ink and the windows
+---
+- runFlow: common/login.yaml
+# the tile of the Home page (in the bar it may be out of sight)
+- tapOn: Projects
+- waitForAnimationToEnd
+# a project of its own
+- tapOn:
+    id: proj-new-line
+- tapOn:
+    id: new-name
+- inputText: Physics
+- tapOn:
+    id: new-done
+- waitForAnimationToEnd
+- takeScreenshot: 80-project
+- tapOn:
+    id: proj-tab-cal
+- waitForAnimationToEnd
+- takeScreenshot: 81-calendar-in-a-project
+- tapOn:
+    id: 'cal-pen-[0-9a-f]{8}-.*'
+    index: 0
+- waitForAnimationToEnd
+- takeScreenshot: 82-pen-in-hand
+# the finger over the days: they are highlighted and the page stays still
+- swipe:
+    from:
+      id: cal-grid
+    direction: RIGHT
+    duration: 900
+- waitForAnimationToEnd
+- takeScreenshot: 83-a-line
+- swipe:
+    from:
+      id: cal-grid
+    direction: DOWN
+    duration: 900
+- waitForAnimationToEnd
+- takeScreenshot: 84-down
+- tapOn:
+    id: cal-undo
+- waitForAnimationToEnd
+- takeScreenshot: 85-undone
+# the pen down: a tap opens the day
+- tapOn:
+    id: 'cal-pen-[0-9a-f]{8}-.*'
+    index: 0
+- waitForAnimationToEnd
+- tapOn:
+    id: cal-grid
+- waitForAnimationToEnd
+- takeScreenshot: 86-a-day
+- tapOn:
+    id: cal-sheet-done
+- waitForAnimationToEnd
+- tapOn:
+    id: cal-bottle
+- waitForAnimationToEnd
+- takeScreenshot: 87-ink
+- swipe:
+    from:
+      id: 'cal-ink-[0-9a-f]{8}-.*'
+    direction: UP
+    duration: 900
+- waitForAnimationToEnd
+- takeScreenshot: 88-filled
+- tapOn:
+    id: cal-ink-time
+- waitForAnimationToEnd
+- swipe:
+    from:
+      id: cal-time-2
+    direction: RIGHT
+    duration: 900
+- waitForAnimationToEnd
+- takeScreenshot: 89-time
+- tapOn:
+    id: cal-sheet-done
+- waitForAnimationToEnd
+- tapOn:
+    id: cal-sheet-done
+- waitForAnimationToEnd
+- tapOn:
+    id: 'cal-pen-.me'
+- waitForAnimationToEnd
+- takeScreenshot: 90-for-me
+- tapOn:
+    id: cal-sheet-done
+- waitForAnimationToEnd
+- tapOn:
+    id: cal-months-4
+- waitForAnimationToEnd
+- takeScreenshot: 91-four-months

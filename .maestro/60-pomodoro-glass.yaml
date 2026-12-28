@@ -22,7 +22,7 @@ name: The Pomodoro page, its glass windows and what repeats
 - waitForAnimationToEnd
 - takeScreenshot: 61-which
 - tapOn:
-    id: 'which-.*'
+    id: 'which-(last-)?[0-9a-f]{8}-.*'
     index: 0
 - waitForAnimationToEnd
 - tapOn:
