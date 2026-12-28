@@ -18,6 +18,8 @@ import {
 import { presets } from '@/features/habits/presets';
 import { HabitCategoriesRepo, HabitsRepo } from '@/features/habits/repo';
 import { HabitSettingsStore } from '@/features/habits/habitSettings';
+import { childrenOf, subtreeIds } from '@/features/projects/logic';
+import { ProjectsRepo } from '@/features/projects/repo';
 import { TasksRepo } from '@/features/tasks/repo';
 
 import { SyncEngine } from '../engine';
@@ -391,4 +393,49 @@ maybe('motore + server vero', () => {
       await a.sync(api());
     }
   });
+
+  it('sub-projects carried anywhere stay there: the website and a second phone have the same tree', async () => {
+    const token = await login();
+    const phone = () => {
+      const db = memoryDb();
+      const api = new HttpSyncApi(URL_!, async () => token, '0.0.0-test', 'jest', nodeFetch);
+      return { db, repo: new ProjectsRepo(db), engine: new SyncEngine(db, api) };
+    };
+    const one = phone();
+    await one.engine.syncOnce();
+    const root = one.repo.create({ name: 'prova app' })!;
+    const kids = ['A', 'B', 'C', 'D', 'E'].map((name) =>
+      one.repo.create({ name, parent: root, position: 'last' })!,
+    );
+    const tree = (repo: ProjectsRepo, parent = root): string =>
+      childrenOf(repo.all(), parent)
+        .map((p) => (tree(repo, p.uuid) ? `${p.name}(${tree(repo, p.uuid)})` : p.name))
+        .join(' ');
+    try {
+      expect((await one.engine.syncOnce()).rejected).toBe(0);
+      let seed = 7;
+      const pick = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+      for (let step = 0; step < 40; step++) {
+        const id = kids[pick(5)]!;
+        const inside = new Set(subtreeIds(one.repo.all(), id));
+        const homes = [root, ...kids].filter((x) => !inside.has(x));
+        const parent = homes[pick(homes.length)]!;
+        const there = childrenOf(one.repo.all(), parent).filter((p) => p.uuid !== id);
+        // the first place too: its key starts with a capital letter
+        const at = step % 3 ? pick(there.length + 1) : 0;
+        one.repo.place([
+          { id, parent, before: there[at - 1]?.uuid ?? null, after: there[at]?.uuid ?? null },
+        ]);
+        const mine = tree(one.repo);
+        const report = await one.engine.syncOnce();
+        expect([step, report.rejected, tree(one.repo)]).toEqual([step, 0, mine]);
+      }
+      const two = phone();
+      await two.engine.syncOnce();
+      expect(tree(two.repo)).toBe(tree(one.repo));
+    } finally {
+      one.repo.remove(root);
+      await one.engine.syncOnce();
+    }
+  }, 120000);
 });

@@ -113,6 +113,23 @@ describe('projects tree', () => {
     expect(repo.place([{ id: 'nobody', parent: root, before: null, after: null }])).toBeNull();
   });
 
+  test('moved hundreds of times in the same point, the keys never get too long for the server', () => {
+    const { repo } = setup();
+    const root = repo.create({ name: 'Root' })!;
+    const [a, b, c] = ['A', 'B', 'C'].map((name) =>
+      repo.create({ name, parent: root, position: 'last' })!,
+    ) as [string, string, string];
+    const kids = () => repo.all().filter((p) => p.parent_uuid === root);
+    for (let i = 0; i < 400; i++) {
+      // always between the first and the other one: B, C, B, C…
+      const id = i % 2 ? c : b;
+      const other = i % 2 ? b : c;
+      repo.place([{ id, parent: root, before: a, after: other }]);
+      expect(kids().map((p) => p.uuid)).toEqual([a, id, other]);
+      expect(Math.max(...kids().map((p) => p.sort_key.length))).toBeLessThanOrEqual(40);
+    }
+  });
+
   test('changing a colour passes it down to automatic children only', () => {
     const { repo } = setup();
     const root = repo.create({ name: 'Root', color: '#111111' })!;

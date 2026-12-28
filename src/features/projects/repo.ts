@@ -58,6 +58,9 @@ export interface ProjectMove {
 }
 class CannotMove extends Error {}
 
+/** The longest key the server takes (lib/sync_chiavi.php). */
+const KEY_MAX = 40;
+
 /**
  * I progetti sul telefono. Come sul sito (progetti.php): il colore si eredita dal padre finché non lo scegli tu e passa ai figli
  * «automatici»; nessun progetto va dentro se stesso; il nome non è mai vuoto. Il server rifà gli stessi controlli: se rifiuta,
@@ -232,7 +235,9 @@ export class ProjectsRepo {
   private keyBetween(a: string | null, b: string | null): string | null {
     if (a === '' || b === '') return null;
     try {
-      return generateKeyBetween(a, b);
+      const k = generateKeyBetween(a, b);
+      // after very many moves in the same point the key gets too long for the server: the brothers get new ones
+      return k.length > KEY_MAX ? null : k;
     } catch {
       return null;
     }
