@@ -89,6 +89,8 @@ queste differenze sono **volute**:
 |---|---|---|
 | Sezioni in cima alla pagina (`SectionWords.tsx`) | Calendario (mese, settimana, giorno: solo eventi) · Planner (un giorno o tre) · Progetti (il calendario dei progetti) | una pagina sola, tutto insieme |
 | Di chi è un evento (`scope.ts`) | dal calendario in cui sta: le cose del planner in un calendario «Planner» (uuid fisso per utente) che non si sceglie | il calendario «Planner» si vede come un altro |
+| Mesi (`MonthRoll.tsx`, `monthsLogic.ts`) | si scorre in giù, 1 · 2 · 4 · 12 mesi insieme | un mese alla volta |
+| Selezione (`SelectBar.tsx`, `bulk.ts`) | si tiene premuto un evento e lo si lascia: poi si sposta, cambia calendario o categoria, passa da planner a calendario, si anticipa o posticipa | solo anticipi e ritardi |
 | Settimana (`EventWeek.tsx`) | sette colonne con i soli eventi uno sotto l'altro, senza ore | con le ore |
 | Foglio dell'evento | interruttore Planner / Calendario, titolo e ore grandi, foglio del colore dell'evento | com'era |
 | Feste, compleanni, date dei progetti (`looks.ts`, `DateMarks.tsx`) | una festa o una vacanza colora tutti i suoi giorni, un compleanno è una pillola con la torta, una data importante di un progetto è una bandierina; l'aspetto si capisce dal nome del calendario (o si sceglie: per ora lo ricorda il telefono, chiave `calendar_style:<uuid>`; sul sito servirà una colonna) | tutti uguali |

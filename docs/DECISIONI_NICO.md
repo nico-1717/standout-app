@@ -43,3 +43,7 @@ Risposte date da Nico nel tabellone «Standout Decision Board» (26 schede). Qui
 - Giornate tipo: per ultime, con la prima proposta.
 - Feste, compleanni e date nel calendario: proposta «Dates 2», ognuno con la sua forma. Le vacanze e i viaggi colorano per intero tutti i loro giorni.
 - Foglio «nuovo calendario» approvato: colore, come si vedono i suoi eventi (normale, tutto il giorno, compleanno, bandierina) e disegno; si apre anche dal popup dell'evento.
+- Mesi del calendario: si scorre in giù come nei progetti, con 1, 2, 4 e 12. Selezione: approvata per calendario e planner.
+- Calendari: l'elenco con gli interruttori (2) con davanti la casella del giorno com'è (1). Categorie: la 2, con le ore.
+- Routine: si mettono direttamente nel planner; toccandole si cambiano. Evento nuovo per tipo (compleanno, viaggio, data): sì.
+- Impostazioni: la 1 («ogni cosa ha la sua figura»), con dentro anche frasi, affermazioni e avvisi.

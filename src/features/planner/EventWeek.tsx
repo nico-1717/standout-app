@@ -11,6 +11,7 @@ import { isBand } from './layout';
 import { minutesOf } from './model';
 import { DayIcon, dayFill, markInk, WeekMark } from './DateMarks';
 import { dayColor, eventLook, lookRank } from './looks';
+import { PickRing } from './PickRing';
 import { useDaySwipe } from './useDaySwipe';
 import { eventsOn, lanesOfWeek, type Look } from './Views';
 import { wxIconName, type WxCtx } from './weather';
@@ -41,11 +42,16 @@ export function EventWeek(
     onStep: (weeks: number) => void;
     onPickDay: (d: string) => void;
     onOpen: (ev: EventView) => void;
+    /** tenuto premuto: comincia (o cambia) la selezione */
+    onHold: (ev: EventView) => void;
+    /** in selezione: gli eventi scelti */
+    picks: Record<string, true> | null;
     onCreate: (date: string) => void;
   },
 ) {
   const { t } = useTranslation();
-  const { pt, load, version } = p;
+  const { pt, load, version, picks } = p;
+  const tap = picks ? p.onHold : p.onOpen;
   // di solito è larga quanto lo schermo: le strisce ci sono dal primo disegno
   const { width } = useWindowDimensions();
   const [w, setW] = useState(width);
@@ -199,7 +205,9 @@ export function EventWeek(
                         testID={`week-ev-${e.uid}`}
                         accessibilityRole="button"
                         accessibilityLabel={isBand(e) ? e.title : `${e.start} ${e.title}`}
-                        onPress={() => p.onOpen(e)}
+                        onPress={() => tap(e)}
+                        onLongPress={() => p.onHold(e)}
+                        delayLongPress={280}
                         style={{ opacity: faded }}
                       >
                         <WeekMark
@@ -209,6 +217,7 @@ export function EventWeek(
                           look={look}
                           size={titleSize(e.title)}
                         />
+                        {picks?.[e.uid] ? <PickRing pt={pt} radius={10} /> : null}
                       </Pressable>
                     );
                   return (
@@ -217,7 +226,9 @@ export function EventWeek(
                       testID={`week-ev-${e.uid}`}
                       accessibilityRole="button"
                       accessibilityLabel={e.allDay ? e.title : `${e.start} ${e.title}`}
-                      onPress={() => p.onOpen(e)}
+                      onPress={() => tap(e)}
+                      onLongPress={() => p.onHold(e)}
+                      delayLongPress={280}
                       style={{
                         borderRadius: 7,
                         paddingTop: 5,
@@ -257,6 +268,7 @@ export function EventWeek(
                       >
                         {e.title || t('planner.senza_titolo')}
                       </Text>
+                      {picks?.[e.uid] ? <PickRing pt={pt} radius={9} /> : null}
                     </Pressable>
                   );
                 })}
@@ -270,7 +282,9 @@ export function EventWeek(
                     key={`${b.ev.uid}-${k}`}
                     testID={`week-bar-${b.ev.uid}`}
                     accessibilityRole="button"
-                    onPress={() => p.onOpen(b.ev)}
+                    onPress={() => tap(b.ev)}
+                    onLongPress={() => p.onHold(b.ev)}
+                    delayLongPress={280}
                     style={{
                       position: 'absolute',
                       top: 8 + k * LANE,
@@ -308,6 +322,7 @@ export function EventWeek(
                     >
                       {b.opens ? b.ev.title : `… ${b.ev.title}`}
                     </Text>
+                    {picks?.[b.ev.uid] ? <PickRing pt={pt} radius={9} /> : null}
                   </Pressable>
                 )),
               )

@@ -2,13 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { Animated, Easing, Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { mix } from '@/features/buy/buyTheme';
-
 import { addDaysIso, dayOfMonth, monthOf, monthStart, mondayOf, weekdayOf } from './dates';
 import type { EventView } from './events';
 import { minutesOf } from './model';
-import { DayIcon, dayEdge, dayFill, markInk, MonthMark } from './DateMarks';
-import { dayColor, eventLook, lookRank } from './looks';
+import { DayIcon } from './DateMarks';
+import { eventLook } from './looks';
 import { LineIcon } from './PlannerIcons';
 import type { PlannerTheme } from './plannerTheme';
 import type { Calendar, Category } from './repo';
@@ -31,7 +29,7 @@ export function eventsOn(events: EventView[], day: string): EventView[] {
 }
 
 const WEIGHT: Record<string, number> = { highest: 0, high: 1, normal: 2, low: 3 };
-const weightOf = (e: EventView) => WEIGHT[e.importance] ?? 2;
+export const weightOf = (e: EventView) => WEIGHT[e.importance] ?? 2;
 
 /* ------------------------------------------------------------------ */
 /* Mese: caselle arrotondate, barre degli eventi lunghi, elenco       */
@@ -56,16 +54,19 @@ export interface Bar {
 export function lanesOfWeek(
   events: EventView[],
   first: string,
+  /** solo questi giorni della settimana (la settimana a cavallo di due mesi) */
+  only?: { from: string; to: string },
 ): { lanes: Bar[][]; barred: Set<string> } {
-  const last = addDaysIso(first, 6);
+  const lo = only?.from ?? first;
+  const hi = only?.to ?? addDaysIso(first, 6);
   const seen = new Set<string>();
   const pieces: Bar[] = [];
   for (const e of events) {
     if (e.days < 2 || seen.has(e.uid)) continue;
-    if (e.endDate < first || e.date > last) continue;
+    if (e.endDate < lo || e.date > hi) continue;
     seen.add(e.uid);
-    const from = e.date > first ? e.date : first;
-    const to = e.endDate < last ? e.endDate : last;
+    const from = e.date > lo ? e.date : lo;
+    const to = e.endDate < hi ? e.endDate : hi;
     pieces.push({
       ev: e,
       col: diffDays(first, from),
@@ -90,239 +91,6 @@ export function lanesOfWeek(
     }
   }
   return { lanes, barred };
-}
-
-/** Il mese come sul sito (.pl-mgrid): sei righe di caselle tonde, il giorno di oggi in un cerchio, la maniglia che tira su l'elenco. */
-export function MonthView(
-  p: Look & {
-    month: string;
-    events: EventView[];
-    today: string;
-    diary: Record<string, boolean>;
-    bottomPad: number;
-    pullHidden: boolean;
-    onPickDay: (d: string) => void;
-    onOpenDiary: (d: string) => void;
-    onPull: () => void;
-  },
-) {
-  const { t } = useTranslation();
-  const { pt } = p;
-  const rows = monthGrid(p.month);
-  const [gridW, setGridW] = useState(0);
-  const cellW = gridW ? (gridW - 18) / 7 : 0;
-
-  return (
-    <View testID="month-view" style={{ flex: 1, backgroundColor: pt.page }}>
-      <View
-        style={{ flex: 1, paddingHorizontal: 8, paddingBottom: p.bottomPad }}
-        onLayout={(e) => setGridW(e.nativeEvent.layout.width - 16)}
-      >
-        <View style={{ flexDirection: 'row' }}>
-          {[1, 2, 3, 4, 5, 6, 7].map((i) => (
-            <Text
-              key={i}
-              style={{
-                flex: 1,
-                textAlign: 'center',
-                color: pt.ink3,
-                fontSize: 8.5,
-                letterSpacing: 1.2,
-                textTransform: 'uppercase',
-                fontFamily: pt.sans,
-                paddingTop: 11,
-                paddingBottom: 6,
-              }}
-            >
-              {t(`planner.gs_${i}`)}
-            </Text>
-          ))}
-        </View>
-        {rows.map((row) => {
-          const wk = eventsOn(p.events, row[0]!).concat(
-            ...row.slice(1).map((d) => eventsOn(p.events, d)),
-          );
-          const { lanes, barred } = lanesOfWeek(wk, row[0]!);
-          return (
-            <View key={row[0]} style={{ flex: 1, flexDirection: 'row', gap: 3, paddingBottom: 3 }}>
-              {row.map((d) => {
-                const inMonth = monthOf(d) === monthOf(p.month);
-                const isToday = d === p.today;
-                const past = d < p.today;
-                const list = eventsOn(p.events, d)
-                  .filter((e) => !(e.days > 1 && barred.has(e.uid)))
-                  .sort(
-                    (a, b) =>
-                      lookRank[eventLook(a, p).look] - lookRank[eventLook(b, p).look] ||
-                      weightOf(a) - weightOf(b) ||
-                      Number(b.allDay) - Number(a.allDay) ||
-                      minutesOf(a.start) - minutesOf(b.start),
-                  );
-                // una festa o una vacanza prende tutta la casella; con il suo disegno, sotto restano due righe
-                const feast = dayColor(eventsOn(p.events, d), p);
-                const room = list[0] && eventLook(list[0], p).look === 'day' ? 2 : 3;
-                return (
-                  <Pressable
-                    key={d}
-                    testID={`month-day-${d}`}
-                    accessibilityRole="button"
-                    onPress={() => p.onPickDay(d)}
-                    style={{
-                      flex: 1,
-                      borderRadius: 12,
-                      backgroundColor: feast ? dayFill(pt, feast) : inMonth ? pt.card : pt.paper2,
-                      borderWidth: feast ? 1 : 0.5,
-                      borderColor: feast ? dayEdge(pt, feast) : pt.hair,
-                      paddingTop: 3,
-                      paddingHorizontal: 3,
-                      paddingBottom: 2,
-                      gap: 2,
-                      overflow: 'hidden',
-                      opacity: past ? 0.45 : inMonth ? 1 : 0.6,
-                    }}
-                  >
-                    <View
-                      style={{
-                        alignSelf: 'center',
-                        minWidth: isToday ? 17 : 15,
-                        height: isToday ? 17 : 15,
-                        borderRadius: 9,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        backgroundColor: isToday ? pt.accent : 'transparent',
-                      }}
-                    >
-                      <Text
-                        style={{
-                          color: isToday ? pt.onAccent : feast ? markInk(pt, feast, 0.4) : pt.ink2,
-                          fontSize: 15,
-                          lineHeight: isToday ? 17 : 15,
-                          fontWeight: isToday ? '700' : pt.style === 'standard' ? '600' : '400',
-                          fontFamily: pt.serif,
-                        }}
-                      >
-                        {dayOfMonth(d)}
-                      </Text>
-                    </View>
-                    {lanes.length ? <View style={{ height: lanes.length * 15 - 2 }} /> : null}
-                    {list.slice(0, room).map((e) => (
-                      <MonthMark key={e.uid} pt={pt} title={e.title} look={eventLook(e, p)} />
-                    ))}
-                    {list.length > room ? (
-                      <Text
-                        style={{
-                          color: pt.ink3,
-                          fontSize: 7.5,
-                          textAlign: 'center',
-                          fontFamily: pt.sans,
-                        }}
-                      >
-                        +{list.length - room}
-                      </Text>
-                    ) : null}
-                    {p.diary[d] ? (
-                      <View style={{ marginTop: 'auto', alignItems: 'flex-end' }}>
-                        <Pressable
-                          testID={`month-diary-${d}`}
-                          accessibilityRole="button"
-                          accessibilityLabel={t('planner.leggi_il_diario_di_questo')}
-                          hitSlop={6}
-                          onPress={() => p.onOpenDiary(d)}
-                          style={{
-                            width: 11,
-                            height: 11,
-                            borderRadius: 3.5,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            backgroundColor: pt.accentWash,
-                          }}
-                        >
-                          <LineIcon name="book" color={pt.accentInk} size={7} />
-                        </Pressable>
-                      </View>
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-              {cellW
-                ? lanes.map((lane, k) =>
-                    lane.map((b) => {
-                      const look = eventLook(b.ev, p);
-                      const left = b.col * (cellW + 3) + (b.opens ? 2 : 1);
-                      const width =
-                        b.len * cellW + (b.len - 1) * 3 - (b.opens ? 2 : 1) - (b.closes ? 2 : 1);
-                      return (
-                        <View
-                          key={`${b.ev.uid}-${k}`}
-                          pointerEvents="none"
-                          style={{
-                            position: 'absolute',
-                            top: 18 + k * 15,
-                            left,
-                            width,
-                            height: 13,
-                            paddingHorizontal: 3,
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 3,
-                            borderRadius: 4,
-                            borderTopLeftRadius: b.opens ? 5 : 4,
-                            borderBottomLeftRadius: b.opens ? 5 : 4,
-                            borderTopRightRadius: b.closes ? 5 : 4,
-                            borderBottomRightRadius: b.closes ? 5 : 4,
-                            backgroundColor: mix(
-                              look.color,
-                              pt.card,
-                              look.look === 'day' ? 0.5 : 0.34,
-                            ),
-                            opacity: row[6]! < p.today ? 0.45 : 1,
-                          }}
-                        >
-                          {b.opens && look.icon ? (
-                            <DayIcon name={look.icon} color={markInk(pt, look.color)} size={9} />
-                          ) : null}
-                          <Text
-                            numberOfLines={1}
-                            style={{
-                              color: pt.ink,
-                              fontSize: 8,
-                              fontFamily: pt.sans,
-                              flexShrink: 1,
-                            }}
-                          >
-                            {b.opens ? b.ev.title : `… ${b.ev.title}`}
-                          </Text>
-                        </View>
-                      );
-                    }),
-                  )
-                : null}
-            </View>
-          );
-        })}
-      </View>
-      <Pressable
-        testID="month-pull"
-        accessibilityRole="button"
-        accessibilityLabel={t('planner.mostra_l_elenco_degli_eventi')}
-        onPress={p.onPull}
-        disabled={p.pullHidden}
-        style={{
-          opacity: p.pullHidden ? 0 : 1,
-          position: 'absolute',
-          left: '50%',
-          marginLeft: -32,
-          bottom: p.bottomPad / 2 - 17,
-          width: 64,
-          height: 34,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <LineIcon name="chevUp" color={pt.ink3} size={30} />
-      </Pressable>
-    </View>
-  );
 }
 
 /* ------------------------------------------------------------------ */

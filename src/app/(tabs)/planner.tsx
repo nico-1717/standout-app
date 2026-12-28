@@ -23,9 +23,8 @@ import type { EventView } from '@/features/planner/events';
 import type { Priority, Routine } from '@/features/planner/repo';
 import { SmartBar, SmartReport, type SmartNote } from '@/features/planner/SmartBar';
 import { PriorityStrip, PrioritySheet } from '@/features/planner/DayBar';
-import { ShiftBar, SideFabs } from '@/features/planner/SideFabs';
+import { SideFabs } from '@/features/planner/SideFabs';
 import { DayPager } from '@/features/planner/DayPager';
-import { useDaySwipe } from '@/features/planner/useDaySwipe';
 import {
   DAYS_SHOWN,
   MonthPopup,
@@ -66,14 +65,25 @@ import {
   dayTitle,
   useNowMinutes,
 } from '@/features/planner/PlannerParts';
-import { minutesOf, timeOf } from '@/features/planner/model';
+import { minutesOf, timeOf, type EventInput } from '@/features/planner/model';
 import { weekPhraseId } from '@/features/planner/phrases';
 import { MonthScene } from '@/features/planner/ambient/MonthScene';
 import { WeatherScene } from '@/features/planner/ambient/WeatherScene';
 import { wxSceneInput } from '@/features/planner/ambient/wxScene';
 import { ambientOpacity } from '@/features/planner/ambient/scene';
 import { plannerTheme } from '@/features/planner/plannerTheme';
-import { MonthAgenda, MonthView, monthGrid } from '@/features/planner/Views';
+import { MonthAgenda } from '@/features/planner/Views';
+import { MonthRoll, MonthsSwitch } from '@/features/planner/MonthRoll';
+import {
+  asMonthsSeen,
+  DiaryDays,
+  firstDay,
+  lastDay,
+  monthIndex,
+  type MonthsSeen,
+} from '@/features/planner/monthsLogic';
+import { SelectBar } from '@/features/planner/SelectBar';
+import { canSwap, changeAll, movedDays, shiftedView } from '@/features/planner/bulk';
 import { ZOOMS, isBand, windowHalfSpan } from '@/features/planner/layout';
 import { haptic } from '@/ui/motion';
 import { useZoomEngine } from '@/features/planner/zoomEngine';
@@ -90,6 +100,7 @@ const VIEWS: Record<Section, readonly PlannerView[]> = {
 };
 const SECTION_KEY = 'planner_section';
 const DAYS_KEY = 'planner_days';
+const MONTHS_KEY = 'calendar_months';
 
 /**
  * Una pagina, tre sezioni (`SectionWords`): il Calendario mostra solo gli eventi (mese, settimana, giorno); il Planner è la
@@ -114,7 +125,12 @@ export default function PlannerScreen() {
   } = useApp();
   const userId = authState?.status === 'signedIn' ? authState.user.id : 0;
   const userName = authState?.status === 'signedIn' ? authState.user.username : '';
-  const pt = plannerTheme(uiStyle, th, plannerSettings.palette, plannerSettings.contrast_level);
+  // sempre lo stesso finché non cambia l'aspetto: i mesi disegnati si ridisegnano solo quando serve
+  const { palette, contrast_level: contrast } = plannerSettings;
+  const pt = useMemo(
+    () => plannerTheme(uiStyle, th, palette, contrast),
+    [uiStyle, th, palette, contrast],
+  );
   const today = localToday();
   const weather = useWeather();
   const [wxDate, setWxDate] = useState<string | null>(null);
@@ -128,17 +144,20 @@ export default function PlannerScreen() {
   const state = services?.db ?? null;
   const [section, setSection] = useState<Section>('calendar');
   const [mode, setModeRaw] = useState<PlannerView>('month');
+  const [months, setMonths] = useState<MonthsSeen>(1);
   const [read, setRead] = useState(false);
   if (state && !read) {
     setRead(true);
     const kept = getState(state, SECTION_KEY);
     const s = SECTIONS.find((x) => x === kept) ?? 'calendar';
     setSection(s);
+    setMonths(asMonthsSeen(getState(state, MONTHS_KEY)));
     setModeRaw(
       s === 'planner' && getState(state, DAYS_KEY) === '1' ? 'days' : (VIEWS[s][0] ?? 'day'),
     );
   }
   const setMode = (v: PlannerView) => {
+    finishPicking();
     setModeRaw(v);
     if (state && section === 'planner') setState(state, DAYS_KEY, v === 'days' ? '1' : '0');
   };
@@ -186,11 +205,16 @@ export default function PlannerScreen() {
   const [viewMenu, setViewMenu] = useState<number | null>(null);
   const [monthOpen, setMonthOpen] = useState(false);
   const [prioOpen, setPrioOpen] = useState(false);
-  // anticipi e ritardi (`S.shift` del sito): attiva, «prima/dopo», di quanto (hh:mm) e gli eventi scelti toccandoli
-  const [shiftOpen, setShiftOpen] = useState(false);
-  const [shiftDir, setShiftDir] = useState<'early' | 'late'>('late');
-  const [shiftTime, setShiftTime] = useState('00:10');
-  const [shiftPicked, setShiftPicked] = useState<Record<string, EventView>>({});
+  // la selezione: si comincia tenendo premuto un evento (o dal tastino dell'orologio, per anticipare e posticipare)
+  const [picks, setPicks] = useState<Record<string, EventView> | null>(null);
+  /** di quanto si stanno spostando quelli scelti (minuti): si vede subito, si salva uscendo */
+  const [shift, setShift] = useState(0);
+  const [pickingDay, setPickingDay] = useState(false);
+  const stopPicking = () => {
+    setPicks(null);
+    setShift(0);
+    setPickingDay(false);
+  };
   const [monthsOpen, setMonthsOpen] = useState(false);
   const [agendaFrom, setAgendaFrom] = useState<string | null>(null);
   const [topH, setTopH] = useState(0);
@@ -249,29 +273,22 @@ export default function PlannerScreen() {
     void version;
     return section === 'planner' ? repo?.plannerCalendars() : undefined;
   }, [repo, version, section]);
-  const { events, calendars, categories, span, priorities, routines, weekNo } = useMemo(() => {
+  const { events, calendars, categories, priorities, routines, weekNo } = useMemo(() => {
     void version;
     if (!repo) {
       return {
         events: [] as EventView[],
         calendars: [],
         categories: [],
-        span: [] as EventView[],
         priorities: [] as Priority[],
         routines: [] as Routine[],
         weekNo: 1,
       };
     }
-    const grid = monthGrid(date);
-    const inSpan =
-      mode === 'month'
-        ? repo.visibleEventsInRange(grid[0]![0]!, grid[grid.length - 1]![6]!, only)
-        : ([] as EventView[]);
     return {
       events: mode === 'day' ? repo.visibleEventsInRange(date, date, only) : [],
       calendars: repo.calendars(),
       categories: repo.categories(),
-      span: inSpan,
       priorities: repo.priorities(date),
       routines: repo.routines(),
       weekNo: repo.weekNumber(week[0]!, plannerSettings),
@@ -283,18 +300,12 @@ export default function PlannerScreen() {
     (from: string, to: string) => (repo ? repo.visibleEventsInRange(from, to, only) : []),
     [repo, only],
   );
-  // i giorni del mese che hanno qualcosa scritto nel diario (il segnalibro nella casella)
+  // i giorni di un mese che hanno qualcosa scritto nel diario (il segnalibro nella casella)
+  const diary = services?.diary;
   const diaryDays = useMemo(() => {
     void version;
-    const out: Record<string, boolean> = {};
-    if (mode !== 'month' || !services?.diary) return out;
-    for (const delta of [-1, 0, 1]) {
-      const m = addMonths(date, delta).slice(0, 7);
-      for (const [d, v] of Object.entries(services.diary.month(m).days))
-        if (v.has_text || v.has_lists) out[d] = true;
-    }
-    return out;
-  }, [services, version, date, mode]);
+    return new DiaryDays((month) => diary?.month(month).days ?? {});
+  }, [diary, version]);
 
   // le pastiglie la cui ora è passata e nessuno ha risposto (solo nella vista giorno, come sul sito)
   const dueDoses = useMemo(() => {
@@ -374,7 +385,6 @@ export default function PlannerScreen() {
     if (hours === 'days' && agendaView && !pinching) chooseZoom('h1');
   }, [hours, agendaView, pinching, chooseZoom]);
 
-  const swipeHandlers = useDaySwipe((delta) => setDate((d) => addMonths(d, delta)));
   const now = useNowMinutes(true);
   const open = useCallback(
     (ev: EventView) => setSheet({ key: Date.now(), target: { mode: 'edit', view: ev } }),
@@ -400,12 +410,17 @@ export default function PlannerScreen() {
     openNew({ mode: 'new', date: day });
     router.setParams({ new: undefined });
   }, [newParam, openNew, router]);
+  const pickMonths = (n: MonthsSeen) => {
+    setMonths(n);
+    if (state) setState(state, MONTHS_KEY, String(n));
+  };
   const toDay = (d: string) => {
     setDate(d);
     setModeRaw('day');
   };
   /** Cambia sezione: ognuna si apre dalla sua prima vista, il giorno resta quello che si guardava. */
   const goSection = (s: Section) => {
+    finishPicking();
     setSection(s);
     if (state) setState(state, SECTION_KEY, s);
     if (s !== 'projects')
@@ -418,8 +433,6 @@ export default function PlannerScreen() {
     setAgendaFrom(null);
     setProjectsOpen(false);
     setArmed(null);
-    setShiftOpen(false);
-    setShiftPicked({});
   };
   const moveEvent = useCallback(
     (ev: EventView, startMin: number) => {
@@ -563,7 +576,7 @@ export default function PlannerScreen() {
   };
   /** tocco lungo + dito: il blocco si posa da `start` a `end` (come il rilascio del trascinamento sul sito) */
   const placeGrid = (d: string, start: number, end: number) => {
-    if (shiftOpen) return;
+    if (picks) return;
     const startAt = timeOf(start);
     if (armed && armed.kind !== 'category') {
       repo.placeLinked(armed, d, startAt, Math.max(1, end - start));
@@ -580,35 +593,104 @@ export default function PlannerScreen() {
       category: armed?.kind === 'category' ? armed.uuid : undefined,
     });
   };
-  // anticipi e ritardi: si spostano gli eventi scelti toccandoli, di quanto dice il campo (prima o dopo)
-  const pickForShift = (ev: EventView) => {
+  const inPlanner = section === 'planner';
+  const picked = picks ? Object.values(picks) : [];
+  const pickMarks: Record<string, true> | null = picks
+    ? Object.fromEntries(Object.keys(picks).map((k) => [k, true as const]))
+    : null;
+  /** sceglie o toglie un evento; il primo apre la selezione */
+  const pickEvent = (ev: EventView) => {
     haptic.tap();
-    setShiftPicked((cur) => {
+    setArmed(null);
+    setProjectsOpen(false);
+    setPicks((cur) => {
       const next = { ...cur };
       if (next[ev.uid]) delete next[ev.uid];
       else next[ev.uid] = ev;
       return next;
     });
   };
-  const closeShift = () => {
-    setShiftOpen(false);
-    setShiftPicked({});
+  const pickMany = (list: EventView[]) => {
+    haptic.tap();
+    setPicks((cur) => {
+      const next = { ...cur };
+      const all = list.every((e) => next[e.uid]);
+      for (const e of list) {
+        if (all) delete next[e.uid];
+        else next[e.uid] = e;
+      }
+      return next;
+    });
   };
-  const shiftChosen = () => {
-    const [h, m] = shiftTime.split(':').map(Number);
-    const amount = (h ?? 0) * 60 + (m ?? 0);
-    if (!amount) return;
-    const delta = shiftDir === 'early' ? -amount : amount;
-    let moved = false;
-    for (const e of Object.values(shiftPicked)) {
-      if (repo.moveTo(e, minutesOf(e.start) + delta)) moved = true;
+  /** un evento scelto si vede già al suo nuovo orario */
+  const live = (e: EventView) => (picks?.[e.uid] ? shiftedView(e, shift) : e);
+  const shiftOf = (e: EventView) => {
+    const v = shiftedView(e, shift);
+    return v === e ? {} : { start: v.start, end: v.end };
+  };
+  /** cambia quelli scelti (con il nuovo orario, se si stavano anticipando) e chiude la selezione */
+  const changePicked = (changes: (e: EventView) => Partial<EventInput> | null) => {
+    const n = changeAll(repo, services?.book, picked, (e) => {
+      const c = changes(e);
+      return c || shift ? { ...shiftOf(e), ...c } : null;
+    });
+    stopPicking();
+    if (n.size) changed();
+  };
+  const finishPicking = () => {
+    if (picks && shift) changePicked((e) => shiftOf(e));
+    else if (picks) stopPicking();
+  };
+  const deletePicked = () => {
+    const repeats = picked.some((e) => e.isOccurrence);
+    Alert.alert(
+      picked.length === 1
+        ? t('planner.sel_elimina_uno')
+        : t('planner.sel_elimina_n', { n: picked.length }),
+      repeats ? t('planner.sel_ripetuti') : undefined,
+      [
+        { text: t('comune.annulla'), style: 'cancel' },
+        {
+          text: t('planner.elimina'),
+          style: 'destructive',
+          onPress: () => {
+            for (const e of picked) repo.remove(e, 'one');
+            stopPicking();
+            changed();
+          },
+        },
+      ],
+    );
+  };
+  const firstPicked = picked
+    .filter((e) => !e.allDay && !e.multiday)
+    .sort((a, b) => a.date.localeCompare(b.date) || minutesOf(a.start) - minutesOf(b.start))[0];
+  /** nel planner «tutti dopo le 10», il giorno del primo scelto; altrimenti tutto quello che si vede */
+  const allLabel =
+    inPlanner && firstPicked
+      ? t('planner.sel_tutti_dopo', { ora: firstPicked.start })
+      : t('planner.sel_tutti');
+  const pickAll = () => {
+    let list: EventView[];
+    if (inPlanner) {
+      const d = firstPicked?.date ?? date;
+      list = partsOf(d).shown.filter(
+        (e) =>
+          !firstPicked ||
+          (!e.allDay && !e.multiday && minutesOf(e.start) >= minutesOf(firstPicked.start)),
+      );
+    } else {
+      const m = monthIndex(date);
+      const [from, to] =
+        mode === 'month'
+          ? [firstDay(m), lastDay(m + months - 1)]
+          : mode === 'week'
+            ? [week[0]!, week[6]!]
+            : [date, date];
+      list = load(from, to);
     }
-    closeShift();
-    if (moved) changed();
+    setPicks(Object.fromEntries(list.map((e) => [e.uid, e])));
   };
-  const picksByUid: Record<string, true> = Object.fromEntries(
-    Object.keys(shiftPicked).map((k) => [k, true as const]),
-  );
   const viewLabel = viewName(t, mode);
   const wxCtx: WxCtx | undefined =
     weather.wx?.enabled === true
@@ -620,13 +702,13 @@ export default function PlannerScreen() {
       : undefined;
   // la scena racconta il tempo di *un* giorno: vale dove se ne guarda uno (non nel mese)
   const barTop = topH + barH;
-  const inPlanner = section === 'planner';
   const wordsH = insets.top + WORDS_H;
   const agendaH = Math.round(screenH * 0.58);
 
   // gli eventi di un giorno, divisi come per quello scelto (la pagina vicina, durante lo scorrimento, ne disegna uno suo)
   const partsOf = (d: string) => {
-    if (d === date && mode === 'day') return { events, blocks, shown, bands, grid };
+    if (d === date && mode === 'day')
+      return { events, blocks, shown, bands, grid: picks && shift ? grid.map(live) : grid };
     const ev = repo.visibleEventsInRange(d, d, only);
     const bl = routineBlocks(ev, routines);
     const shut = new Set(bl.filter((b) => b.collapsed).map((b) => b.group));
@@ -636,7 +718,7 @@ export default function PlannerScreen() {
       blocks: bl,
       shown: sh,
       bands: sh.filter(isBand),
-      grid: sh.filter((e) => !isBand(e)),
+      grid: sh.filter((e) => !isBand(e)).map(live),
     };
   };
   // la barra in alto di un giorno: i dati (numero, nome del giorno, mese, meteo, settimana) sono di quel giorno
@@ -685,6 +767,7 @@ export default function PlannerScreen() {
         onFilter={() => router.push('/planner-manage')}
         onMini={() => setMonthOpen(true)}
         monthsOpen={monthsOpen}
+        months={<MonthsSwitch pt={pt} value={months} onChange={pickMonths} />}
         onMonthName={() => setMonthsOpen((v) => !v)}
         onMonthPick={(x) => {
           const delta = yearOf(x) * 12 + monthOf(x) - (yearOf(date) * 12 + monthOf(date));
@@ -843,6 +926,9 @@ export default function PlannerScreen() {
                     day={d}
                     onOpen={open}
                     onToggle={toggle}
+                    onHold={pickEvent}
+                    onPick={picks ? pickEvent : undefined}
+                    picked={!!picks?.[e.uid]}
                   />
                 ))}
               </View>
@@ -893,10 +979,13 @@ export default function PlannerScreen() {
                   now={d === today ? now : null}
                   onOpen={openIn(d)}
                   onToggle={toggle}
+                  onHold={pickEvent}
+                  onPick={picks ? pickEvent : undefined}
+                  picks={pickMarks ?? undefined}
                   onMove={moveEvent}
                   movable={(ev) => !ev.uid.startsWith('routine-')}
                   onDragActive={setDragging}
-                  onEmptyTap={(minutes) => tapGrid(d, minutes)}
+                  onEmptyTap={(minutes) => (picks ? undefined : tapGrid(d, minutes))}
                   onPlace={(start, end) => placeGrid(d, start, end)}
                 />
               </View>
@@ -931,6 +1020,9 @@ export default function PlannerScreen() {
                 day={d}
                 onOpen={open}
                 onToggle={toggle}
+                onHold={pickEvent}
+                onPick={picks ? pickEvent : undefined}
+                picked={!!picks?.[e.uid]}
               />
             ))}
           </View>
@@ -998,6 +1090,9 @@ export default function PlannerScreen() {
                     day={d}
                     onOpen={open}
                     onToggle={toggle}
+                    onHold={pickEvent}
+                    onPick={picks ? pickEvent : undefined}
+                    picked={!!picks?.[e.uid]}
                   />
                 ))}
               </View>
@@ -1012,6 +1107,9 @@ export default function PlannerScreen() {
                 events={dp.shown}
                 onOpen={open}
                 onToggle={toggle}
+                onHold={pickEvent}
+                onPick={picks ? pickEvent : undefined}
+                picks={pickMarks ?? undefined}
               />
             ) : (
               <View
@@ -1035,9 +1133,12 @@ export default function PlannerScreen() {
                   now={d === today ? now : null}
                   onOpen={open}
                   onToggle={toggle}
+                  onHold={pickEvent}
+                  onPick={picks ? pickEvent : undefined}
+                  picks={pickMarks ?? undefined}
                   onMove={moveEvent}
                   onDragActive={setDragging}
-                  onEmptyTap={(minutes) => (shiftOpen ? undefined : tapGrid(d, minutes))}
+                  onEmptyTap={(minutes) => (picks ? undefined : tapGrid(d, minutes))}
                   tool={
                     armed
                       ? {
@@ -1052,8 +1153,6 @@ export default function PlannerScreen() {
                       : undefined
                   }
                   onPlace={(start, end) => placeGrid(d, start, end)}
-                  onShiftPick={shiftOpen ? pickForShift : undefined}
-                  picks={shiftOpen ? picksByUid : undefined}
                 />
               </View>
             )}
@@ -1130,7 +1229,6 @@ export default function PlannerScreen() {
                 marginBottom: agendaFrom ? agendaH : 0,
                 paddingTop: agendaFrom ? 6 : 0,
               }}
-              {...(mode === 'month' ? swipeHandlers : {})}
             >
               {mode === 'week' ? (
                 <EventWeek
@@ -1141,32 +1239,50 @@ export default function PlannerScreen() {
                   today={today}
                   version={version}
                   load={load}
-                  bottomPad={90}
+                  bottomPad={picks ? 230 : 90}
                   weather={wxCtx}
                   onStep={(w) => setDate((d) => addDaysIso(d, 7 * w))}
                   onPickDay={toDay}
                   onOpen={open}
-                  onCreate={(d) => openNew({ mode: 'new', date: d, start: '09:00' })}
+                  onHold={pickEvent}
+                  picks={pickMarks}
+                  onCreate={(d) =>
+                    picks ? undefined : openNew({ mode: 'new', date: d, start: '09:00' })
+                  }
                 />
               ) : (
-                <MonthView
+                <MonthRoll
                   pt={pt}
                   categories={categories}
                   calendars={calendars}
-                  month={date}
-                  events={span}
+                  per={months}
+                  date={date}
                   today={today}
-                  diary={diaryDays}
-                  bottomPad={agendaFrom ? 6 : 96}
-                  pullHidden={!!agendaFrom}
-                  onPickDay={(d) => {
+                  version={version}
+                  load={load}
+                  diary={diaryDays.of}
+                  bottomPad={agendaFrom ? 6 : picks ? 230 : 96}
+                  pullHidden={!!agendaFrom || !!picks}
+                  picks={pickMarks}
+                  onPickDay={(d, list) => {
+                    if (picks) return pickMany(list);
                     if (agendaFrom) {
                       setAgendaFrom(null);
                       return;
                     }
                     toDay(d);
                   }}
+                  onHold={pickEvent}
                   onOpenDiary={(d) => router.push({ pathname: '/diary', params: { data: d } })}
+                  // il giorno scelto segue i mesi: oggi se si torna al suo mese, altrimenti il primo
+                  onMonth={(first) =>
+                    setDate(first.slice(0, 7) === today.slice(0, 7) ? today : first)
+                  }
+                  onOpenMonth={(first) => {
+                    pickMonths(1);
+                    setDate(first.slice(0, 7) === today.slice(0, 7) ? today : first);
+                  }}
+                  onName={() => setMonthsOpen((v) => !v)}
                   onPull={() => {
                     const first = `${date.slice(0, 7)}-01`;
                     setAgendaFrom(today.slice(0, 7) === date.slice(0, 7) ? today : first);
@@ -1209,7 +1325,7 @@ export default function PlannerScreen() {
           />
         ) : null}
 
-        {inPlanner && mode === 'day' ? (
+        {inPlanner && mode === 'day' && !picks ? (
           <SideFabs
             pt={pt}
             top={barTop + 6}
@@ -1224,7 +1340,7 @@ export default function PlannerScreen() {
               setProjectsOpen(false);
               setArmed(a);
             }}
-            shiftOn={shiftOpen}
+            shiftOn={!!picks}
             onToggle={() => updatePlannerSettings?.({ fabs_open: !plannerSettings.fabs_open })}
             armed={armed}
             onDisarm={() => setArmed(null)}
@@ -1235,41 +1351,43 @@ export default function PlannerScreen() {
               if (armed?.kind === 'project') setArmed(null);
               else setProjectsOpen((v) => !v);
             }}
-            onShift={() => (shiftOpen ? closeShift() : setShiftOpen(true))}
+            onShift={() => (picks ? finishPicking() : setPicks({}))}
           />
         ) : null}
 
-        <Pressable
-          testID="planner-add"
-          accessibilityRole="button"
-          accessibilityLabel={t('planner.nuovo_evento')}
-          onPress={() => {
-            const d = new Date();
-            const start =
-              date === today
-                ? `${String(Math.min(23, d.getHours() + (d.getMinutes() > 30 ? 1 : 0))).padStart(2, '0')}:${d.getMinutes() > 0 && d.getMinutes() <= 30 ? '30' : '00'}`
-                : '09:00';
-            setSheet({ key: Date.now(), target: { mode: 'new', date, start } });
-          }}
-          style={({ pressed }) => ({
-            position: 'absolute',
-            right: 14,
-            bottom: inPlanner ? 54 : 14,
-            width: 54,
-            height: 54,
-            borderRadius: 27,
-            backgroundColor: pt.accent,
-            alignItems: 'center',
-            justifyContent: 'center',
-            boxShadow:
-              pt.style === 'paper'
-                ? '0 6px 18px rgba(76,70,63,.22)'
-                : `0 6px 20px ${pt.dark ? 'rgba(10,132,255,.45)' : 'rgba(0,122,255,.38)'}`,
-            transform: [{ scale: pressed ? 0.94 : 1 }],
-          })}
-        >
-          <LineIcon name="plus" color={pt.onAccent} size={26} />
-        </Pressable>
+        {picks ? null : (
+          <Pressable
+            testID="planner-add"
+            accessibilityRole="button"
+            accessibilityLabel={t('planner.nuovo_evento')}
+            onPress={() => {
+              const d = new Date();
+              const start =
+                date === today
+                  ? `${String(Math.min(23, d.getHours() + (d.getMinutes() > 30 ? 1 : 0))).padStart(2, '0')}:${d.getMinutes() > 0 && d.getMinutes() <= 30 ? '30' : '00'}`
+                  : '09:00';
+              setSheet({ key: Date.now(), target: { mode: 'new', date, start } });
+            }}
+            style={({ pressed }) => ({
+              position: 'absolute',
+              right: 14,
+              bottom: inPlanner ? 54 : 14,
+              width: 54,
+              height: 54,
+              borderRadius: 27,
+              backgroundColor: pt.accent,
+              alignItems: 'center',
+              justifyContent: 'center',
+              boxShadow:
+                pt.style === 'paper'
+                  ? '0 6px 18px rgba(76,70,63,.22)'
+                  : `0 6px 20px ${pt.dark ? 'rgba(10,132,255,.45)' : 'rgba(0,122,255,.38)'}`,
+              transform: [{ scale: pressed ? 0.94 : 1 }],
+            })}
+          >
+            <LineIcon name="plus" color={pt.onAccent} size={26} />
+          </Pressable>
+        )}
 
         {inPlanner && mode === 'day' ? (
           <PillNotices
@@ -1371,17 +1489,61 @@ export default function PlannerScreen() {
             onClose={() => setPrioOpen(false)}
           />
         ) : null}
-        {shiftOpen ? (
-          <ShiftBar
+        {picks ? (
+          <SelectBar
             pt={pt}
-            bottom={12}
-            dir={shiftDir}
-            time={shiftTime}
-            picked={Object.keys(shiftPicked).length}
-            onDir={setShiftDir}
-            onTime={setShiftTime}
-            onApply={shiftChosen}
-            onClose={closeShift}
+            inPlanner={inPlanner}
+            picked={picked}
+            shift={shift}
+            onShift={setShift}
+            allLabel={allLabel}
+            onAll={pickAll}
+            onDone={finishPicking}
+            onDays={(n) => changePicked((e) => movedDays(e, n))}
+            onPickDay={() => setPickingDay(true)}
+            calendars={repo.realCalendars().filter((c) => c.role !== 'study')}
+            onCalendar={(uuid) => changePicked(() => ({ calendarUuid: uuid }))}
+            categories={categories}
+            onCategory={(uuid) => changePicked(() => ({ categoryUuid: uuid, color: null }))}
+            onSwap={() => {
+              const main = calendars.find((c) => c.is_default)?.uuid ?? null;
+              const own = repo.plannerCalendar();
+              changePicked((e) =>
+                !inPlanner
+                  ? { calendarUuid: own }
+                  : canSwap(e)
+                    ? { calendarUuid: main, type: 'event' }
+                    : null,
+              );
+            }}
+            onTick={() => {
+              // chi si stava anche spostando ha una riga nuova: si spunta quella
+              const ids = shift ? changeAll(repo, services?.book, picked, shiftOf) : null;
+              for (const e of picked) {
+                const id = ids?.get(e.uid);
+                const now = id ? repo.eventsInRange(e.date, e.date).find((v) => v.uuid === id) : e;
+                if (now && !now.done) repo.toggleDone(now);
+              }
+              stopPicking();
+              changed();
+            }}
+            onDelete={deletePicked}
+          />
+        ) : null}
+        {pickingDay ? (
+          <MonthPopup
+            pt={pt}
+            top={topH + 6}
+            date={date}
+            today={today}
+            onPick={(d) => {
+              const from = picked.map((e) => e.date).sort()[0] ?? d;
+              const days = Math.round((Date.parse(d) - Date.parse(from)) / 86_400_000);
+              changePicked((e) => movedDays(e, days));
+              setDate(d);
+            }}
+            onMonth={(delta) => setDate(addMonths(date, delta))}
+            onClose={() => setPickingDay(false)}
           />
         ) : null}
 

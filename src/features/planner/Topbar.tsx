@@ -537,6 +537,8 @@ export function PlannerTopbar(p: {
   monthsOpen?: boolean;
   onMonthName?: () => void;
   onMonthPick?: (date: string) => void;
+  /** nel mese, al posto del nome: quanti mesi insieme */
+  months?: ReactNode;
   onHeight?: (h: number) => void;
 }) {
   const { t } = useTranslation();
@@ -639,7 +641,7 @@ export function PlannerTopbar(p: {
         style={{
           flexDirection: 'row',
           marginTop: inMonth ? 8 : 9,
-          minHeight: inMonth ? 44 : 78,
+          minHeight: inMonth ? 34 : 78,
           gap: 10,
         }}
       >
@@ -752,42 +754,46 @@ export function PlannerTopbar(p: {
             </Pressable>
           )}
         </View>
-        <Pressable
-          testID="planner-month-name"
-          accessibilityRole="button"
-          disabled={!inMonth}
-          onPress={p.onMonthName}
-          style={{
-            alignItems: 'flex-end',
-            justifyContent: 'flex-start',
-            paddingTop: 1,
-            marginRight: inMonth ? 10 : 0,
-          }}
-        >
-          <Text
-            numberOfLines={1}
+        {inMonth && p.months ? (
+          p.months
+        ) : (
+          <Pressable
+            testID="planner-month-name"
+            accessibilityRole="button"
+            disabled={!inMonth}
+            onPress={p.onMonthName}
             style={{
-              color: pt.ink,
-              fontSize: 22,
-              lineHeight: 23,
-              fontWeight: standard ? '700' : '400',
-              letterSpacing: -0.44,
-              fontFamily: pt.serif,
+              alignItems: 'flex-end',
+              justifyContent: 'flex-start',
+              paddingTop: 1,
+              marginRight: inMonth ? 10 : 0,
             }}
           >
-            {t(`planner.mese_${monthOf(p.date)}`)}
-          </Text>
-          <Text
-            style={{
-              color: pt.ink3,
-              fontSize: 10,
-              letterSpacing: standard ? 0.1 : 2,
-              fontFamily: pt.sans,
-            }}
-          >
-            {yearOf(p.date)}
-          </Text>
-        </Pressable>
+            <Text
+              numberOfLines={1}
+              style={{
+                color: pt.ink,
+                fontSize: 22,
+                lineHeight: 23,
+                fontWeight: standard ? '700' : '400',
+                letterSpacing: -0.44,
+                fontFamily: pt.serif,
+              }}
+            >
+              {t(`planner.mese_${monthOf(p.date)}`)}
+            </Text>
+            <Text
+              style={{
+                color: pt.ink3,
+                fontSize: 10,
+                letterSpacing: standard ? 0.1 : 2,
+                fontFamily: pt.sans,
+              }}
+            >
+              {yearOf(p.date)}
+            </Text>
+          </Pressable>
+        )}
         {inMonth ? null : (
           <MiniMonth pt={pt} date={p.date} today={p.today} week={p.week} onPress={p.onMini} />
         )}

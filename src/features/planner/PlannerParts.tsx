@@ -38,6 +38,7 @@ import { placeRange, useGridPlace } from './useGridPlace';
 import type { WxDay, WxHour } from '@/core/account/accountApi';
 import { BandMark, DayIcon } from './DateMarks';
 import { eventLook } from './looks';
+import { PickRing } from './PickRing';
 import { LineIcon } from './PlannerIcons';
 import { osmTile, PlacePopup } from './PlaceSearch';
 import { wxHourIconName, type WxCtx } from './weather';
@@ -135,9 +136,11 @@ export function EventBlock(
     now?: number | null;
     onMove?: (ev: EventView, startMin: number) => void;
     onDragActive?: (active: boolean) => void;
-    /** modalità anticipi/ritardi: il tocco sceglie l'evento invece di aprirlo */
-    onShiftPick?: (ev: EventView) => void;
-    shiftPicked?: boolean;
+    /** tenuto premuto e lasciato: comincia la selezione */
+    onHold?: (ev: EventView) => void;
+    /** in selezione: il tocco sceglie l'evento invece di aprirlo */
+    onPick?: (ev: EventView) => void;
+    picked?: boolean;
   },
 ) {
   const { pt, block, ppm } = p;
@@ -150,6 +153,7 @@ export function EventBlock(
       if (dy !== 0)
         p.onMove?.(block.ev, dropMinute(block.top, block.height, dy, dragPpm || ppm.value, p.snap));
     },
+    onHold: p.onHold ? () => p.onHold?.(block.ev) : undefined,
     onActive: (a) => {
       if (a) setDragPpm(ppm.value);
       p.onDragActive?.(a);
@@ -170,7 +174,7 @@ export function EventBlock(
   const showBox = ev.type === 'task' || !!ev.habitUuid;
   // un posto: il tastino con il popup; con le coordinate anche la mappa di sfondo
   const placeText = ev.placeName || ev.location;
-  const hasPlace = !!placeText && !p.onShiftPick;
+  const hasPlace = !!placeText && !p.onPick;
   const hasPoint = ev.placeLat !== null && ev.placeLon !== null;
   const pinSize = base < 28 ? 14 : 18;
   const frame = useAnimatedStyle(() => ({
@@ -191,16 +195,15 @@ export function EventBlock(
           left: p.gutter + colW * block.col,
           width: colW - 3,
           borderRadius: 12,
-          overflow: 'hidden',
+          // la spunta di un evento scelto esce dall'angolo
+          overflow: p.picked ? 'visible' : 'hidden',
           backgroundColor: white?.bg ?? blockBackground(pt, color, ev.importance),
-          borderWidth: p.shiftPicked ? 2 : cal ? 1.6 : 0.5,
-          borderColor: p.shiftPicked
-            ? pt.accent
-            : white
-              ? white.ring
-              : cal
-                ? mix(cal, blockBackground(pt, color, ev.importance), 0.45)
-                : mix(color, pt.card.startsWith('#') ? pt.card : '#FFFDFA', 0.55),
+          borderWidth: cal ? 1.6 : 0.5,
+          borderColor: white
+            ? white.ring
+            : cal
+              ? mix(cal, blockBackground(pt, color, ev.importance), 0.45)
+              : mix(color, pt.card.startsWith('#') ? pt.card : '#FFFDFA', 0.55),
         },
         frame,
       ]}
@@ -221,9 +224,9 @@ export function EventBlock(
       <Pressable
         testID={`ev-${ev.uid}`}
         accessibilityRole="button"
-        onPress={() => (p.onShiftPick ? p.onShiftPick(ev) : p.onOpen(ev))}
-        onLongPress={p.onMove && !p.onShiftPick ? drag.arm : undefined}
-        onPressOut={p.onMove && !p.onShiftPick ? drag.release : undefined}
+        onPress={() => (p.onPick ? p.onPick(ev) : p.onOpen(ev))}
+        onLongPress={p.onMove && !p.onPick ? drag.arm : undefined}
+        onPressOut={p.onMove && !p.onPick ? drag.release : undefined}
         delayLongPress={300}
         style={{
           flex: 1,
@@ -252,23 +255,7 @@ export function EventBlock(
             alignItems: 'flex-start',
           }}
         >
-          {p.onShiftPick ? (
-            <View
-              testID={`pick-${ev.uid}`}
-              style={{
-                width: 18,
-                height: 18,
-                borderRadius: 9,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderWidth: 1.5,
-                borderColor: p.shiftPicked ? pt.accent : pt.ink3,
-                backgroundColor: p.shiftPicked ? pt.accent : 'transparent',
-              }}
-            >
-              {p.shiftPicked ? <LineIcon name="check" color={pt.card} size={11} /> : null}
-            </View>
-          ) : showBox ? (
+          {showBox && !p.onPick ? (
             <CheckBox
               testID={`box-${ev.uid}`}
               color={color}
@@ -351,6 +338,7 @@ export function EventBlock(
           onClose={() => setPlaceOpen(false)}
         />
       ) : null}
+      {p.picked ? <PickRing pt={pt} radius={13} big /> : null}
     </Animated.View>
   );
 }
@@ -362,6 +350,9 @@ export function BandEvent(
     day: string;
     onOpen: (ev: EventView) => void;
     onToggle: (ev: EventView) => void;
+    onHold?: (ev: EventView) => void;
+    onPick?: (ev: EventView) => void;
+    picked?: boolean;
   },
 ) {
   const { pt, ev } = p;
@@ -381,7 +372,9 @@ export function BandEvent(
         testID={`band-${ev.uid}`}
         accessibilityRole="button"
         accessibilityLabel={ev.title}
-        onPress={() => p.onOpen(ev)}
+        onPress={() => (p.onPick ?? p.onOpen)(ev)}
+        onLongPress={() => p.onHold?.(ev)}
+        delayLongPress={300}
       >
         <BandMark
           pt={pt}
@@ -389,13 +382,16 @@ export function BandEvent(
           note={ev.multiday ? `${idx}/${ev.days}` : undefined}
           look={mark}
         />
+        {p.picked ? <PickRing pt={pt} radius={16} big /> : null}
       </Pressable>
     );
   return (
     <Pressable
       testID={`band-${ev.uid}`}
       accessibilityRole="button"
-      onPress={() => p.onOpen(ev)}
+      onPress={() => (p.onPick ?? p.onOpen)(ev)}
+      onLongPress={() => p.onHold?.(ev)}
+      delayLongPress={300}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -441,6 +437,7 @@ export function BandEvent(
           {idx}/{ev.days}
         </Text>
       ) : null}
+      {p.picked ? <PickRing pt={pt} radius={13} /> : null}
     </Pressable>
   );
 }
@@ -615,8 +612,10 @@ export function DayGrid(
     /** questo blocco si può trascinare? (una routine chiusa no) */
     movable?: (ev: EventView) => boolean;
     onDragActive?: (active: boolean) => void;
-    /** modalità anticipi/ritardi: gli eventi si scelgono toccandoli (uid → scelto) */
-    onShiftPick?: (ev: EventView) => void;
+    /** tenuto premuto e lasciato: comincia la selezione */
+    onHold?: (ev: EventView) => void;
+    /** in selezione gli eventi si scelgono toccandoli (uid → scelto) */
+    onPick?: (ev: EventView) => void;
     picks?: Record<string, true>;
     /** cosa si sta posando col tocco lungo: colore, nome e (per un'abitudine) i minuti fissi */
     tool?: { color: string; name: string; icon: string | null; fixed: number | null };
@@ -734,8 +733,9 @@ export function DayGrid(
           onToggle={p.onToggle}
           onMove={p.movable?.(b.ev) === false ? undefined : p.onMove}
           onDragActive={p.onDragActive}
-          onShiftPick={p.onShiftPick}
-          shiftPicked={!!p.picks?.[b.ev.uid]}
+          onHold={p.movable?.(b.ev) === false ? undefined : p.onHold}
+          onPick={p.movable?.(b.ev) === false ? undefined : p.onPick}
+          picked={!!p.picks?.[b.ev.uid]}
         />
       ))}
       {ghost ? (
@@ -788,6 +788,9 @@ export function AgendaList(
     events: EventView[];
     onOpen: (ev: EventView) => void;
     onToggle: (ev: EventView) => void;
+    onHold?: (ev: EventView) => void;
+    onPick?: (ev: EventView) => void;
+    picks?: Record<string, true>;
   },
 ) {
   const { t } = useTranslation();
@@ -813,13 +816,15 @@ export function AgendaList(
             key={ev.uid}
             testID={`ev-${ev.uid}`}
             accessibilityRole="button"
-            onPress={() => p.onOpen(ev)}
+            onPress={() => (p.onPick ?? p.onOpen)(ev)}
+            onLongPress={() => p.onHold?.(ev)}
+            delayLongPress={300}
             style={{
               minHeight: 40,
               paddingVertical: 9,
               paddingHorizontal: 11,
               borderRadius: 12,
-              overflow: 'hidden',
+              overflow: p.picks?.[ev.uid] ? 'visible' : 'hidden',
               backgroundColor: white?.bg ?? blockBackground(pt, color, ev.importance),
               borderWidth: cal ? 1.6 : 0.5,
               borderColor: white
@@ -887,6 +892,7 @@ export function AgendaList(
                 {ev.start} – {ev.end}
               </Text>
             ) : null}
+            {p.picks?.[ev.uid] ? <PickRing pt={pt} radius={13} big /> : null}
           </Pressable>
         );
       })}

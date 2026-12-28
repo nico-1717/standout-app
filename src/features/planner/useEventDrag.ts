@@ -6,9 +6,13 @@ import { haptic } from '@/ui/motion';
 interface Callbacks {
   /** il trascinamento è finito con questo spostamento in pixel */
   onDrop: (dy: number) => void;
+  /** tenuto premuto e lasciato senza spostarlo */
+  onHold?: () => void;
   /** il blocco è «in mano» al dito (la pagina non deve scorrere) o è stato lasciato */
   onActive: (active: boolean) => void;
 }
+
+const STILL = 6;
 
 /**
  * Il gesto di un evento mosso a mano: un tocco lungo lo «arma», poi il movimento è del blocco e non della pagina.
@@ -29,7 +33,10 @@ class MoveGesture {
       this.grabbed = false;
       this.setDy(null);
       this.cb.onActive(false);
-      if (wasArmed) this.cb.onDrop(d);
+      if (!wasArmed) return;
+      // un dito fermo trema di qualche punto: non è un trascinamento
+      if (Math.abs(d) < STILL && this.cb.onHold) this.cb.onHold();
+      else this.cb.onDrop(d);
     };
     this.responder = PanResponder.create({
       onStartShouldSetPanResponder: () => false,
@@ -57,13 +64,14 @@ class MoveGesture {
     haptic.select();
   }
 
-  /** Un tocco lungo lasciato senza muoversi non sposta nulla. */
+  /** Un tocco lungo lasciato senza muoversi non sposta nulla: sceglie l'evento. */
   release() {
     setTimeout(() => {
       if (this.armed && !this.grabbed) {
         this.armed = false;
         this.setDy(null);
         this.cb.onActive(false);
+        this.cb.onHold?.();
       }
     }, 0);
   }

@@ -316,7 +316,7 @@ describe.each(['standard', 'paper'] as const)('Planner day screen (%s)', (style)
     await fireEvent.press(screen.getByTestId(`agenda-go-${later}`));
     expect(screen.getByTestId('day-title')).toHaveTextContent(String(Number(later.slice(8))));
     await pickView('month');
-    await fireEvent.press(screen.getByTestId('planner-month-name'));
+    await fireEvent.press(screen.getByTestId(`month-name-${TODAY.slice(0, 7)}`));
     const next = addMonths(TODAY, 1).slice(0, 7);
     await fireEvent.press(screen.getByTestId(`month-chip-${next}`));
     expect(screen.queryByTestId('months-bar')).toBeNull();
@@ -436,7 +436,7 @@ describe.each(['standard', 'paper'] as const)('Planner day screen (%s)', (style)
     expect(screen.getByTestId('armed-chip')).toBeTruthy();
   });
 
-  test('earlier or later: moves only the events you tap, by the chosen time', async () => {
+  test('earlier or later: the clock opens the selection, only the events you tap move, by the chosen time', async () => {
     const repo = setup();
     const tomorrow = addDaysIso(TODAY, 1);
     const lab = repo.create({ title: 'Lab', date: tomorrow, start: '15:00', end: '16:00' });
@@ -444,33 +444,44 @@ describe.each(['standard', 'paper'] as const)('Planner day screen (%s)', (style)
     await renderIt();
     await goTo(tomorrow);
     await fireEvent.press(screen.getByTestId('fab-shift'));
-    expect(screen.getByTestId('shift-bar')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('shift-early'));
-    await fireEvent.press(screen.getByTestId('shift-step-30'));
-    const lines = repo.eventsInRange(tomorrow, tomorrow);
+    expect(screen.getByTestId('select-count')).toHaveTextContent('Tap the events');
     // tapping selects instead of opening the event
-    await fireEvent.press(screen.getByTestId(`ev-${lines.find((e) => e.uuid === lab)!.uid}`));
+    await fireEvent.press(screen.getByTestId(`ev-${lab}@${tomorrow}`));
     expect(screen.queryByTestId('sheet-title')).toBeNull();
-    await fireEvent.press(screen.getByTestId('shift-save'));
-    const after = repo.eventsInRange(tomorrow, tomorrow);
-    const labAfter = after.find((e) => e.uuid === lab)!;
-    expect([labAfter.start, labAfter.end]).toEqual(['14:30', '15:30']);
-    expect(after.find((e) => e.uuid === gym)!.start).toBe('18:00');
-    expect(screen.queryByTestId('shift-bar')).toBeNull();
+    await fireEvent.press(screen.getByTestId('select-step'));
+    await fireEvent.press(screen.getByTestId('select-step-30'));
+    await fireEvent.press(screen.getByTestId('select-earlier'));
+    // si vede già al suo posto nuovo, ma non è ancora salvato
+    expect(screen.getByText('14:30 – 15:30')).toBeTruthy();
+    expect(repo.row(lab)!.start_time).toBe('15:00');
+    await fireEvent.press(screen.getByTestId('select-done'));
+    expect(repo.row(lab)).toMatchObject({ start_time: '14:30', end_time: '15:30' });
+    expect(repo.row(gym)!.start_time).toBe('18:00');
+    expect(screen.queryByTestId('select-bar')).toBeNull();
   });
 
-  test('earlier or later: nothing happens until at least one event is picked', async () => {
+  test('holding an event and letting go selects it; the others are added with a tap', async () => {
     const repo = setup();
-    const tomorrow = addDaysIso(TODAY, 1);
-    const id = repo.create({ title: 'Lab', date: tomorrow, start: '15:00', end: '16:00' });
+    const a = repo.create({ title: 'Lab', date: TODAY, start: '15:00', end: '16:00' });
+    const b = repo.create({ title: 'Gym', date: TODAY, start: '18:00', end: '19:00' });
+    repo.create({ title: 'Breakfast', date: TODAY, start: '08:00', end: '08:30' });
     await renderIt();
-    await goTo(tomorrow);
-    await fireEvent.press(screen.getByTestId('fab-shift'));
-    await fireEvent.press(screen.getByTestId('shift-save'));
-    expect(repo.eventsInRange(tomorrow, tomorrow).find((e) => e.uuid === id)!.start).toBe('15:00');
-    expect(screen.getByTestId('shift-bar')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('shift-cancel'));
-    expect(screen.queryByTestId('shift-bar')).toBeNull();
+    const block = screen.getByTestId(`ev-${a}@${TODAY}`);
+    await fireEvent(block, 'longPress');
+    await fireEvent(block, 'pressOut');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    expect(screen.getByTestId('select-count')).toHaveTextContent('1 selected');
+    // «tutti dopo le 15» prende anche la palestra, non la colazione
+    expect(screen.getByTestId('select-all')).toHaveTextContent('All after 15:00');
+    await fireEvent.press(screen.getByTestId('select-all'));
+    expect(screen.getByTestId('select-count')).toHaveTextContent('2 selected');
+    await fireEvent.press(screen.getByTestId('select-days'));
+    await fireEvent.press(screen.getByTestId('select-next'));
+    const next = addDaysIso(TODAY, 1);
+    expect([repo.row(a)!.event_date, repo.row(b)!.event_date]).toEqual([next, next]);
+    expect(screen.queryByTestId('select-bar')).toBeNull();
   });
 
   test('press and hold with an armed habit: a ghost block appears, and on release the habit lands there', async () => {
@@ -789,5 +800,54 @@ describe('Calendar, Planner and Projects: three sections in one page', () => {
     await pickView('week');
     expect(screen.getAllByTestId(new RegExp(`^week-bar-${trip}`))).toHaveLength(1);
     expect(screen.getByTestId(`week-ev-${visit}@${monday}`)).toHaveTextContent('15:00Dentist');
+  });
+
+  test('months: 1, 2, 4 and 12 together; with twelve a tap opens the month, and the choice is remembered', async () => {
+    setup('calendar');
+    const { unmount } = await renderIt();
+    const now = TODAY.slice(0, 7);
+    expect(screen.getByTestId(`month-name-${now}`)).toBeTruthy();
+    for (const n of [2, 4]) {
+      await fireEvent.press(screen.getByTestId(`months-${n}`));
+      expect(screen.getByTestId(`month-day-${TODAY}`)).toBeTruthy();
+    }
+    await fireEvent.press(screen.getByTestId('months-12'));
+    expect(screen.queryByTestId(`month-day-${TODAY}`)).toBeNull();
+    await unmount();
+    await renderIt();
+    await fireEvent.press(screen.getByTestId(`month-open-${now}`));
+    await fireEvent.press(screen.getByTestId(`month-day-${TODAY}`));
+    expect(screen.getByTestId('day-scroll')).toBeTruthy();
+  });
+
+  test('selecting in the month: change the calendar, send to the planner, delete after asking', async () => {
+    const repo = setup('calendar');
+    repo.ensurePlannerCalendar();
+    const work = repo.addCalendar('Work', '#F7B267');
+    const mk = (title: string, start: string) =>
+      repo.create({ title, date: TODAY, start, end: '23:00' });
+    const a = mk('Dentist', '15:00');
+    const b = mk('Cinema', '21:00');
+    await renderIt();
+    const hold = (id: string) =>
+      fireEvent(screen.getByTestId(`month-ev-${id}@${TODAY}`), 'longPress');
+    await hold(a);
+    await fireEvent.press(screen.getByTestId(`month-ev-${b}@${TODAY}`));
+    expect(screen.getByTestId('select-count')).toHaveTextContent('2 selected');
+    await fireEvent.press(screen.getByTestId('select-calendar'));
+    await fireEvent.press(screen.getByTestId(`select-calendar-${work}`));
+    expect([a, b].map((id) => repo.row(id)!.calendar_uuid)).toEqual([work, work]);
+    await hold(b);
+    await fireEvent.press(screen.getByTestId('select-swap'));
+    expect(repo.row(b)!.calendar_uuid).toBe(repo.plannerCalendar());
+    expect(screen.queryByTestId(`month-ev-${b}@${TODAY}`)).toBeNull();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await hold(a);
+    await fireEvent.press(screen.getByTestId('select-delete'));
+    expect(repo.row(a)).not.toBeNull();
+    const buttons = alert.mock.calls[0]![2]!;
+    await act(async () => buttons.find((x) => x.style === 'destructive')!.onPress!());
+    expect(repo.row(a)).toBeNull();
+    alert.mockRestore();
   });
 });
