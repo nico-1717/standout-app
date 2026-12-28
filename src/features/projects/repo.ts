@@ -197,6 +197,24 @@ export class ProjectsRepo {
     return out;
   }
 
+  /** The minutes of a project, sub-projects too, in the seven days of the week of `today` (Monday first). */
+  weekMinutes(project: string, today: string): number[] {
+    const day = new Date(`${today}T12:00:00Z`).getUTCDay();
+    const from = addDays(today, -((day + 6) % 7));
+    const seconds = new Array<number>(7).fill(0);
+    const ids = subtreeIds(this.all(), project);
+    for (const r of this.db.all<{ d: string; s: number }>(
+      `SELECT substr(start_time, 1, 10) AS d, SUM(duration_seconds) AS s FROM pomodoro_sessions
+        WHERE end_time IS NOT NULL AND start_time >= ? AND project_uuid IN (${ids.map(() => '?').join(',')})
+        GROUP BY d`,
+      [from, ...ids],
+    )) {
+      const i = daysBetween(from, r.d);
+      if (i >= 0 && i < 7) seconds[i] = Number(r.s);
+    }
+    return seconds.map((s) => Math.floor(s / 60));
+  }
+
   /** The project worked on last, or null. */
   lastWorked(): string | null {
     return (

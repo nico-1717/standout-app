@@ -40,7 +40,8 @@ function inAMonth(today: string): string {
 }
 
 export type RepeatStart =
-  | { kind: 'edit'; project: string }
+  /** `all` = one that does not repeat yet starts with every day, to be changed */
+  | { kind: 'edit'; project: string; all?: boolean }
   | { kind: 'today'; row: ToDo }
   | { kind: 'add' }
   | { kind: 'list' };
@@ -63,6 +64,7 @@ export function RepeatWindow({
   above,
   onSave,
   onToday,
+  solid,
   onClose,
 }: {
   start: RepeatStart;
@@ -86,20 +88,25 @@ export function RepeatWindow({
   ) => void;
   /** the minutes of a block of the calendar today, 0 = take it off */
   onToday: (project: string, minutes: number) => void;
+  /** the page under it is not of the colour of the project: the window has it all */
+  solid?: boolean;
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const name = (id: string) => projects.find((p) => p.uuid === id)?.name ?? '';
-  const editOf = (project: string): Screen => {
+  const editOf = (project: string, all?: boolean): Screen => {
     const r = repeats().find((x) => x.project === project);
-    if (!r) return { kind: 'days', project, base: lengthOf(project), week: NONE };
+    if (!r) {
+      const base = lengthOf(project);
+      return { kind: 'days', project, base, week: all ? Array<number>(7).fill(base) : NONE };
+    }
     const first = { ...r, skip: r.skip === today ? r.skip : null };
     return { kind: 'edit', first, now: first };
   };
   const [screen, setScreen] = useState<Screen>(() =>
     start.kind === 'edit'
-      ? editOf(start.project)
+      ? editOf(start.project, start.all)
       : start.kind === 'today'
         ? { kind: 'today', row: start.row, minutes: start.row.goal }
         : start.kind === 'add'
@@ -423,7 +430,13 @@ export function RepeatWindow({
   })();
 
   return (
-    <GlassSheet tint={tint} onClose={close} locked={held} tall={screen.kind === 'which'}>
+    <GlassSheet
+      solid={solid}
+      tint={tint}
+      onClose={close}
+      locked={held}
+      tall={screen.kind === 'which'}
+    >
       {body}
     </GlassSheet>
   );

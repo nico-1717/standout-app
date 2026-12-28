@@ -45,8 +45,8 @@ function hasGlass(): boolean {
 }
 
 /** The glass itself, under the content of a window. */
-export function GlassBack({ tint }: { tint: Tints }) {
-  const real = hasGlass();
+export function GlassBack({ tint, solid }: { tint: Tints; solid?: boolean }) {
+  const real = !solid && hasGlass();
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       {real ? (
@@ -75,6 +75,7 @@ export function GlassSheet({
   onClose,
   locked,
   tall,
+  solid,
   children,
 }: {
   tint: Tints;
@@ -83,6 +84,8 @@ export function GlassSheet({
   locked?: boolean;
   /** as high as it can be, whatever is inside (a list to search in) */
   tall?: boolean;
+  /** over a page that is not of this colour: the window is full of it, and the page goes dark */
+  solid?: boolean;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -101,7 +104,7 @@ export function GlassSheet({
             testID="glass-out"
             accessibilityRole="button"
             accessibilityLabel={t('comune.chiudi')}
-            style={StyleSheet.absoluteFill}
+            style={[StyleSheet.absoluteFill, solid ? { backgroundColor: 'rgba(0,0,0,.5)' } : null]}
             onPress={onClose}
           />
           <View
@@ -120,7 +123,7 @@ export function GlassSheet({
               boxShadow: '0 -14px 44px rgba(0,0,0,.28)',
             }}
           >
-            <GlassBack tint={tint} />
+            <GlassBack tint={tint} solid={solid} />
             <View
               pointerEvents="none"
               style={[

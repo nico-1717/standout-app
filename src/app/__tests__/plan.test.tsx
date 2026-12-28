@@ -381,6 +381,31 @@ describe('the calendar of the projects', () => {
     expect(linked).toMatchObject({ projectUuid: p, importance: 'highest' });
   });
 
+  test('the dates are in one list, and the two flags are the filter', async () => {
+    const { planner, projects } = setup();
+    const p = projects.create({ name: 'Reti' })!;
+    projects.update(p, { due_date: day(12), target_date: day(8) });
+    planner.create({ title: 'Exam', date: day(20), allDay: true, importance: 'highest' });
+    planner.create({ title: 'Dentist', date: day(6), allDay: true, importance: 'high' });
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    await press('cal-open-timeline');
+    const seen = () =>
+      screen.getAllByTestId(/^cal-dated-/).map((x) => /Dentist|Exam|Reti/.exec(text(x))![0]);
+    const text = (x: ReturnType<typeof screen.getByTestId>): string =>
+      x.children.map((k) => (typeof k === 'string' ? k : text(k))).join(' ');
+    expect(seen()).toEqual(['Dentist', 'Reti', 'Reti', 'Exam']);
+    await press('cal-timeline-high');
+    expect(seen()).toEqual(['Dentist', 'Reti']);
+    // turning off the last one shows the other
+    await press('cal-timeline-low');
+    expect(seen()).toEqual(['Reti', 'Exam']);
+    await press('cal-timeline-low');
+    expect(seen()).toHaveLength(4);
+    await press(`cal-dated-target-${p}`);
+    expect(screen.getByTestId('cal-deadline')).toBeTruthy();
+  });
+
   test('more months at once, and from the year back to the month one was looking at', async () => {
     const { projects, plan } = setup();
     const p = projects.create({ name: 'Fisica' })!;

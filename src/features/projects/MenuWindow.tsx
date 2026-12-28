@@ -57,6 +57,9 @@ export function MenuWindow(p: {
   onColor: (hex: string | null) => void;
   onFavourite: () => void;
   onDate: (which: 'due' | 'target', day: string | null) => void;
+  /** the days it repeats and for how long, or null = it does not; the window of the days */
+  repeat: { days: string; time: string } | null;
+  onRepeat: () => void;
   onTasks: (() => void) | null;
   onNote: () => void;
   onLinkDeck: () => void;
@@ -194,9 +197,18 @@ export function MenuWindow(p: {
         {dateCard('target', 'target')}
       </View>
       <Item
+        testID="menu-repeat"
+        c={c}
+        icon="repeat"
+        label={p.repeat?.days ?? t('prima.ogni_g')}
+        value={p.repeat?.time ?? t('prima.aggiungi')}
+        onPress={p.onRepeat}
+      />
+      <Item
         testID="menu-move"
         c={c}
         icon="move"
+        line
         label={t('prima.sposta')}
         value={p.parent?.name ?? t('prima.livello')}
         onPress={p.onMove}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, TextInput, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -67,7 +67,8 @@ export function ProjectHead(p: {
   onDate: (which: 'due' | 'target') => void;
   onTasks: () => void;
   onNote: () => void;
-  /** the two windows of the calendar that open from the line of the tabs */
+  /** the seven days of a project that repeats, under the wave */
+  seven?: ReactNode;
 }) {
   const c = usePj();
   const { t, i18n } = useTranslation();
@@ -111,6 +112,7 @@ export function ProjectHead(p: {
 
       {tab === 'list' ? (
         <>
+          {p.seven}
           <View
             style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 20, paddingHorizontal: 20 }}
           >

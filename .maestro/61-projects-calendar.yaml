@@ -104,7 +104,10 @@ name: The calendar of the projects, a pen over the days, the ink and the windows
 - tapOn:
     id: cal-top-open-overview
 - waitForAnimationToEnd
-- takeScreenshot: 93-next-month
+- takeScreenshot: 93-overview
+- tapOn:
+    id: cal-sheet-done
+- waitForAnimationToEnd
 # a pen in hand and the finger down to the edge: the page goes on by itself
 - tapOn:
     id: 'cal-pen-[0-9a-f]{8}-.*'

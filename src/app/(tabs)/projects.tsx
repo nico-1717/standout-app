@@ -8,8 +8,12 @@ import { useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
 import { localToday, visibleTasks } from '@/features/tasks/groups';
 import { DockHost, TopHost } from '@/ui/floatingDock';
+import { addDays } from '@/features/plan/days';
 import type { CalPage } from '@/features/plan/cal/api';
 import { Calendar } from '@/features/plan/cal/Calendar';
+import { tints, weekdayOf, weekMinutes } from '@/features/pomodoro/pageLogic';
+import { daysText } from '@/features/pomodoro/repeatText';
+import { RepeatWindow } from '@/features/pomodoro/RepeatWindow';
 import { TrackerTab } from '@/features/tracker/TrackerTab';
 import {
   PageNames,
@@ -38,6 +42,7 @@ import {
   PageMoves,
   type ScrollBridge,
 } from '@/features/projects/ScrollBridge';
+import { SevenDays } from '@/features/projects/SevenDays';
 import { SubProjects } from '@/features/projects/SubProjects';
 import {
   ancestors,
@@ -79,6 +84,7 @@ export default function ProjectsScreen() {
   const [menu, setMenu] = useState<MenuPage | undefined>(undefined);
   const [note, setNote] = useState<NoteTab | null>(null);
   const [linking, setLinking] = useState(false);
+  const [repeating, setRepeating] = useState(false);
   const [ordering, setOrdering] = useState(false);
   const [pageAction, setPageAction] = useState<RowAction>(null);
   const [showOptions, setShowOptions] = useState(false);
@@ -174,6 +180,9 @@ export default function ProjectsScreen() {
 
   const me = sel ? (all.find((p) => p.uuid === sel) ?? null) : null;
   const crumbs = me ? ancestors(byId(all), me.uuid) : [];
+
+  /** what it repeats, and what was done this week */
+  const repeat = (me && services.plan?.repeats().find((r) => r.project === me.uuid)) || null;
 
   const family = new Family(all);
   const today = localToday();
@@ -327,6 +336,23 @@ export default function ProjectsScreen() {
     if (swap.current) clearTimeout(swap.current);
     swap.current = setTimeout(next, SWAP_MS);
   };
+  const sevenDays = () => {
+    if (!me || !repeat || !services.plan) return null;
+    const day = weekdayOf(new Date(`${today}T12:00:00`).getTime());
+    const free = services.plan.settings().overrides;
+    return (
+      <SevenDays
+        repeat={repeat}
+        done={repo.weekMinutes(me.uuid, today)}
+        rest={repeat.week.map((_, i) => free[addDays(today, i - day)] === 0)}
+        day={day}
+        today={today}
+        color={me.color}
+        onPress={() => setRepeating(true)}
+      />
+    );
+  };
+
   /** its own deck, its own language, or those of the ones below: as on the website */
   const deckLink = (uuid: string): DeckLink => {
     const cards = services.flashcards;
@@ -465,6 +491,7 @@ export default function ProjectsScreen() {
                     onDate={(which) => setMenu(which)}
                     onTasks={() => openNote('tasks')}
                     onNote={() => openNote('note')}
+                    seven={projectTab === 'list' ? sevenDays() : null}
                   />
                   {projectTab === 'cal' ? (
                     <Calendar
@@ -563,6 +590,17 @@ export default function ProjectsScreen() {
             }
             onTasks={services.tasks ? () => afterMenu(() => openNote('tasks')) : null}
             onNote={() => afterMenu(() => openNote('note'))}
+            repeat={
+              repeat
+                ? {
+                    days: daysText(repeat.week, t, i18n.language).replace(/^./, (x) =>
+                      x.toUpperCase(),
+                    ),
+                    time: weekMinutes(repeat.week),
+                  }
+                : null
+            }
+            onRepeat={() => afterMenu(() => setRepeating(true))}
             onLinkDeck={() => {
               if (deckLink(me.uuid)?.kind === 'below' && !services.languages?.courses().length) {
                 Alert.alert(t('progetti.deck_nei_figli'));
@@ -618,6 +656,25 @@ export default function ProjectsScreen() {
               if (me.todo_enabled && !services.tasks?.ofProject(me.uuid).length)
                 edit({ todo_enabled: false });
             }}
+          />
+        ) : null}
+        {me && repeating && services.plan ? (
+          <RepeatWindow
+            start={{ kind: 'edit', project: me.uuid, all: true }}
+            tint={tints(me.color)}
+            solid
+            today={today}
+            projects={all}
+            recent={[]}
+            repeats={() => services.plan?.repeats() ?? []}
+            lengthOf={() => 60}
+            above={() => crumbs.map((x) => x.name).join(', ')}
+            onSave={(id, week, until, skip) => {
+              services.plan?.saveRepeat(id, week, until, skip);
+              changed();
+            }}
+            onToday={() => undefined}
+            onClose={() => setRepeating(false)}
           />
         ) : null}
         {me && linking && services.flashcards ? (

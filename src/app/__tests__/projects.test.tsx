@@ -878,6 +878,41 @@ describe('Projects › the … menu', () => {
   });
 });
 
+describe('Projects › every day', () => {
+  test('a project that repeats shows its week and what is left; the others get it from their menu', async () => {
+    const { db, projects } = setup();
+    const plan = new PlanRepo(db, 7);
+    const pomodoro = new PomodoroRepo(db, 7);
+    Object.assign(mockServices as object, { plan, pomodoro });
+    const a = projects.create({ name: 'LeetCode' })!;
+    const k = projects.create({ name: 'Arrays', parent: a })!;
+    const day = (new Date().getDay() + 6) % 7;
+    const now = localToday();
+    db.run(
+      `INSERT INTO pomodoro_sessions (uuid, project_uuid, mode, status, start_time, end_time, duration_seconds)
+       VALUES ('s1', ?, 0, 'archiviato', ?, ?, 1200)`,
+      [k, `${now} 00:10:00`, `${now} 00:30:00`],
+    );
+    mockParams = { id: a };
+    await renderPage();
+    expect(screen.queryByTestId('proj-seven')).toBeNull();
+    await fireEvent.press(screen.getByTestId('proj-menu'));
+    expect(screen.getByTestId('menu-repeat')).toHaveTextContent(/Do it every day/);
+    await fireEvent.press(screen.getByTestId('menu-repeat'));
+    await swapped();
+    // every day is already there
+    await fireEvent.press(screen.getByTestId('days-add'));
+    expect(plan.repeats()).toMatchObject([{ project: a, week: Array(7).fill(60) }]);
+    // the time of a sub-project counts
+    expect(screen.getByTestId('proj-seven')).toHaveTextContent(/1h every day40m left today/);
+    expect(screen.getByTestId(`proj-seven-${day}`).props.style.height).toBe('33%');
+    await fireEvent.press(screen.getByTestId('proj-seven'));
+    await fireEvent.press(screen.getByTestId('repeat-stop'));
+    expect(plan.repeats()).toEqual([]);
+    expect(screen.queryByTestId('proj-seven')).toBeNull();
+  });
+});
+
 describe('Projects › sub-projects', () => {
   test('can be shown as a grid of cards, and the choice stays', async () => {
     const { db, projects, pomodoro } = setup();
