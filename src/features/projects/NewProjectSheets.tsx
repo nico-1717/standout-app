@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { FlashcardsRepo } from '@/features/flashcards/repo';
 import type { LanguagesRepo } from '@/features/languages/repo';
-import { CONFLICT_KEY, pickLangs } from '@/features/flashcards/DeckLinkSheet';
+import { askMove, CONFLICT_KEY, pickLangs } from '@/features/flashcards/DeckLinkSheet';
 import { DeckPicker } from '@/features/flashcards/DeckPicker';
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
@@ -372,24 +372,32 @@ export function DeckSheet({
     onPick(d);
     onClose();
   };
+  const projectName = (id: string | null | undefined) =>
+    projects.find((x) => x.uuid === id)?.name ?? '';
   const choose = (uuid: string | null) => {
     const deck = decks.find((d) => d.uuid === uuid);
     if (!deck) {
       take('none');
       return;
     }
-    // a deck already of another project cannot be of this one too
+    const chosen = { uuid: deck.uuid, name: deck.name };
     const taken = repo?.deckLinkConflict(deck.uuid, '');
-    if (taken) {
-      setProblem(
-        t(CONFLICT_KEY[taken.kind], {
-          materia: decks.find((d) => d.uuid === taken.deck)?.name ?? '',
-          progetto: projects.find((x) => x.uuid === taken.project)?.name ?? '',
-        }),
-      );
+    if (!taken) {
+      take(chosen);
       return;
     }
-    take({ uuid: deck.uuid, name: deck.name });
+    // a deck is of one project only: it comes to this one if he says so
+    const name = decks.find((d) => d.uuid === taken.deck)?.name ?? '';
+    const from = projectName(taken.project);
+    if (taken.kind === 'self') askMove(t, name, from, () => take({ ...chosen, move: true }));
+    else setProblem(t(CONFLICT_KEY[taken.kind], { materia: name, progetto: from }));
+  };
+  const chooseLang = (uuid: string) => {
+    const name = langs.find((l) => l.uuid === uuid)?.name ?? '';
+    const from = projectName(languages?.course(uuid)?.project_uuid);
+    const go = () => take({ uuid, name, lang: true });
+    if (from) askMove(t, name, from, go);
+    else go();
   };
   return (
     <LowSheet testID="new-deck-sheet" label={t('nuovo.mazzo')} onClose={onClose}>
@@ -407,9 +415,7 @@ export function DeckSheet({
               value={typeof value === 'object' ? value.uuid : null}
               onPick={choose}
               langs={langs}
-              onLang={(id) =>
-                take({ uuid: id, name: langs.find((l) => l.uuid === id)?.name ?? '', lang: true })
-              }
+              onLang={chooseLang}
             />
           </View>
         ) : (

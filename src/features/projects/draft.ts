@@ -28,7 +28,9 @@ export type WorkKind = 'exam' | 'daily' | 'due' | 'free';
 export const WORK_KINDS: readonly WorkKind[] = ['exam', 'daily', 'due', 'free'];
 /** null = not said yet */
 /** a deck, or a whole language (`lang`: it is the language's id) */
-export type DeckChoice = 'new' | 'none' | { uuid: string; name: string; lang?: boolean } | null;
+/** `move`: it is of another project, and he said to move it here */
+export type DeckChoice =
+  'new' | 'none' | { uuid: string; name: string; lang?: boolean; move?: boolean } | null;
 
 export interface Draft extends Times {
   parent: string | null;

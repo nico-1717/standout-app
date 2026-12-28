@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Alert } from 'react-native';
 
 import { memoryDb } from '@/core/db/__tests__/testDb';
 import { migrate } from '@/core/db/migrations';
@@ -210,7 +211,7 @@ describe('the «New project» page', () => {
     }
   });
 
-  test('a deck of another project cannot be taken; one that is free is linked', async () => {
+  test('a deck of another project is taken only after a question; one that is free is linked', async () => {
     const r = setup();
     const other = r.projects.create({ name: 'Other' })!;
     const taken = r.flashcards.createDeck({ name: 'Taken' })!;
@@ -219,24 +220,54 @@ describe('the «New project» page', () => {
     const { onSaved } = await open(r, { all: r.projects.all(), name: 'Physics' });
     await press('new-deck-field');
     await press('new-deck-choose');
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     await fireEvent.press(screen.getByText('Taken'));
-    expect(screen.getByTestId('new-deck-problem')).toBeTruthy();
+    expect(alert.mock.calls[0]![0]).toBe('“Taken” is linked to “Other”');
     await fireEvent.press(screen.getByText('Free one'));
     await press('new-done');
     expect(r.flashcards.linkedDeck(onSaved.mock.calls[0]![0])).toBe(free);
+    expect(r.flashcards.linkedDeck(other)).toBe(taken);
+    alert.mockRestore();
   });
 
-  test('a language can be its flashcards: it leaves the project it had', async () => {
+  test('and with «Move it here» it leaves the project it had, when the new one is saved', async () => {
+    const r = setup();
+    const other = r.projects.create({ name: 'Other' })!;
+    const taken = r.flashcards.createDeck({ name: 'Taken' })!;
+    r.flashcards.linkDeck(other, taken);
+    const { onSaved } = await open(r, { all: r.projects.all(), name: 'Physics' });
+    await press('new-deck-field');
+    await press('new-deck-choose');
+    const alert = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation((_t, _m, buttons) => buttons![1]!.onPress!());
+    await fireEvent.press(screen.getByText('Taken'));
+    expect(r.flashcards.linkedDeck(other)).toBe(taken);
+    await press('new-done');
+    expect(r.flashcards.linkedDeck(onSaved.mock.calls[0]![0])).toBe(taken);
+    expect(r.flashcards.linkedDeck(other)).toBeNull();
+    alert.mockRestore();
+  });
+
+  test('a language can be its flashcards: it asks, then it leaves the project it had', async () => {
     const r = setup();
     const languages = new LanguagesRepo(r.db, 7, r.projects);
     const de = languages.addCourse('it', 'de', 'en') as string;
-    const { onSaved } = await open(Object.assign(r, { languages }), { name: 'Certificate' });
+    const { onSaved } = await open(Object.assign(r, { languages }), {
+      all: r.projects.all(),
+      name: 'Certificate',
+    });
     await press('new-deck-field');
     await press('new-deck-choose');
+    const alert = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation((_t, _m, buttons) => buttons![1]!.onPress!());
     await fireEvent.press(screen.getByTestId(`deck-pick-${de}`));
+    expect(alert.mock.calls[0]![0]).toBe('“German” is linked to “German”');
     expect(screen.getByTestId('new-deck-field')).toHaveTextContent('German');
     await press('new-done');
     expect(languages.course(de)!.project_uuid).toBe(onSaved.mock.calls[0]![0]);
+    alert.mockRestore();
   });
 
   test('leaving asks first, if something is written', async () => {

@@ -18,7 +18,7 @@ import {
 } from './logic';
 import { searchCardRows, type CardHit } from './cardSearch';
 import { plainText } from './cardList';
-import { decksWithoutProject, markOrphans, type NamedDeck } from './focusTime';
+import { decksWithoutProject, followProject, type NamedDeck } from './focusTime';
 import { handOver, neverSent, placeAfter } from './restructure';
 import { dropCardDependents } from './study';
 
@@ -738,8 +738,8 @@ export class FlashcardsRepo {
   }
 
   /**
-   * La materia non è libera se lei, un suo padre o un suo figlio è già di un altro progetto (prog_category_link_blocked):
-   * ritorna chi la occupa (e il mazzo che causa il blocco), o null se è libera.
+   * La materia non è libera se lei, un suo padre o un suo figlio è già di un altro progetto (prog_mazzo_occupato): ritorna
+   * chi la occupa (e il mazzo che causa il blocco), o null se è libera. «self» vince: quello si può spostare.
    */
   deckLinkConflict(
     deckUuid: string,
@@ -758,34 +758,39 @@ export class FlashcardsRepo {
     const rows = this.db.all<{ deck_uuid: string; project_uuid: string }>(
       'SELECT deck_uuid, project_uuid FROM fc_study_deck_projects',
     );
+    let found: { kind: 'self' | 'parent' | 'child'; deck: string; project: string } | null = null;
     for (const r of rows) {
       const k = kind.get(r.deck_uuid);
-      if (k && r.project_uuid !== projectUuid)
-        return { kind: k, deck: r.deck_uuid, project: r.project_uuid };
+      if (k && r.project_uuid !== projectUuid && (!found || k === 'self'))
+        found = { kind: k, deck: r.deck_uuid, project: r.project_uuid };
     }
-    return null;
+    return found;
   }
 
   deckLinkBlocked(deckUuid: string, projectUuid: string): boolean {
     return this.deckLinkConflict(deckUuid, projectUuid) !== null;
   }
 
-  /** Collega un mazzo a un progetto (o scollega con null). Uno solo per progetto: la riga di prima se ne va. Ritorna false se non si può. */
+  /**
+   * Collega un mazzo a un progetto (o scollega con null). Uno solo per progetto, e un mazzo sta in un progetto solo: le righe
+   * di prima se ne vanno, e il tempo di tutte le sue partite viene qui. Ritorna false se non si può.
+   */
   linkDeck(
     projectUuid: string,
     deckUuid: string | null,
     /** a sub-deck linked elsewhere does not block: it keeps its own project (the nearest link wins) */
-    { overChildren = false }: { overChildren?: boolean } = {},
+    /** `move`: it leaves the project it had (asked first) */
+    { overChildren = false, move = false }: { overChildren?: boolean; move?: boolean } = {},
   ): boolean {
     if (deckUuid !== null) {
       const c = this.deckLinkConflict(deckUuid, projectUuid, overChildren);
-      if (!this.deck(deckUuid) || c) return false;
+      if (!this.deck(deckUuid) || (c && !(move && c.kind === 'self'))) return false;
     }
     const now = this.clock();
     this.db.transaction(() => {
       for (const r of this.db.all<{ uuid: string }>(
-        'SELECT uuid FROM fc_study_deck_projects WHERE project_uuid = ?',
-        [projectUuid],
+        'SELECT uuid FROM fc_study_deck_projects WHERE project_uuid = ? OR deck_uuid = ?',
+        [projectUuid, deckUuid],
       )) {
         deleteRow(this.db, 'fc_study_deck_projects', r.uuid);
         enqueue(this.db, { table: 'fc_study_deck_projects', uuid: r.uuid, op: 'delete' }, now);
@@ -809,8 +814,7 @@ export class FlashcardsRepo {
         },
         now,
       );
-      // the time played when it had no project is this project's now
-      markOrphans(this.db, now);
+      followProject(this.db, projectUuid, now);
     });
     return true;
   }

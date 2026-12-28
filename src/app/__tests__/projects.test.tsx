@@ -1,4 +1,4 @@
-import { Dimensions } from 'react-native';
+import { Alert, Dimensions } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { memoryDb } from '@/core/db/__tests__/testDb';
@@ -773,18 +773,25 @@ describe('Projects › the … menu', () => {
     await fireEvent.press(screen.getByTestId('menu-deck-open'));
     await swapped();
     expect(mockPush).toHaveBeenLastCalledWith({ pathname: '/fc-deck', params: { id: deck } });
-    // a sub-project has the deck of the one above, and cannot take it away
+    // the deck of the project above is not of the sub-project: here it is missing, and choosing it asks to move it
     await fireEvent.press(screen.getByTestId(`kid-${k}`));
     await openMenu();
+    expect(screen.getByTestId('menu-deck')).toHaveTextContent('Missing link');
     await fireEvent.press(screen.getByTestId('menu-deck'));
-    expect(screen.queryByTestId('menu-deck-remove')).toBeNull();
-    await fireEvent.press(screen.getByTestId('menu-done'));
     await swapped();
-    await fireEvent.press(screen.getByTestId('proj-crumb'));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await fireEvent.press(screen.getByTestId(`deck-pick-${deck}`));
+    expect(alert.mock.calls[0]![0]).toBe('“Physics cards” is linked to “Alpha”');
+    expect([cards.linkedDeck(a), cards.linkedDeck(k)]).toEqual([deck, null]);
+    await act(async () => alert.mock.calls[0]![2]![1]!.onPress!());
+    expect([cards.linkedDeck(a), cards.linkedDeck(k)]).toEqual([null, deck]);
+    alert.mockRestore();
+    mockVersion += 1;
+    await redraw(view);
     await openMenu();
     await fireEvent.press(screen.getByTestId('menu-deck'));
     await fireEvent.press(screen.getByTestId('menu-deck-remove'));
-    expect(cards.linkedDeck(a)).toBeNull();
+    expect(cards.linkedDeck(k)).toBeNull();
   });
 
   test('flashcards: a language too, in place of the deck; even when a sub-project has a deck', async () => {
@@ -801,6 +808,7 @@ describe('Projects › the … menu', () => {
     cards.linkDeck(a, mine);
     mockParams = { id: a };
     const view = await renderPage();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     const menuPage = async () => {
       mockVersion += 1;
       await redraw(view);
@@ -811,6 +819,10 @@ describe('Projects › the … menu', () => {
     await fireEvent.press(screen.getByTestId('menu-deck-other'));
     await swapped();
     await fireEvent.press(screen.getByTestId(`deck-pick-${de}`));
+    // a new language has a project with its name: it asks before leaving it
+    expect(alert.mock.calls[0]![0]).toBe('“German” is linked to “German”');
+    await act(async () => alert.mock.calls[0]![2]![1]!.onPress!());
+    alert.mockClear();
     expect(cards.linkedDeck(a)).toBeNull();
     expect(languages.course(de)!.project_uuid).toBe(a);
 
@@ -839,8 +851,24 @@ describe('Projects › the … menu', () => {
     await fireEvent.press(screen.getByTestId(`deck-pick-${de}`));
     expect(languages.course(de)!.project_uuid).toBe(a);
 
-    // and a deck takes the place of the language
+    // the language is of this project now: another one gets it only after a question
     cards.linkDeck(k, null);
+    mockVersion += 1;
+    await redraw(view);
+    await fireEvent.press(screen.getByTestId(`kid-${k}`));
+    await openMenu();
+    await fireEvent.press(screen.getByTestId('menu-deck'));
+    await swapped();
+    await fireEvent.press(screen.getByTestId(`deck-pick-${de}`));
+    expect(alert.mock.calls[0]![0]).toBe('“German” is linked to “Alpha”');
+    expect(languages.course(de)!.project_uuid).toBe(a);
+    await act(async () => alert.mock.calls[0]![2]![1]!.onPress!());
+    expect(languages.course(de)!.project_uuid).toBe(k);
+    alert.mockRestore();
+    languages.setProject(de, a);
+    await fireEvent.press(screen.getByTestId('proj-crumb'));
+
+    // and a deck takes the place of the language
     await menuPage();
     await fireEvent.press(screen.getByTestId('menu-deck-other'));
     await swapped();

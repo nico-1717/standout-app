@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
@@ -19,21 +20,16 @@ export const CONFLICT_KEY = {
   child: 'progetti.sotto_materia_gia_collegata',
 } as const;
 
-/** The deck a project is linked to: its own, or the one of the closest project above that has one. */
-export function deckOfProject(
-  repo: FlashcardsRepo,
-  projects: Project[],
-  project: string,
-): { deck: string; own: boolean } | null {
-  const up = new Map(projects.map((p) => [p.uuid, p.parent_uuid]));
-  let cur: string | null = project;
-  for (let guard = 0; cur && guard < 100; guard++) {
-    const deck = repo.linkedDeck(cur);
-    if (deck) return { deck, own: cur === project };
-    cur = up.get(cur) ?? null;
-  }
-  return null;
-}
+/** The deck is already of another project: it moves here, with all its games, only if he says so. */
+export const askMove = (t: TFunction, deck: string, project: string, move: () => void) =>
+  Alert.alert(
+    t('progetti.mazzo_sposta_titolo', { mazzo: deck, progetto: project }),
+    t('progetti.mazzo_sposta_testo'),
+    [
+      { text: t('comune.annulla'), style: 'cancel' },
+      { text: t('progetti.mazzo_sposta_si'), onPress: move },
+    ],
+  );
 
 /** The languages as they are chosen next to the decks. */
 export const pickLangs = (repo: LanguagesRepo | null | undefined, ui: 'it' | 'en'): PickLang[] =>
@@ -44,8 +40,8 @@ export const pickLangs = (repo: LanguagesRepo | null | undefined, ui: 'it' | 'en
   }));
 
 /**
- * Chooses the flashcards of a project: a deck (already of another project, it says so) or a whole language, which leaves the
- * project it had. A project has one or the other.
+ * Chooses the flashcards of a project: a deck or a whole language. A project has one or the other, and each of them is of one
+ * project only (or its hours would be of two): if it is already of another it asks before moving it here, with all its games.
  */
 export function DeckLinkSheet(p: {
   repo: FlashcardsRepo;
@@ -65,35 +61,41 @@ export function DeckLinkSheet(p: {
   const own = p.repo.linkedDeck(p.project);
   const language = p.languages?.ofProject(p.project) ?? null;
   const langs = pickLangs(p.languages, i18n.language === 'en' ? 'en' : 'it');
+  const projectName = (id: string | null) => p.projects.find((x) => x.uuid === id)?.name ?? '';
+  const link = (deck: string | null) => {
+    if (!p.repo.linkDeck(p.project, deck, { move: true })) return;
+    if (language) p.languages?.setProject(language.uuid, null);
+    p.changed();
+    p.onClose();
+  };
   const pick = (deck: string | null) => {
     setProblem(null);
     if (deck !== null && p.below) {
       setProblem(t('progetti.deck_nei_figli'));
       return;
     }
-    if (deck !== null) {
-      const c = p.repo.deckLinkConflict(deck, p.project);
-      if (c) {
-        setProblem(
-          t(CONFLICT_KEY[c.kind], {
-            materia: decks.find((d) => d.uuid === c.deck)?.name ?? '',
-            progetto: p.projects.find((x) => x.uuid === c.project)?.name ?? '',
-          }),
-        );
-        return;
-      }
+    const taken = deck === null ? null : p.repo.deckLinkConflict(deck, p.project);
+    if (!taken) {
+      link(deck);
+      return;
     }
-    if (p.repo.linkDeck(p.project, deck)) {
-      if (language) p.languages?.setProject(language.uuid, null);
-      p.changed();
-      p.onClose();
-    }
+    const name = decks.find((d) => d.uuid === taken.deck)?.name ?? '';
+    const from = projectName(taken.project);
+    if (taken.kind === 'self') askMove(t, name, from, () => link(deck));
+    else setProblem(t(CONFLICT_KEY[taken.kind], { materia: name, progetto: from }));
   };
-  const pickLang = (course: string) => {
+  const linkLang = (course: string) => {
     if (p.languages?.setProject(course, p.project, { swap: true }) !== true) return;
     if (own) p.repo.linkDeck(p.project, null);
     p.changed();
     p.onClose();
+  };
+  const pickLang = (course: string) => {
+    setProblem(null);
+    const from = p.languages?.course(course)?.project_uuid ?? null;
+    const name = langs.find((l) => l.uuid === course)?.name ?? '';
+    if (from && from !== p.project) askMove(t, name, projectName(from), () => linkLang(course));
+    else linkLang(course);
   };
   return (
     <Sheet

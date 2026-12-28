@@ -73,7 +73,7 @@ export function createTree(r: TreeRepos, d: Draft): string | null {
               exam_date: d.kind === 'exam' ? date : null,
             })
           : deck.uuid;
-      if (uuid) r.flashcards.linkDeck(id, uuid);
+      if (uuid) r.flashcards.linkDeck(id, uuid, { move: typeof deck === 'object' && !!deck.move });
     }
     return id;
   });

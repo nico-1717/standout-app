@@ -2,6 +2,7 @@ import type { SqlDb } from '@/core/db/sqldb';
 import { deleteRow, patchRow, upsertRow } from '@/core/sync/rows';
 import { uuid5 } from '@/core/sync/uuid5';
 import { childrenOf } from '@/features/projects/logic';
+import type { LanguagesRepo } from '@/features/languages/repo';
 import type { ProjectsRepo } from '@/features/projects/repo';
 
 import type { FlashcardsRepo } from './repo';
@@ -179,58 +180,32 @@ export function markFocus(db: SqlDb, duration: string, now: string): void {
     });
 }
 
-/** After a deck is linked: the time played when it had no project goes to its project. The time itself does not change. */
-export function markOrphans(db: SqlDb, now: string): void {
-  const orphans = new Set(
+/**
+ * After a deck or a language is linked: the time of all its games comes to this project, wherever it was (fc_tempo_segui on
+ * the website: the server does the same when it receives the link). A game has one project, so its time is never counted
+ * twice. What was corrected by hand stays, and the time itself does not change.
+ */
+export function followProject(db: SqlDb, project: string, now: string): void {
+  const elsewhere = new Set(
     db
       .all<{ uuid: string }>(
-        `SELECT uuid FROM pomodoro_sessions WHERE mode = ${FOCUS_MODE} AND project_uuid IS NULL AND is_manual = 0`,
+        `SELECT uuid FROM pomodoro_sessions
+          WHERE mode = ${FOCUS_MODE} AND is_manual = 0 AND (project_uuid IS NULL OR project_uuid <> ?)`,
+        [project],
       )
       .map((r) => r.uuid),
   );
-  if (!orphans.size) return;
+  if (!elsewhere.size) return;
   const of = deckProjects(db);
-  const project = new Map<string, string | null>();
+  const games = new Map<string, string | null>();
   for (const d of db.all<{ uuid: string; game: string }>(
     `SELECT uuid, game_uuid AS game FROM fc_game_durations WHERE duration_seconds >= ${FOCUS_MIN_SECONDS}`,
   )) {
     const session = focusUuid(d.uuid);
-    if (!orphans.has(session)) continue;
-    if (!project.has(d.game)) project.set(d.game, gameProject(db, d.game, of));
-    const to = project.get(d.game);
-    if (to) patchRow(db, 'pomodoro_sessions', session, { project_uuid: to, updated_at: now });
-  }
-}
-
-/**
- * A language goes to another project: the time played in it goes too, if it was in the old project or in none. What was
- * corrected by hand stays (fc_tempo_collega_corso on the website: the server does the same when it receives the language).
- */
-export function moveCourseTime(
-  db: SqlDb,
-  course: string,
-  from: string | null,
-  to: string,
-  now: string,
-): void {
-  const movable = new Set(
-    db
-      .all<{ uuid: string }>(
-        `SELECT uuid FROM pomodoro_sessions
-          WHERE mode = ${FOCUS_MODE} AND is_manual = 0 AND (project_uuid IS NULL OR project_uuid = ?)`,
-        [from],
-      )
-      .map((r) => r.uuid),
-  );
-  if (!movable.size) return;
-  for (const d of db.all<{ uuid: string }>(
-    `SELECT d.uuid FROM fc_game_durations d JOIN fc_games g ON g.uuid = d.game_uuid
-      WHERE g.kind = 'vocab' AND g.course_uuid = ? AND d.duration_seconds >= ${FOCUS_MIN_SECONDS}`,
-    [course],
-  )) {
-    const session = focusUuid(d.uuid);
-    if (movable.has(session))
-      patchRow(db, 'pomodoro_sessions', session, { project_uuid: to, updated_at: now });
+    if (!elsewhere.has(session)) continue;
+    if (!games.has(d.game)) games.set(d.game, gameProject(db, d.game, of));
+    if (games.get(d.game) === project)
+      patchRow(db, 'pomodoro_sessions', session, { project_uuid: project, updated_at: now });
   }
 }
 
@@ -283,10 +258,15 @@ const FLASHCARDS = 'Flashcards';
 
 /**
  * Links a deck to a chosen project, as the website does: in its «Flashcards» sub-project (the one that is there, or a new
- * one). A project has one deck only: if that one is taken, a sub-project with the deck's name. Returns the project used.
+ * one). A project has one deck or one language: if that one is taken, a sub-project with the deck's name. The deck leaves the
+ * project it had. Returns the project used.
  */
 export function linkDeckInto(
-  repos: { flashcards: FlashcardsRepo; projects: ProjectsRepo },
+  repos: {
+    flashcards: FlashcardsRepo;
+    projects: ProjectsRepo;
+    languages?: Pick<LanguagesRepo, 'ofProject'> | null;
+  },
   deck: string,
   chosen: string,
 ): string | null {
@@ -296,7 +276,7 @@ export function linkDeckInto(
   if (!project || !d) return null;
   const free = (id: string) => {
     const cur = flashcards.linkedDeck(id);
-    return cur === null || cur === deck;
+    return (cur === null || cur === deck) && !repos.languages?.ofProject(id);
   };
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
   const child = (name: string) =>
@@ -309,5 +289,5 @@ export function linkDeckInto(
     if (own && free(own.uuid)) use = own.uuid;
   }
   use ??= projects.create({ name, parent: chosen, position: 'last' });
-  return use && flashcards.linkDeck(use, deck, { overChildren: true }) ? use : null;
+  return use && flashcards.linkDeck(use, deck, { overChildren: true, move: true }) ? use : null;
 }

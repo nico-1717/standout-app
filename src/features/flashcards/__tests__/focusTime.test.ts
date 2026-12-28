@@ -237,6 +237,40 @@ describe('decks always have a project', () => {
     expect(s.flashcards.linkedDeck(first)).toBe(s.a);
   });
 
+  test('a deck is of one project: moved to another, all its games go with it and are counted once', () => {
+    const s = setup();
+    const flash = s.projects.create({ name: 'Flashcards', parent: s.polimi })!;
+    const other = s.projects.create({ name: 'Other' })!;
+    s.flashcards.linkDeck(s.polimi, s.root);
+    s.play(600);
+    expect(s.focus()[0]!.project_uuid).toBe(s.polimi);
+    // without being told to move it nothing changes
+    expect(s.flashcards.linkDeck(flash, s.root)).toBe(false);
+    expect(s.flashcards.deckLinkConflict(s.root, flash)).toMatchObject({ kind: 'self' });
+    expect(s.flashcards.linkDeck(flash, s.root, { move: true })).toBe(true);
+    expect([s.flashcards.linkedProject(s.root), s.flashcards.linkedDeck(s.polimi)]).toEqual([
+      flash,
+      null,
+    ]);
+    expect(s.focus().map((x) => [x.project_uuid, x.duration_seconds])).toEqual([[flash, 600]]);
+    // taken away and then linked elsewhere: they come all the same
+    s.flashcards.linkDeck(flash, null);
+    expect(s.focus()[0]!.project_uuid).toBe(flash);
+    expect(s.flashcards.linkDeck(other, s.root)).toBe(true);
+    expect(s.focus().map((x) => x.project_uuid)).toEqual([other]);
+    // a deck inside it cannot go away alone, even with move
+    expect(s.flashcards.linkDeck(flash, s.a, { move: true })).toBe(false);
+  });
+
+  test('the «Flashcards» sub-project has a language: it keeps it, the deck gets its own', () => {
+    const s = setup();
+    const flash = s.projects.create({ name: 'Flashcards', parent: s.polimi })!;
+    const languages = { ofProject: (id: string) => (id === flash ? ({} as never) : null) };
+    const used = linkDeckInto({ ...s, languages }, s.root, s.polimi)!;
+    expect(used).not.toBe(flash);
+    expect(s.projects.get(used)!.name).toBe('Root');
+  });
+
   test('nobody is asked without projects', () => {
     const s = setup();
     s.db.run('DELETE FROM projects');

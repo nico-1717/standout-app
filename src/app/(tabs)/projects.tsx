@@ -30,7 +30,7 @@ import { SWAP_MS } from '@/features/projects/PopWindow';
 import { NewProject } from '@/features/projects/NewProject';
 import { RowDialogs, type RowAction } from '@/features/projects/RowDialogs';
 import { SWATCHES } from '@/features/projects/look';
-import { DeckLinkSheet, deckOfProject } from '@/features/flashcards/DeckLinkSheet';
+import { DeckLinkSheet } from '@/features/flashcards/DeckLinkSheet';
 import { langName } from '@/features/languages/langs';
 import {
   PageMovesContext,
@@ -327,21 +327,18 @@ export default function ProjectsScreen() {
     if (swap.current) clearTimeout(swap.current);
     swap.current = setTimeout(next, SWAP_MS);
   };
-  /** its own deck, its own language, the deck of a project above, those of the ones below: as on the website */
+  /** its own deck, its own language, or those of the ones below: as on the website */
   const deckLink = (uuid: string): DeckLink => {
     const cards = services.flashcards;
-    const found = cards ? deckOfProject(cards, all, uuid) : null;
-    const course = found?.own ? null : services.languages?.ofProject(uuid);
+    const deck = cards?.linkedDeck(uuid);
+    if (cards && deck) return { kind: 'own', deck, name: cards.deck(deck)?.name ?? '' };
+    const course = services.languages?.ofProject(uuid);
     if (course)
       return {
         kind: 'course',
         deck: course.uuid,
         name: langName(course.learn_lang, i18n.language === 'en' ? 'en' : 'it', false),
       };
-    if (cards && found) {
-      const name = cards.decks().find((d) => d.uuid === found.deck)?.name ?? '';
-      return { kind: found.own ? 'own' : 'above', deck: found.deck, name };
-    }
     return subtreeIds(all, uuid).some((id) => data.decks.has(id)) ? { kind: 'below' } : null;
   };
 

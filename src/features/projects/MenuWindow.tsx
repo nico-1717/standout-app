@@ -33,9 +33,9 @@ export const MENU_COLORS = [
 
 export type MenuPage = 'color' | 'deck' | 'due' | 'target' | null;
 
-/** The deck of a project: its own, the one of the project above, or only in its sub-projects. */
+/** The deck of a project: its own, or only in its sub-projects. The one of the project above is not its own: here it has none. */
 export type DeckLink =
-  | { kind: 'own' | 'above'; deck: string; name: string }
+  | { kind: 'own'; deck: string; name: string }
   /** a language course: its page */
   | { kind: 'course'; deck: string; name: string }
   | { kind: 'below' }
@@ -589,11 +589,6 @@ function DeckPage({
               { n: n.cards, r: n.review },
             )}
           </Text>
-          {link.kind === 'above' ? (
-            <Text style={{ color: c.t3, fontSize: 13.5, fontWeight: '500' }}>
-              {t('prima.mazzo_su')}
-            </Text>
-          ) : null}
         </View>
         <PlayRound
           testID="menu-deck-play"
@@ -610,27 +605,23 @@ function DeckPage({
         label={t(language ? 'prima.apri_parole' : 'prima.apri_mazzo')}
         onPress={() => onOpenDeck(link.deck, language)}
       />
-      {link.kind !== 'above' ? (
-        <>
-          <Item
-            testID="menu-deck-other"
-            c={c}
-            icon="move"
-            label={t('prima.altro_mazzo')}
-            line
-            onPress={onLinkDeck}
-          />
-          <Item
-            testID="menu-deck-remove"
-            c={c}
-            icon="trash"
-            label={t('prima.togli_mazzo')}
-            line
-            red
-            onPress={onUnlinkDeck}
-          />
-        </>
-      ) : null}
+      <Item
+        testID="menu-deck-other"
+        c={c}
+        icon="move"
+        label={t('prima.altro_mazzo')}
+        line
+        onPress={onLinkDeck}
+      />
+      <Item
+        testID="menu-deck-remove"
+        c={c}
+        icon="trash"
+        label={t('prima.togli_mazzo')}
+        line
+        red
+        onPress={onUnlinkDeck}
+      />
     </>
   );
 }

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Alert } from 'react-native';
 import type { ReactElement } from 'react';
 
 import { memoryDb } from '@/core/db/__tests__/testDb';
@@ -477,7 +478,7 @@ describe('the calendar of the projects', () => {
 });
 
 describe('project linked deck', () => {
-  test('pick a subject for the project, see it, and a taken one is refused with the reason', async () => {
+  test('pick a subject for the project, see it; one of another project comes only after a question', async () => {
     const { projects, flashcards } = setup();
     const a = projects.create({ name: 'Fisica' })!;
     const b = projects.create({ name: 'Chimica' })!;
@@ -490,8 +491,10 @@ describe('project linked deck', () => {
     await fireEvent.press(screen.getByTestId('menu-deck'));
     // the menu goes away, then the choice opens
     await act(async () => void (await new Promise((r) => setTimeout(r, 160))));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     await fireEvent.press(screen.getByText('Physics'));
-    expect(screen.getByTestId('proj-deck-problem')).toBeTruthy();
+    expect(alert.mock.calls[0]![0]).toBe('“Physics” is linked to “Chimica”');
+    alert.mockRestore();
     expect(flashcards.linkedDeck(a)).toBeNull();
     flashcards.linkDeck(b, null);
     await fireEvent.press(screen.getByText('Physics'));

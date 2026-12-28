@@ -17,7 +17,7 @@ import {
   type Deck,
 } from '@/features/flashcards/logic';
 import { GameRepo, vocabScope, type GameStore } from '@/features/flashcards/game';
-import { moveCourseTime } from '@/features/flashcards/focusTime';
+import { followProject } from '@/features/flashcards/focusTime';
 import { handOver, neverSent, placeAfter } from '@/features/flashcards/restructure';
 import { stamp } from '@/features/flashcards/study';
 import type { ProjectsRepo } from '@/features/projects/repo';
@@ -253,7 +253,7 @@ export class LanguagesRepo {
     this.db.transaction(() => {
       for (const c of others) write(c.uuid, null);
       if (cur.project_uuid !== project) write(uuid, project);
-      if (project !== null) moveCourseTime(this.db, uuid, cur.project_uuid, project, now);
+      if (project !== null) followProject(this.db, project, now);
     });
     return true;
   }

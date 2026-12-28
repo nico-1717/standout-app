@@ -113,7 +113,7 @@ describe('courses', () => {
     const cases = [
       { course: en, was: first, hand: 0, sec: 600, then: ielts },
       { course: en, was: null, hand: 0, sec: 600, then: ielts },
-      { course: en, was: elsewhere, hand: 0, sec: 600, then: elsewhere },
+      { course: en, was: elsewhere, hand: 0, sec: 600, then: ielts },
       { course: en, was: first, hand: 1, sec: 600, then: first },
       { course: de, was: null, hand: 0, sec: 600, then: null },
     ].map((c, i) => {
@@ -159,7 +159,7 @@ describe('courses', () => {
     expect(repo.ofProject(ielts)!.uuid).toBe(en);
     expect(repo.setProject(de, ielts, { swap: true })).toBe(true);
     expect([repo.course(en)!.project_uuid, repo.course(de)!.project_uuid]).toEqual([null, ielts]);
-    expect(where()).toEqual([ielts, ielts, elsewhere, first, ielts]);
+    expect(where()).toEqual([ielts, ielts, ielts, first, ielts]);
 
     // without a project the time stays where it is
     expect(repo.setProject(de, null)).toBe(true);
