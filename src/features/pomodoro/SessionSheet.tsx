@@ -48,9 +48,14 @@ export function draftOf(s: Session): Draft {
 }
 
 /** A new session is ready to be touched up, not filled in: the last 25 minutes, that is the pomodoro just done. */
-export function lastMinutes(now: Date, today: string, project: string | null): Draft {
+export function lastMinutes(now: Date, today: string, project: string | null, length = 25): Draft {
   const m = now.getHours() * 60 + now.getMinutes();
-  return { day: m < 25 ? addDays(today, -1) : today, start: wrapDay(m - 25), length: 25, project };
+  return {
+    day: m < length ? addDays(today, -1) : today,
+    start: wrapDay(m - length),
+    length,
+    project,
+  };
 }
 
 export const savedAt = (x: Words) =>

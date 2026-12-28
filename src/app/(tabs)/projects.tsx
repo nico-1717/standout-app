@@ -305,9 +305,12 @@ export default function ProjectsScreen() {
     const want = !isDone(p);
     for (let i = 0; i < 3 && isDone(repo.get(uuid)!) !== want; i++) cycle(uuid);
   };
-  // the timer of a row and the time of the page open the pomodoros of that project, which have «start on this one»
-  const history = (uuid: string) =>
-    router.push({ pathname: '/pomodoro-history', params: { project: uuid } });
+  // the timer of a row, the time and «start» of the page open the pomodoros of that project, and from there one can start
+  const history = (uuid: string, min?: number) =>
+    router.push({
+      pathname: '/pomodoro-history',
+      params: { project: uuid, ...(min ? { min: String(Math.min(600, min)) } : {}) },
+    });
   const edit = (patch: Parameters<typeof repo.update>[1]) => {
     if (!me) return;
     repo.update(me.uuid, patch);
@@ -476,8 +479,7 @@ export default function ProjectsScreen() {
                       changed();
                     }}
                     onCycle={() => cycle(me.uuid)}
-                    onHistory={() => history(me.uuid)}
-                    onStart={() => focus(me.uuid)}
+                    onHistory={() => history(me.uuid, data.today.get(me.uuid))}
                     onRunning={() => router.push('/pomodoro')}
                     onDate={(which) => setMenu(which)}
                     onTasks={() => openNote('tasks')}

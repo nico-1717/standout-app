@@ -42,8 +42,9 @@ jest.mock('expo-sharing', () => ({ shareAsync: jest.fn(async () => undefined) })
 
 let mockParams: Record<string, string> = {};
 const mockPush = jest.fn();
+const mockDismissTo = jest.fn();
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ back: jest.fn(), push: mockPush }),
+  useRouter: () => ({ back: jest.fn(), push: mockPush, dismissTo: mockDismissTo }),
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock('react-native-safe-area-context', () => ({
@@ -475,8 +476,32 @@ describe('Pomodoro history', () => {
     expect(row(sa!)).toBeTruthy();
     expect(row(sk!)).toBeTruthy();
     expect(screen.queryByTestId(`hist-row-${so}`)).toBeNull();
+    expect(screen.queryByTestId('hist-did')).toBeNull();
+    // the button is there in every view
+    for (const v of ['day', 'week', 'month', 'projects', 'list']) {
+      await press(`hist-view-${v}`);
+      expect(screen.getByTestId('hist-go')).toBeTruthy();
+    }
     await press('hist-go');
-    expect(mockPush).toHaveBeenCalledWith({ pathname: '/pomodoro', params: { project: a } });
+    expect(mockDismissTo).toHaveBeenCalledWith({
+      pathname: '/pomodoro',
+      params: { project: a, auto: '1' },
+    });
+  });
+
+  test('with minutes still to do today it starts that long, or they are written as already done', async () => {
+    const { projects } = setup();
+    const a = projects.create({ name: 'A' })!;
+    mockParams = { project: a, min: '90' };
+    await renderIt();
+    expect(screen.getByTestId('hist-go')).toHaveTextContent('Start a pomodoro, 1h 30m');
+    await press('hist-go');
+    expect(mockDismissTo).toHaveBeenLastCalledWith({
+      pathname: '/pomodoro',
+      params: { project: a, min: '90', auto: '1' },
+    });
+    await press('hist-did');
+    expect(screen.getAllByText(/1h 30m/).length).toBeGreaterThan(1);
   });
 
   test('without a project there is no start button, and an empty history says so', async () => {

@@ -64,7 +64,6 @@ export function ProjectHead(p: {
   onRename: (name: string) => void;
   onCycle: () => void;
   onHistory: () => void;
-  onStart: () => void;
   onRunning: () => void;
   onDate: (which: 'due' | 'target') => void;
   onTasks: () => void;
@@ -318,7 +317,6 @@ function Top(
     onRename: (name: string) => void;
     onCycle: () => void;
     onHistory: () => void;
-    onStart: () => void;
     onRunning: () => void;
   },
 ) {
@@ -433,7 +431,7 @@ function Top(
             testID={id('proj-start')}
             accessibilityRole="button"
             accessibilityLabel={t('prima.concentra')}
-            onPress={p.onStart}
+            onPress={p.onHistory}
             style={{
               width: 56,
               height: 56,
@@ -451,7 +449,7 @@ function Top(
             color={me.color}
             size={56}
             label={t('prima.concentra')}
-            onPress={p.onStart}
+            onPress={p.onHistory}
           />
         )}
       </View>

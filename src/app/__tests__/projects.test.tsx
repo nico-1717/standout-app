@@ -450,22 +450,20 @@ describe('Projects › page', () => {
     expect(projects.get(a)!.name).toBe('Alpha 2');
   });
 
-  test('starting a pomodoro and opening the history carry the project along', async () => {
+  test('«start» and the time open the history of the project', async () => {
     const { projects, pomodoro } = setup();
     const a = projects.create({ name: 'Alpha' })!;
     pomodoro.addManual({ day: '2030-01-01', from: '09:00', to: '09:30', projectUuid: a });
     mockParams = { id: a };
     await renderPage();
-    await fireEvent.press(screen.getByTestId('proj-start'));
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: '/pomodoro',
-      params: { project: a, auto: '1' },
-    });
-    await fireEvent.press(screen.getByTestId('proj-time'));
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: '/pomodoro-history',
-      params: { project: a },
-    });
+    for (const [i, from] of ['proj-start', 'proj-time'].entries()) {
+      await fireEvent.press(screen.getByTestId(from));
+      expect(mockPush).toHaveBeenCalledTimes(i + 1);
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/pomodoro-history',
+        params: { project: a },
+      });
+    }
   });
 
   test('a pomodoro that is running in a sub-project shows its time in the place of «start»', async () => {

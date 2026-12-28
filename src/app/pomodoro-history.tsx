@@ -97,6 +97,8 @@ export default function PomodoroHistory() {
   const params = useLocalSearchParams<{
     /** opened from a project: its sessions and those of its sub-projects */
     project?: string;
+    /** the minutes still to do today on that project: the Pomodoro that starts from here lasts that long */
+    min?: string;
     /** opened from several sub-projects selected together */
     projects?: string;
     /** the project chosen in the timer: a new session starts from it */
@@ -107,6 +109,7 @@ export default function PomodoroHistory() {
   const scope = one(params.project);
   const manyScope = one(params.projects);
   const scoped = !!scope || !!manyScope;
+  const todo = Math.min(600, Math.max(0, Number(one(params.min)) || 0));
 
   const [view, setViewState] = useState<HistoryView>(() =>
     services ? historyPrefs.view(services.db) : 'list',
@@ -366,17 +369,6 @@ export default function PomodoroHistory() {
         before={
           picked ? null : (
             <>
-              {scope ? (
-                <TextBtn
-                  testID="hist-go"
-                  tone="blue"
-                  icon="play"
-                  size={15.5}
-                  label={t('pomodoro.avvia_su_questo')}
-                  onPress={() => router.push({ pathname: '/pomodoro', params: { project: scope } })}
-                  style={{ minHeight: 50, borderBottomWidth: 1, borderBottomColor: c.line }}
-                />
-              ) : null}
               {nFilters ? null : (
                 <CheckBox
                   x={x}
@@ -762,6 +754,62 @@ export default function PomodoroHistory() {
                   />
                 ) : null}
               </ScrollView>
+            ) : null}
+            {/* opened from a project: its Pomodoro starts from here, in every view */}
+            {scope ? (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  paddingHorizontal: 4,
+                  borderBottomWidth: 1,
+                  borderBottomColor: c.line,
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <TextBtn
+                    testID="hist-go"
+                    tone="blue"
+                    icon="play"
+                    size={15.5}
+                    label={
+                      todo
+                        ? t('pomodoro.avvia_minuti', { d: lengthText(todo * 60) })
+                        : t('pomodoro.avvia_su_questo')
+                    }
+                    onPress={() => {
+                      haptic.tap();
+                      // back to the pages with the bar: the Pomodoro is one of them
+                      router.dismissTo({
+                        pathname: '/pomodoro',
+                        params: {
+                          project: scope,
+                          ...(todo ? { min: String(todo) } : {}),
+                          auto: '1',
+                        },
+                      });
+                    }}
+                    style={{ minHeight: 50 }}
+                  />
+                </View>
+                {todo ? (
+                  <TextBtn
+                    testID="hist-did"
+                    size={15.5}
+                    label={t('progetti.daily_gia_fatto')}
+                    onPress={() =>
+                      setOpen({
+                        kind: 'new',
+                        first: lastMinutes(new Date(), today, scope, todo),
+                        justDone: true,
+                        fromTimer: false,
+                      })
+                    }
+                    style={{ minHeight: 50 }}
+                  />
+                ) : null}
+              </View>
             ) : null}
           </>
         )}
