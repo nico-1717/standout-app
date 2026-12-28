@@ -1,23 +1,15 @@
 import { useState } from 'react';
-import { Pressable, useWindowDimensions, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 
-import {
-  dow,
-  hm,
-  monthOf,
-  N,
-  strokeColor,
-  wordColor,
-  type ComingDate,
-  type Pen,
-} from '../calModel';
+import { dow, monthOf, N, wordColor } from '../calModel';
 import type { CalEvent } from '../calendar';
 import { useCal } from './api';
-import { RED, TitleFlag, useCl, YELLOW } from './look';
+import { RED, useCl, YELLOW } from './look';
+import { WeekPager, weekBy } from './WeekPager';
 import { Arrow, Ic, Link, Nothing, Sub } from './parts';
 
 type When = 'all' | 'past' | 'today' | 'next';
@@ -37,97 +29,12 @@ interface Dated {
   event?: CalEvent;
 }
 
-/** A project for some days in a row of the week. */
-export interface WeekBlock {
-  pen: Pen;
-  from: number;
-  to: number;
-  minutes: number[];
-}
-
-/** The blocks of a week, in as few lines as possible, the longest first. */
-export function weekLines(pens: Pen[], minutes: (id: string, i: number) => number): WeekBlock[][] {
-  const blocks: WeekBlock[] = [];
-  for (const pen of pens) {
-    let open: WeekBlock | null = null;
-    for (let i = 0; i <= 7; i++) {
-      const m = i < 7 ? minutes(pen.id, i) : 0;
-      if (m) {
-        if (!open) blocks.push((open = { pen, from: i, to: i, minutes: [] }));
-        open.to = i;
-        open.minutes.push(m);
-      } else open = null;
-    }
-  }
-  const lines: WeekBlock[][] = [];
-  for (const b of blocks.sort((x, y) => y.to - y.from - (x.to - x.from) || x.from - y.from)) {
-    const line = lines.find((l) => l.every((o) => b.to < o.from || b.from > o.to));
-    if (line) line.push(b);
-    else lines.push([b]);
-  }
-  return lines;
-}
-
-/** The dates of a week on their days, the most important first (then the one without a project). (bandiereSett() on the website) */
-export const weekFlags = (dates: ComingDate[], monday: number): ComingDate[][] =>
-  [0, 1, 2, 3, 4, 5, 6].map((i) =>
-    dates
-      .filter((x) => x.day === monday + i)
-      .sort((a, b) => Number(b.high) - Number(a.high) || Number(b.alone) - Number(a.alone)),
-  );
-
-/** The flags of a week under their days, as on the month. A tap opens the date, or the day if there are more. */
-function WeekFlags({ monday }: { monday: number }) {
-  const { model, words, open } = useCal();
-  const c = useCl();
-  const window = useWindowDimensions();
-  const [width, setWidth] = useState(window.width - 40);
-  const dates = model.datesIn(monday, monday + 6);
-  if (!dates.length) return null;
-  return (
-    <View
-      testID="cal-week-flags"
-      // under another window it is hidden, and has no width
-      onLayout={(e) => setWidth(e.nativeEvent.layout.width || width)}
-      style={{ flexDirection: 'row', marginTop: 4, height: 40 }}
-    >
-      {weekFlags(dates, monday).map((l, i) => {
-        const x = l[0];
-        if (!x) return <View key={i} style={{ flex: 1 }} />;
-        return (
-          <Pressable
-            key={i}
-            testID={`cal-week-flag-${i}`}
-            accessibilityRole="button"
-            accessibilityLabel={[...l.map((y) => y.title), words.date(x.day)].join(', ')}
-            hitSlop={{ top: 0, bottom: 4 }}
-            onPress={() =>
-              l.length > 1
-                ? open({ kind: 'day', day: x.day })
-                : x.event
-                  ? open({ kind: 'date', day: x.day, project: x.event.project, event: x.event })
-                  : open({ kind: 'deadline', id: x.project!, which: x.which! })
-            }
-            style={{ flex: 1, paddingLeft: 1, paddingTop: 2 }}
-          >
-            <TitleFlag
-              of={{ title: x.title, high: x.high, alone: x.alone, n: l.length }}
-              w={Math.min(62, width / 7)}
-              on={c.sheet}
-            />
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
-
 /**
  * All the dates together, the nearest first, and the week with its blocks. The two flags are the filter: turning one off leaves only
  * the other.
  */
 export function TimelineWindow() {
-  const { model, words, sel, open, show } = useCal();
+  const { model, words, sel, open } = useCal();
   const c = useCl();
   const { t } = useTranslation();
   const [page, setPage] = useState<'dates' | 'week'>('dates');
@@ -215,25 +122,6 @@ export function TimelineWindow() {
   };
 
   const list = page === 'dates' ? dates() : [];
-  // of the days to come, who takes their time; of the ones gone by, what was planned
-  const week =
-    page === 'week'
-      ? [0, 1, 2, 3, 4, 5, 6].map((i) =>
-          monday + i < model.today
-            ? null
-            : new Map(model.agenda(monday + i).map((x) => [x.id, x.minutes])),
-        )
-      : [];
-  const lines =
-    page === 'week'
-      ? weekLines(
-          [...model.pens.values()].filter((p) => !mine || mine.has(p.id)),
-          (id, i) => {
-            const day = week[i];
-            return day ? (day.get(id) ?? 0) : model.minutesOn(id, monday + i);
-          },
-        )
-      : [];
   return (
     <View testID="cal-timeline">
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -250,8 +138,16 @@ export function TimelineWindow() {
           />
         ) : (
           <>
-            <Arrow testID="cal-week-before" to="left" onPress={() => setMonday(monday - 7)} />
-            <Arrow testID="cal-week-after" to="right" onPress={() => setMonday(monday + 7)} />
+            <Arrow
+              testID="cal-week-before"
+              to="left"
+              onPress={() => setMonday(weekBy(model.today, monday, -1))}
+            />
+            <Arrow
+              testID="cal-week-after"
+              to="right"
+              onPress={() => setMonday(weekBy(model.today, monday, 1))}
+            />
           </>
         )}
       </View>
@@ -435,112 +331,7 @@ export function TimelineWindow() {
               }),
             )}
           </Sub>
-          <View style={{ flexDirection: 'row', marginTop: 10 }}>
-            {[0, 1, 2, 3, 4, 5, 6].map((i) => {
-              const now = monday + i === model.today;
-              return (
-                <Pressable
-                  key={i}
-                  testID={`cal-week-day-${i}`}
-                  accessibilityRole="button"
-                  onPress={() => open({ kind: 'day', day: monday + i })}
-                  style={{ flex: 1, minHeight: 56, alignItems: 'center', gap: 4 }}
-                >
-                  <Text style={{ color: c.t2, fontSize: 12, fontWeight: '600' }}>
-                    {words.weekday(i)}
-                  </Text>
-                  <View
-                    style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: 16,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      backgroundColor: now ? c.t : 'transparent',
-                    }}
-                  >
-                    <Text
-                      style={{
-                        color: now ? c.bg : c.t,
-                        fontSize: 16,
-                        fontWeight: now ? '800' : '600',
-                      }}
-                    >
-                      {words.number(monday + i)}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })}
-          </View>
-          <WeekFlags monday={monday} />
-          {lines.length ? (
-            <View style={{ gap: 6, marginTop: 8 }}>
-              {lines.map((l, k) => (
-                <View key={k} style={{ height: 48 }}>
-                  {l.map((b) => {
-                    const lo = Math.min(...b.minutes);
-                    const hi = Math.max(...b.minutes);
-                    const text = lo === hi ? hm(lo) : `${hm(lo)} – ${hm(hi)}`;
-                    const one = b.from === b.to;
-                    return (
-                      <Pressable
-                        key={`${b.pen.id}-${b.from}`}
-                        testID={`cal-week-${b.pen.id}-${b.from}`}
-                        accessibilityRole="button"
-                        onPress={() => show(b.pen.id, monday + 3)}
-                        style={{
-                          position: 'absolute',
-                          top: 0,
-                          bottom: 0,
-                          left: `${(b.from / 7) * 100}%`,
-                          width: `${((b.to - b.from + 1) / 7) * 100}%`,
-                          paddingHorizontal: 2,
-                        }}
-                      >
-                        <View
-                          style={{
-                            flex: 1,
-                            justifyContent: 'center',
-                            paddingLeft: one ? 5 : 10,
-                            paddingRight: one ? 3 : 10,
-                            borderRadius: 14,
-                            backgroundColor: strokeColor(b.pen.color),
-                          }}
-                        >
-                          <Text
-                            maxFontSizeMultiplier={1}
-                            numberOfLines={1}
-                            style={{
-                              color: '#fff',
-                              fontSize: one ? 11 : 14.5,
-                              fontWeight: '700',
-                              letterSpacing: -0.3,
-                            }}
-                          >
-                            {b.pen.name}
-                          </Text>
-                          <Text
-                            maxFontSizeMultiplier={1}
-                            numberOfLines={1}
-                            style={{
-                              color: 'rgba(255,255,255,.86)',
-                              fontSize: one ? 11 : 12.5,
-                              letterSpacing: one ? -0.3 : 0,
-                            }}
-                          >
-                            {one ? text : t('cal.al_giorno', { h: text })}
-                          </Text>
-                        </View>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              ))}
-            </View>
-          ) : (
-            <Nothing>{t('cal.sett_vuota')}</Nothing>
-          )}
+          <WeekPager monday={monday} onMonday={setMonday} />
         </>
       )}
     </View>

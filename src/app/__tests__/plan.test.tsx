@@ -456,6 +456,45 @@ describe('the calendar of the projects', () => {
     expect(screen.getByTestId('cal-deadline')).toBeTruthy();
   });
 
+  test('the weeks scroll sideways, and the arrows take the row with them', async () => {
+    setup();
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    await press('cal-open-timeline');
+    await press('cal-timeline-week');
+    const row = () => screen.getByTestId('cal-weeks');
+    const start = row().props.contentOffset.x as number;
+    const wide = start / 60;
+    const scroll = (weeks: number, width = wide) =>
+      act(async () => {
+        fireEvent.scroll(row(), {
+          nativeEvent: {
+            contentOffset: { x: weeks * wide, y: 0 },
+            contentSize: { width: 221 * wide, height: 200 },
+            layoutMeasurement: { width, height: 200 },
+          },
+        });
+      });
+    expect(screen.getByText('4 to 10 March')).toBeTruthy();
+    await scroll(60.4);
+    expect(screen.getByText('4 to 10 March')).toBeTruthy();
+    await scroll(60.6);
+    expect(screen.getByText('11 to 17 March')).toBeTruthy();
+    await scroll(59);
+    expect(screen.getByText('25 February to 3 March')).toBeTruthy();
+    // while an arrow moves the row, the weeks it goes through do not count
+    await press('cal-week-after');
+    await press('cal-week-after');
+    await scroll(59.2);
+    expect(screen.getByText('11 to 17 March')).toBeTruthy();
+    await scroll(61);
+    await scroll(62);
+    expect(screen.getByText('18 to 24 March')).toBeTruthy();
+    // hidden under another window it has no size: it stays on its week
+    await scroll(0, 0);
+    expect(screen.getByText('18 to 24 March')).toBeTruthy();
+  });
+
   test('more months at once, and from the year back to the month one was looking at', async () => {
     const { projects, plan } = setup();
     const p = projects.create({ name: 'Fisica' })!;
@@ -561,24 +600,45 @@ describe('the calendar of the projects', () => {
     expect(free()).toMatchObject({ [day(12)]: 0 });
   });
 
-  test('a tap on the pen in hand puts it away: nothing stays chosen', async () => {
+  test('a tap on the pen in hand puts it away: nothing stays chosen, and the pens stay where they are', async () => {
     const { projects } = setup();
     const a = projects.create({ name: 'Polimi' })!;
     const b = projects.create({ name: 'Fisica', parent: a })!;
+    const c = projects.create({ name: 'Theory', parent: b })!;
+    const d = projects.create({ name: 'Exercises', parent: b })!;
+    const alone = projects.create({ name: 'English' })!;
     mockParams = { view: 'cal' };
     await render(tree(<ProjectsScreen />));
     const said = () => screen.getByTestId('cal-said').props.children;
     const before = JSON.stringify(said());
     await press(`cal-pen-${a}`);
     expect(screen.getByTestId(`cal-pen-${b}`)).toBeTruthy();
-    await press(`cal-pen-${a}`);
-    expect(screen.queryByTestId(`cal-pen-${b}`)).toBeNull();
+    const taken = (id: string) =>
+      screen.getByTestId(`cal-pen-${id}`).props.accessibilityState.selected;
+    await press(`cal-pen-${b}`);
+    await press(`cal-pen-${c}`);
+    expect(taken(c)).toBe(true);
+    await press(`cal-pen-${c}`);
+    // nothing is taken, and its brother is still there
+    expect(taken(c)).toBe(false);
+    expect(screen.getByTestId(`cal-pen-${d}`)).toBeTruthy();
+    expect(screen.queryByTestId(`cal-pen-${alone}`)).toBeNull();
     expect(JSON.stringify(said())).toBe(before);
     // the eraser too, also when it was for one project
+    await press(`cal-pen-${c}`);
+    await press('cal-pen-*eraser');
+    await press('cal-pen-*eraser');
+    expect(screen.getByTestId(`cal-pen-${d}`)).toBeTruthy();
+    expect(JSON.stringify(said())).toBe(before);
+    // back up, one at a time
+    await press(`cal-pen-${b}`);
     await press(`cal-pen-${a}`);
-    await press('cal-pen-*eraser');
-    await press('cal-pen-*eraser');
+    await press('cal-pen-*all');
     expect(screen.queryByTestId(`cal-pen-${b}`)).toBeNull();
+    // one of the first level without parts goes back among the others
+    await press(`cal-pen-${alone}`);
+    await press(`cal-pen-${alone}`);
+    expect(screen.queryByTestId('cal-pen-*all')).toBeNull();
   });
 
   test('the ink: a pen is filled, the time of a week is changed, until when', async () => {

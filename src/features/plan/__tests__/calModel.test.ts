@@ -27,7 +27,7 @@ import {
   titleLines,
 } from '../calGrid';
 import { strokeOf } from '../cal/strokeOf';
-import { weekFlags } from '../cal/Timeline';
+import { weekFlags } from '../cal/WeekPager';
 import type { CalEvent } from '../calendar';
 import {
   dow,
@@ -371,6 +371,10 @@ describe('where everything goes', () => {
     expect(keys(layPens(m, reti, 'pen', 374, 0))).toEqual([polimi, reti, basi]);
     const inside = model(polimi);
     expect(keys(layPens(inside, polimi, null, 374, 0))).toEqual([polimi, reti, basi]);
+    // put back, the pens around it stay, and it is as high as its brothers
+    const back = layPens(m, null, null, 374, 0, reti);
+    expect(keys(back)).toEqual([polimi, reti, basi]);
+    expect(back.pens[1]!.y).toBe(back.pens[2]!.y);
     // the pen in hand is higher
     const up = layPens(m, polimi, 'pen', 374, 0).pens.find((p) => p.key === polimi)!;
     const down = layPens(m, polimi, null, 374, 0).pens.find((p) => p.key === polimi)!;

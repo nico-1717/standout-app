@@ -1010,7 +1010,10 @@ export function layPens(
   W: number,
   /** a low screen: the pens come out less, the small ones a little more, so that the name can be read */
   low: number,
+  /** the pen put back last: the others stay around it, and nothing is taken (inFila() on the website) */
+  shelf: string | null = null,
 ): Tray {
+  const here = shelf ?? sel;
   const right = W - 10 - 133;
   const pens: PenSpot[] = [];
   let x = 10;
@@ -1019,27 +1022,30 @@ export function layPens(
   const drop = (y: number) => y - Math.round((y * low) / 96);
   const put = (key: string, y: number, w: number, font: number, back = false) =>
     pens.push({ key, kind: 'pen', x, y: drop(y), w, font, back });
-  if (!sel)
+  if (!here)
     for (const id of model.roots()) {
       put(id, 34, 43, 12.5);
       x += 48;
     }
   else {
-    if (sel !== model.root) {
-      put(model.parent(sel) ?? '*all', 72, 26, 10, true);
+    if (here !== model.root) {
+      put(model.parent(here) ?? '*all', 72, 26, 10, true);
       x += 30;
     }
-    for (const id of model.brothers(sel)) {
-      if (id !== sel) {
+    for (const id of model.brothers(here)) {
+      if (id !== here) {
         // the brothers stay in their place
         put(id, 48, 33, 11.5);
         x += 36;
         continue;
       }
-      if (x > 45) x += 3;
+      const taken = id === sel;
+      if (taken && x > 45) x += 3;
       from = x;
-      put(id, tool === 'pen' ? 0 : 30, 50, 14);
-      x += 54;
+      // once put back it is like its brothers
+      if (taken) put(id, tool === 'pen' ? 0 : 30, 50, 14);
+      else put(id, 48, 33, 11.5);
+      x += taken ? 54 : 36;
       const inside = model.children(id);
       for (const c of inside) {
         put(c, 66, 27, 10);

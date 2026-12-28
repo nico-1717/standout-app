@@ -479,6 +479,8 @@ export function Calendar({
   /** the month one was looking at before the whole year: there one goes back, not to January */
   const [before, setBefore] = useState(thisMonth);
   const [sel, setSel] = useState<string | null>(root);
+  /** the pen put back last: nothing is taken, but the pens stay the ones one was looking at */
+  const [shelf, setShelf] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>(null);
   /** the month shows the hours of the highlighted days */
   const [hours, setHours] = useState(false);
@@ -511,6 +513,7 @@ export function Calendar({
   const words = useCalWords(model.today);
   // a project that is gone takes its pen away
   if (sel && !model.pens.has(sel)) setSel(root && model.pens.has(root) ? root : null);
+  if (shelf && !model.pens.has(shelf)) setShelf(null);
   const pen = sel ? (model.pens.get(sel) ?? null) : null;
   const allTime = time && view === 1 && !(hours && pen);
   const act = useCalActions({ plan, projects, planner }, model, changed);
@@ -698,6 +701,7 @@ export function Calendar({
       show: (id, day) => {
         onPages([]);
         setSel(id);
+        setShelf(null);
         setTool(null);
         if (day !== undefined && view !== 12) showMonth.current(monthOf(day));
       },
@@ -708,9 +712,12 @@ export function Calendar({
   );
 
   const pick = (key: string) => {
-    // what one has in hand goes back to its place: nothing stays chosen, the month has its own colours again
+    // what one has in hand goes back to its place: nothing stays chosen, the month has its own colours again. The pens stay where they
+    // are; only one of the first level without parts goes back among the others at once: they are all there already
     const inHand = tool === 'pen' ? sel : tool ? `*${tool}` : null;
     if (key === inHand) {
+      const at = shelf ?? sel;
+      setShelf(at && at !== root && (model.parent(at) || model.children(at).length) ? at : null);
       setSel(root);
       setTool(null);
       setHours(false);
@@ -718,6 +725,7 @@ export function Calendar({
     }
     if (key === '*all') {
       setSel(null);
+      setShelf(null);
       setTool(null);
       setHours(false);
       return;
@@ -730,7 +738,10 @@ export function Calendar({
     let next: Tool = 'pen';
     if (key === '*eraser' || key === '*date' || key === '*rest') {
       next = key.slice(1) as 'eraser' | 'date' | 'rest';
-    } else setSel(key);
+    } else {
+      setSel(key);
+      setShelf(null);
+    }
     setTool(next);
     setBubble(next === 'rest');
     inSight();
@@ -1065,6 +1076,7 @@ export function Calendar({
         key={root ?? 'all'}
         model={model}
         sel={sel}
+        shelf={shelf}
         tool={tool}
         width={trayW}
         low={low}

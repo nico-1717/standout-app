@@ -220,6 +220,7 @@ function Pen({
 export function Pens({
   model,
   sel,
+  shelf,
   tool,
   width,
   low,
@@ -228,6 +229,8 @@ export function Pens({
 }: {
   model: CalModel;
   sel: string | null;
+  /** the pen put back last: the others stay around it */
+  shelf: string | null;
   tool: Tool;
   width: number;
   /** a low screen: the pens come out less (0…44) */
@@ -238,7 +241,8 @@ export function Pens({
 }) {
   const c = useCl();
   const { t } = useTranslation();
-  const tray = layPens(model, sel, tool, width, low);
+  const tray = layPens(model, sel, tool, width, low, shelf);
+  const here = shelf ?? sel;
   // a pen is made the first time it is needed, then it only moves
   const [known, setKnown] = useState<string[]>([]);
   const fresh = tray.pens.filter((p) => !known.includes(p.key)).map((p) => p.key);
@@ -250,13 +254,13 @@ export function Pens({
   const shown = useRef<string | null | undefined>(undefined);
   const { seen, full, from, to } = tray;
   useEffect(() => {
-    if (shown.current === sel) return;
+    if (shown.current === here) return;
     const first = shown.current === undefined;
-    shown.current = sel;
-    const x = scrollFor({ pens: [], tools: [], seen, full, from, to }, at.current, sel);
+    shown.current = here;
+    const x = scrollFor({ pens: [], tools: [], seen, full, from, to }, at.current, here);
     if (x !== at.current) row.current?.scrollTo({ x, animated: !first });
     at.current = x;
-  }, [sel, seen, full, from, to]);
+  }, [here, seen, full, from, to]);
 
   const pen = (key: string, spot: PenSpot | null) => {
     const p = model.pens.get(key);
