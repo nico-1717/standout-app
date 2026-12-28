@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { memoryDb } from '@/core/db/__tests__/testDb';
 import { migrate } from '@/core/db/migrations';
@@ -288,9 +288,10 @@ describe('project linked deck', () => {
     mockParams = { id: a };
     await render(tree(<ProjectScreen />));
     await fireEvent.press(screen.getByTestId('proj-menu'));
-    await fireEvent.press(screen.getByTestId('proj-menu-deck'));
-    expect(screen.getByTestId('proj-deck-name')).toHaveTextContent('No subject linked');
-    await fireEvent.press(screen.getByTestId('proj-deck-link'));
+    expect(screen.getByTestId('menu-deck')).toHaveTextContent('Missing link');
+    await fireEvent.press(screen.getByTestId('menu-deck'));
+    // the menu goes away, then the choice opens
+    await act(async () => void (await new Promise((r) => setTimeout(r, 160))));
     await fireEvent.press(screen.getByText('Physics'));
     expect(screen.getByTestId('proj-deck-problem')).toBeTruthy();
     expect(flashcards.linkedDeck(a)).toBeNull();

@@ -711,6 +711,17 @@ export class FlashcardsRepo {
     );
   }
 
+  /** The name of the deck linked to every project that has one. */
+  projectDecks(): Map<string, string> {
+    return new Map(
+      this.db
+        .all<{ p: string; n: string }>(
+          'SELECT l.project_uuid AS p, d.name AS n FROM fc_study_deck_projects l JOIN fc_study_decks d ON d.uuid = l.deck_uuid',
+        )
+        .map((r) => [r.p, r.n]),
+    );
+  }
+
   /** The decks of a study game that have no project, to ask for one. */
   withoutProject(game: string): NamedDeck[] {
     return decksWithoutProject(this.db, game);

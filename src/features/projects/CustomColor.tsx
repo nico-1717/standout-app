@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import ColorPicker, { HueSlider, Panel1, Preview } from 'reanimated-color-picker';
@@ -23,44 +23,53 @@ export function CustomColor(p: {
   /** il tondo arcobaleno è già selezionato (il colore non è uno dei dodici) */
   active?: boolean;
   testID?: string;
+  /** another button in the place of the rainbow circle */
+  button?: (open: () => void) => ReactNode;
 }) {
   const th = useTheme();
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(toHex6(p.value));
   const close = () => setOpen(false);
+  const show = () => {
+    setDraft(toHex6(p.value));
+    setOpen(true);
+  };
   return (
     <>
-      <Pressable
-        testID={p.testID ?? 'custom-color'}
-        accessibilityRole="button"
-        accessibilityLabel={t('progetti.colore_personalizzato')}
-        onPress={() => {
-          setDraft(toHex6(p.value));
-          setOpen(true);
-        }}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 }}
-      >
-        <View
-          style={{
-            width: 36,
-            height: 36,
-            borderRadius: 18,
-            overflow: 'hidden',
-            borderWidth: p.active ? 3 : 0,
-            borderColor: th.text,
-            backgroundColor: p.active ? p.value : '#8E8E93',
-          }}
+      {p.button ? (
+        p.button(show)
+      ) : (
+        <Pressable
+          testID={p.testID ?? 'custom-color'}
+          accessibilityRole="button"
+          accessibilityLabel={t('progetti.colore_personalizzato')}
+          onPress={show}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 }}
         >
-          {/* sei fasce di colore: un tondo arcobaleno senza bisogno di immagini */}
-          {p.active
-            ? null
-            : ['#FF3B30', '#FFCC00', '#34C759', '#32ADE6', '#5856D6', '#FF2D55'].map((c) => (
-                <View key={c} style={{ flex: 1, backgroundColor: c }} />
-              ))}
-        </View>
-        <Text style={{ color: th.text, fontSize: 15 }}>{t('progetti.colore_personalizzato')}</Text>
-      </Pressable>
+          <View
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 18,
+              overflow: 'hidden',
+              borderWidth: p.active ? 3 : 0,
+              borderColor: th.text,
+              backgroundColor: p.active ? p.value : '#8E8E93',
+            }}
+          >
+            {/* sei fasce di colore: un tondo arcobaleno senza bisogno di immagini */}
+            {p.active
+              ? null
+              : ['#FF3B30', '#FFCC00', '#34C759', '#32ADE6', '#5856D6', '#FF2D55'].map((c) => (
+                  <View key={c} style={{ flex: 1, backgroundColor: c }} />
+                ))}
+          </View>
+          <Text style={{ color: th.text, fontSize: 15 }}>
+            {t('progetti.colore_personalizzato')}
+          </Text>
+        </Pressable>
+      )}
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
         {/* dentro un Modal i gesti hanno bisogno della loro radice */}

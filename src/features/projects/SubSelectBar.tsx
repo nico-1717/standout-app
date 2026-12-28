@@ -1,46 +1,48 @@
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import Animated, { SlideInDown } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 
-import { useTheme } from '@/core/theme/ThemeProvider';
+import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 
 import type { BulkAction } from './BulkDialogs';
+import { PjGlyph, usePj } from './PjLook';
 
 /**
- * La barra delle azioni della selezione (.pr-sub-bulkbar del sito): ferma in basso mentre si scorre, entra dal basso.
- * ✕ chiude, poi il conto, «Seleziona tutti», Colore, Progetto padre ed Elimina. Si scorre di lato se non ci stanno.
+ * The bar of the chosen sub-projects (.pr-sub-bulkbar): it stays at the bottom while the page scrolls. Above: close, how many, all
+ * of them; below: colour, parent project, delete.
  */
 export function SubSelectBar(p: {
   count: number;
-  /** un avviso al posto del conto (es. «Seleziona almeno un sotto-progetto») */
+  /** a warning in the place of the count («Choose at least one sub-project») */
   hint: string | null;
   onClose: () => void;
   onAll: () => void;
   onAction: (a: Exclude<BulkAction, null>) => void;
 }) {
-  const th = useTheme();
+  const c = usePj();
   const { t } = useTranslation();
-  const pill = (bg: string, fg: string) => ({
-    backgroundColor: bg,
-    paddingHorizontal: 13,
-    height: 36,
-    borderRadius: 12,
-    justifyContent: 'center' as const,
-    flexShrink: 0,
-  });
-  const btn = (id: string, label: string, bg: string, fg: string, run: () => void) => (
+  const btn = (id: string, label: string, color: string, run: () => void, grow?: boolean) => (
     <Pressable
-      key={id}
       testID={id}
       accessibilityRole="button"
       onPress={() => {
         haptic.tap();
         run();
       }}
-      style={({ pressed }) => ({ ...pill(bg, fg), transform: [{ scale: pressed ? 0.94 : 1 }] })}
+      style={({ pressed }) => ({
+        flexGrow: grow ? 1 : 0,
+        flexShrink: 1,
+        minHeight: 44,
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 8,
+        opacity: pressed ? 0.5 : 1,
+      })}
     >
-      <Text style={{ color: fg, fontSize: 12.5, fontWeight: '700' }}>{label}</Text>
+      <Text numberOfLines={1} style={{ color, fontSize: 14.5, fontWeight: '600' }}>
+        {label}
+      </Text>
     </Pressable>
   );
   const text =
@@ -53,60 +55,47 @@ export function SubSelectBar(p: {
       entering={SlideInDown.duration(280)}
       style={{
         alignSelf: 'stretch',
-        borderRadius: 16,
-        backgroundColor: th.surface,
-        paddingVertical: 10,
-        paddingHorizontal: 12,
-        boxShadow: th.cardShadow,
-        borderWidth: 0.5,
-        borderColor: th.hairline,
+        paddingVertical: 4,
+        paddingHorizontal: 8,
+        borderRadius: 24,
+        backgroundColor: c.pop,
+        boxShadow: c.dark ? '0 10px 34px rgba(0,0,0,.6)' : '0 10px 34px rgba(0,0,0,.18)',
       }}
     >
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ alignItems: 'center', gap: 8 }}
-      >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
         <Pressable
           testID="sub-select-close"
           accessibilityRole="button"
           accessibilityLabel={t('comune.annulla')}
           onPress={p.onClose}
-          hitSlop={8}
-          style={{
-            width: 32,
-            height: 32,
-            borderRadius: 16,
-            backgroundColor: th.surface2,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
+          style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
         >
-          <Text style={{ color: th.text2, fontSize: 15, fontWeight: '800' }}>✕</Text>
+          <PjGlyph name="close" color={c.t} size={17} width={2.6} />
         </Pressable>
-        <View style={{ flexShrink: 0, paddingHorizontal: 4 }}>
-          <Text testID="sub-count" style={{ color: th.text2, fontSize: 12.5, fontWeight: '700' }}>
-            {text}
-          </Text>
-        </View>
+        <Text
+          testID="sub-count"
+          style={{ flex: 1, color: c.t2, fontSize: 14.5, fontWeight: '700' }}
+        >
+          {text}
+        </Text>
         {btn(
           'sub-all',
           p.count > 0 ? t('progetti.deseleziona_tutti') : t('progetti.seleziona_tutti'),
-          th.surface2,
-          th.text,
+          c.link,
           p.onAll,
         )}
-        {btn('sub-bulk-color', t('progetti.colore'), th.blueSoft, th.blue, () =>
-          p.onAction('color'),
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        {btn('sub-bulk-color', t('progetti.colore'), c.link, () => p.onAction('color'), true)}
+        {btn(
+          'sub-bulk-parent',
+          t('progetti.progetto_padre'),
+          c.link,
+          () => p.onAction('parent'),
+          true,
         )}
-        {btn('sub-bulk-parent', t('progetti.progetto_padre'), th.blueSoft, th.blue, () =>
-          p.onAction('parent'),
-        )}
-        {btn('sub-bulk-delete', t('comune.elimina'), th.redSoft, th.red, () =>
-          p.onAction('delete'),
-        )}
-      </ScrollView>
+        {btn('sub-bulk-delete', t('comune.elimina'), c.red, () => p.onAction('delete'), true)}
+      </View>
     </Animated.View>
   );
 }

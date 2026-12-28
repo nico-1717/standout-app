@@ -138,9 +138,71 @@ describe('projects tree', () => {
     repo.update(a, { name: 'A2', is_favorite: true, due_date: '2030-01-01' });
     const [m] = nextBatch(db, 10);
     expect(m).toMatchObject({ table: 'projects', uuid: a, op: 'upsert' });
-    expect(m!.patch).toEqual({ name: 'A2', is_favorite: true, due_date: '2030-01-01' });
+    // a new favourite goes after the others
+    expect(m!.patch).toEqual({
+      name: 'A2',
+      is_favorite: true,
+      fav_order: 0,
+      due_date: '2030-01-01',
+    });
     repo.update(a, { name: 'A2' }); // nessun cambiamento: niente di nuovo in coda
     expect(nextBatch(db, 10)).toHaveLength(0);
+  });
+
+  test('favourites: in the order they are dragged, those never dragged last by name; only what changes is sent', () => {
+    const { db, repo } = setup();
+    const [a, b, c] = ['A', 'B', 'C'].map((name) => repo.create({ name })!) as [
+      string,
+      string,
+      string,
+    ];
+    // two favourites from before the order existed
+    db.run('UPDATE projects SET is_favorite = 1 WHERE uuid IN (?, ?)', [c, b]);
+    expect(repo.favourites()).toEqual([b, c]);
+    repo.update(a, { is_favorite: true });
+    expect(repo.favourites()).toEqual([a, b, c]);
+    db.run('DELETE FROM outbox');
+    repo.orderFavourites([a, c, b]);
+    expect(repo.favourites()).toEqual([a, c, b]);
+    expect(nextBatch(db, 10).map((m) => [m.uuid, m.patch])).toEqual([
+      [c, { fav_order: 1 }],
+      [b, { fav_order: 2 }],
+    ]);
+    repo.update(c, { is_favorite: false });
+    expect(repo.get(c)!.fav_order).toBeNull();
+    expect(repo.favourites()).toEqual([a, b]);
+  });
+
+  test('the wave and the seven points count the sub-projects too', () => {
+    const { db, repo } = setup();
+    const a = repo.create({ name: 'A' })!;
+    const k = repo.create({ name: 'K', parent: a })!;
+    const at = (day: string, project: string, seconds: number) =>
+      upsertRow(db, 'pomodoro_sessions', {
+        uuid: `${day}-${project}`,
+        mode: 0,
+        start_time: `${day} 10:00:00`,
+        end_time: `${day} 10:25:00`,
+        status: 'completato',
+        resume_time: null,
+        duration_seconds: seconds,
+        planned_duration_min: 25,
+        project_uuid: project,
+        is_manual: 0,
+        updated_at: null,
+      });
+    // Wednesday 30 December 2026: this week starts on the 28th, twelve weeks ago on the 12th of October
+    at('2026-12-28', k, 600);
+    at('2026-12-27', a, 60);
+    at('2026-10-12', a, 5);
+    at('2026-10-11', a, 9999);
+    const weeks = repo.weeks('2026-12-30');
+    expect(weeks.get(a)).toEqual([5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 60, 600]);
+    expect(weeks.get(k)!.at(-1)).toBe(600);
+    const days = repo.lastDays('2026-12-30');
+    expect(days.get(a)).toEqual([false, false, false, true, true, false, false]);
+    expect(days.get(k)).toEqual([false, false, false, false, true, false, false]);
+    expect(repo.lastWorked()).toBe(k);
   });
 
   test('removing sends one delete for the root; sessions stay (no project) or go away', () => {

@@ -37,9 +37,12 @@ class DragGesture {
 
 export function Grip({
   color,
+  lines = 2,
   ...p
 }: {
   color: string;
+  /** two or three lines */
+  lines?: 2 | 3;
   callbacks: DragCallbacks;
   testID?: string;
 }) {
@@ -56,7 +59,7 @@ export function Grip({
     >
       <Svg width={22} height={22} viewBox="0 0 24 24">
         <Path
-          d="M4 9h16M4 15h16"
+          d={lines === 3 ? 'M3 7h18M3 12h18M3 17h18' : 'M4 9h16M4 15h16'}
           stroke={color}
           strokeWidth={2.2}
           strokeLinecap="round"
@@ -84,6 +87,9 @@ export function ReorderList<T extends { key: string }>(p: {
   rowHeight: number;
   gap?: number;
   gripColor: string;
+  lines?: 2 | 3;
+  /** a row is in hand, or not any more: what is around must not scroll */
+  onHold?: (on: boolean) => void;
   renderRow: (item: T, grip: ReactNode, dragging: boolean) => ReactNode;
   onReorder: (from: number, to: number) => void;
 }) {
@@ -120,11 +126,16 @@ export function ReorderList<T extends { key: string }>(p: {
               <Grip
                 testID={`grip-${it.key}`}
                 color={p.gripColor}
+                lines={p.lines}
                 callbacks={{
-                  start: () => setDrag({ index: i, dy: 0 }),
+                  start: () => {
+                    setDrag({ index: i, dy: 0 });
+                    p.onHold?.(true);
+                  },
                   move: (dy) => setDrag({ index: i, dy }),
                   end: (dy) => {
                     setDrag(null);
+                    p.onHold?.(false);
                     const to = dropIndex(i, dy, step, n);
                     if (to !== i) p.onReorder(i, to);
                   },

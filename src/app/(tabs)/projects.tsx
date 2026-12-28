@@ -1,22 +1,38 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, View, type ScrollViewInstance } from 'react-native';
+import { Alert, ScrollView, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
+import { localToday, visibleTasks } from '@/features/tasks/groups';
 import { DockHost } from '@/features/plan/dockHost';
 import { PlanLink } from '@/features/plan/PlanLink';
 import { PlanPanel } from '@/features/plan/PlanPanel';
 import { ProjectPlanCard } from '@/features/plan/ProjectPlanCard';
 import { TrackerTab } from '@/features/tracker/TrackerTab';
-import { CalmTabs, Crumbs, ProjectsHeader, Seg } from '@/features/projects/PjParts';
+import { AddInput } from '@/features/projects/AddInput';
+import {
+  PageNames,
+  ProjectTop,
+  SearchHead,
+  SearchResults,
+  searchByName,
+} from '@/features/projects/PjHead';
+import { FirstPage, type Anchor } from '@/features/projects/FirstPage';
+import { Family, isDone } from '@/features/projects/family';
+import { StarWindow } from '@/features/projects/StarWindow';
+import { OptionsSheet } from '@/features/projects/OptionsSheet';
 import { DropZones, DropZonesContext } from '@/features/projects/DropZones';
-import { ProjectHero } from '@/features/projects/ProjectHero';
-import { SWATCHES, ProjectMenu } from '@/features/projects/ProjectMenu';
-import { DatesSheet, OptionsModal } from '@/features/projects/ProjectSheets';
-import { ProjectsAll } from '@/features/projects/ProjectsAll';
+import { ProjectHead } from '@/features/projects/ProjectHead';
+import { MenuWindow, type DeckLink, type MenuPage } from '@/features/projects/MenuWindow';
+import { NoteTasksSheet, type NoteTab } from '@/features/projects/NoteTasksSheet';
+import { SWAP_MS } from '@/features/projects/PopWindow';
+import { RowDialogs, type RowAction } from '@/features/projects/RowDialogs';
+import { SWATCHES } from '@/features/projects/look';
+import { DeckLinkSheet, deckOfProject } from '@/features/flashcards/DeckLinkSheet';
+import { langName } from '@/features/languages/langs';
 import { ScrollBridgeContext, type ScrollBridge } from '@/features/projects/ScrollBridge';
 import { SubProjects } from '@/features/projects/SubProjects';
 import { ancestors, byId, childrenOf, flatten, subtreeIds } from '@/features/projects/logic';
@@ -33,7 +49,8 @@ const toProjectTab = (pp: string | undefined): ProjectTab =>
  * progetti con la barra di avanzamento) o il calendario del Piano; un progetto mostra la sua scheda grande e sotto
  * Elenco (i sotto-progetti), Calendario e Piano. I tre puntini aprono colore, date, nota, attività, spostamento, eliminazione.
  */
-/** quanto resta in vista un progetto appena completato prima di sparire (ms) */
+const NO_WEEKS: number[] = new Array<number>(12).fill(0);
+/** how long a project just completed stays before it hides (ms) */
 const LINGER_MS = 4000;
 
 export default function ProjectsScreen() {
@@ -47,17 +64,28 @@ export default function ProjectsScreen() {
   const [sel, setSel] = useState<string | null>(typeof params.id === 'string' ? params.id : null);
   const [allTab, setAllTab] = useState<AllTab>(params.view === 'cal' ? 'cal' : 'list');
   const [projectTab, setProjectTab] = useState<ProjectTab>(toProjectTab(params.pp));
-  const [menu, setMenu] = useState<null | 'menu' | 'due' | 'note'>(null);
+  /** the menu of the three dots: undefined = closed, null = its first page */
+  const [menu, setMenu] = useState<MenuPage | undefined>(undefined);
+  const [note, setNote] = useState<NoteTab | null>(null);
+  const [linking, setLinking] = useState(false);
+  const [ordering, setOrdering] = useState(false);
+  const [pageAction, setPageAction] = useState<RowAction>(null);
   const [showOptions, setShowOptions] = useState(false);
-  const [showDates, setShowDates] = useState(false);
+  const [star, setStar] = useState<Anchor | null>(null);
+  const [query, setQuery] = useState('');
+  const [naming, setNaming] = useState<string | null>(null);
+  // the first page starts from the project opened last
+  const [last, setLast] = useState<string | null>(null);
   const [timeOpen, setTimeOpen] = useState(false);
   const [collapsedState, setCollapsedState] = useState<Set<string> | null>(null);
   // un progetto appena completato resta in vista qualche secondo prima di nascondersi (se i completati sono nascosti)
   const [lingering, setLingering] = useState<ReadonlySet<string>>(new Set());
   const lingerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const swap = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
       if (lingerTimer.current) clearTimeout(lingerTimer.current);
+      if (swap.current) clearTimeout(swap.current);
     },
     [],
   );
@@ -91,6 +119,7 @@ export default function ProjectsScreen() {
   const data = useMemo(() => {
     void version;
     if (!services) return null;
+    const toDo = services.plan?.toDo(localToday()) ?? [];
     return {
       all: services.projects.all(),
       opts: services.projectOptions.read(),
@@ -98,6 +127,14 @@ export default function ProjectsScreen() {
       worked: services.projects.worked(),
       savedBranches: services.projectOptions.collapsed(),
       subView: services.projectOptions.subView(),
+      weeks: services.projects.weeks(localToday()),
+      days: services.projects.lastDays(localToday()),
+      favourites: services.projects.favourites(),
+      lastWorked: services.projects.lastWorked(),
+      today: new Map(toDo.filter((d) => d.left > 0).map((d) => [d.project, d.left])),
+      todayDone: new Set(toDo.filter((d) => d.left <= 0).map((d) => d.project)),
+      running: services.pomodoro?.active() ?? null,
+      decks: services.flashcards?.projectDecks() ?? new Map<string, string>(),
     };
   }, [services, version]);
   if (!services || !data) return null;
@@ -106,13 +143,28 @@ export default function ProjectsScreen() {
 
   const me = sel ? (all.find((p) => p.uuid === sel) ?? null) : null;
   const crumbs = me ? ancestors(byId(all), me.uuid) : [];
-  const rootOfMe = me ? (crumbs[0]?.uuid ?? me.uuid) : null;
+
+  const family = new Family(all);
+  const today = localToday();
+  const children = me ? childrenOf(all, me.uuid) : [];
+  const runningAbove = new Set(
+    data.running?.project_uuid
+      ? ancestors(byId(all), data.running.project_uuid).map((x) => x.uuid)
+      : [],
+  );
+  const tasksLeft = me
+    ? visibleTasks(services.tasks?.ofProject(me.uuid) ?? [], today).filter((x) => !x.is_done).length
+    : 0;
 
   const parents = new Set(
     all.filter((p) => all.some((c) => c.parent_uuid === p.uuid)).map((p) => p.uuid),
   );
   const collapsed: Set<string> =
-    collapsedState ?? (opts.ricorda_rami && data.savedBranches ? data.savedBranches : parents);
+    collapsedState ??
+    (opts.ricorda_rami && data.savedBranches
+      ? data.savedBranches
+      : // the branches of the open project start open, the ones inside them closed
+        new Set([...parents].filter((id) => !me || family.get(id)?.parent_uuid !== me.uuid)));
   const setCollapsed = (next: Set<string>) => {
     setCollapsedState(next);
     if (opts.ricorda_rami) services.projectOptions.saveCollapsed(next);
@@ -124,9 +176,10 @@ export default function ProjectsScreen() {
     order: opts.ordine,
   };
   const roots = flatten(all, { ...treeOpts, collapsed: parents });
-  const favorites = all.filter(
-    (p) => p.is_favorite && (opts.completati || p.status !== 'completed'),
-  );
+  const favourites = data.favourites.flatMap((id) => family.get(id) ?? []);
+  const from = last ?? data.lastWorked;
+  const found = searchByName(all, totals, query);
+  const searching = query.trim() !== '';
 
   const setOpt = (patch: Partial<ProjectOptions>) => {
     services.projectOptions.write(patch);
@@ -164,11 +217,70 @@ export default function ProjectsScreen() {
   };
   const open = (uuid: string) => {
     setSel(uuid);
+    setLast(uuid);
+    setQuery('');
+    setStar(null);
+    setOrdering(false);
+    if (!opts.ricorda_rami) setCollapsedState(null);
     setProjectTab('list');
+    scroller.current?.scrollTo({ y: 0, animated: false });
   };
-  // il tasto col timer apre prima l'elenco dei Pomodoro del progetto (il popup del sito), che ha «Avvia su questo»
-  const startPomodoro = (uuid: string) =>
+  const home = () => {
+    setSel(null);
+    scroller.current?.scrollTo({ y: 0, animated: false });
+  };
+  /** the Pomodoro starts at once, for the minutes still to do today */
+  const focus = (uuid: string) => {
+    const min = data.today.get(uuid);
+    setStar(null);
+    router.push({
+      pathname: '/pomodoro',
+      params: { project: uuid, ...(min ? { min: String(Math.min(600, min)) } : {}), auto: '1' },
+    });
+  };
+  /** done or not, with one tap: the status in the middle («planned») is skipped */
+  const toggleDone = (uuid: string) => {
+    const p = family.get(uuid);
+    if (!p) return;
+    const want = !isDone(p);
+    for (let i = 0; i < 3 && isDone(repo.get(uuid)!) !== want; i++) cycle(uuid);
+  };
+  // the timer of a row and the time of the page open the pomodoros of that project, which have «start on this one»
+  const history = (uuid: string) =>
     router.push({ pathname: '/pomodoro-history', params: { project: uuid } });
+  const edit = (patch: Parameters<typeof repo.update>[1]) => {
+    if (!me) return;
+    repo.update(me.uuid, patch);
+    changed();
+  };
+  /** the window of the note and the tasks; opening the tasks turns them on for this project */
+  const openNote = (tab: NoteTab) => {
+    setNote(tab);
+    if (tab === 'tasks' && me && !me.todo_enabled) edit({ todo_enabled: true });
+  };
+  /** closes the menu, then opens something else: on the iPhone two windows cannot swap at the same moment */
+  const afterMenu = (next: () => void) => {
+    setMenu(undefined);
+    if (swap.current) clearTimeout(swap.current);
+    swap.current = setTimeout(next, SWAP_MS);
+  };
+  const deckLink = (uuid: string): DeckLink => {
+    const cards = services.flashcards;
+    const found = cards ? deckOfProject(cards, all, uuid) : null;
+    if (cards && found) {
+      const name = cards.decks().find((d) => d.uuid === found.deck)?.name ?? '';
+      return { kind: found.own ? 'own' : 'above', deck: found.deck, name };
+    }
+    if (subtreeIds(all, uuid).some((id) => data.decks.has(id))) return { kind: 'below' };
+    const course = services.languages?.courses().find((c) => c.project_uuid === uuid);
+    return course
+      ? {
+          kind: 'course',
+          deck: course.uuid,
+          name: langName(course.learn_lang, i18n.language === 'en' ? 'en' : 'it', false),
+        }
+      : null;
+  };
 
   const lang = i18n.language || 'it';
   const showTags = opts.mostra_tag;
@@ -176,16 +288,28 @@ export default function ProjectsScreen() {
   return (
     <DropZonesContext.Provider value={zones}>
       <View style={{ flex: 1, backgroundColor: th.bg }}>
-        <ProjectsHeader
-          roots={roots.map((r) => r.project)}
-          current={rootOfMe}
-          onPick={(uuid) => {
-            setSel(uuid);
-            setProjectTab('list');
-          }}
-          onDates={() => setShowDates(true)}
-          onOptions={() => setShowOptions(true)}
-        />
+        {me ? (
+          <ProjectTop
+            crumbs={crumbs}
+            favourite={!!me.is_favorite}
+            onHome={home}
+            onOpen={open}
+            onStar={() => {
+              repo.update(me.uuid, { is_favorite: !me.is_favorite });
+              changed();
+            }}
+            onMenu={() => setMenu(null)}
+          />
+        ) : (
+          <SearchHead
+            value={query}
+            onChange={setQuery}
+            onGo={() => {
+              if (found[0]) open(found[0].uuid);
+            }}
+            onOptions={() => setShowOptions(true)}
+          />
+        )}
         <ScrollBridgeContext.Provider value={bridge}>
           <ScrollView
             ref={scroller}
@@ -194,79 +318,112 @@ export default function ProjectsScreen() {
             onScroll={(e) => {
               scrolled.current = e.nativeEvent.contentOffset.y;
             }}
-            contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 90, gap: 14 }}
+            contentContainerStyle={{
+              paddingTop: me ? 0 : 4,
+              paddingBottom: insets.bottom + 90,
+            }}
             keyboardShouldPersistTaps="handled"
           >
+            {!me && searching ? (
+              <SearchResults
+                list={found}
+                query={query}
+                family={family}
+                totals={totals}
+                onOpen={open}
+              />
+            ) : null}
             {!me ? (
-              <>
-                <Seg<AllTab>
+              // while something is searched the page waits underneath, on the same project
+              <View style={searching ? { display: 'none' } : null}>
+                <PageNames<AllTab>
                   testID="proj-all-tab"
                   value={allTab}
                   onChange={setAllTab}
                   items={[
-                    { id: 'list', label: t('progetti.elenco') },
-                    { id: 'cal', label: t('piano.v_calendario') },
+                    { id: 'list', label: t('cal.elenco') },
+                    { id: 'cal', label: t('cal.calendario') },
                   ]}
                 />
                 {allTab === 'list' ? (
-                  <ProjectsAll
-                    repo={repo}
-                    all={all}
-                    changed={changed}
-                    roots={roots}
-                    favorites={favorites}
+                  <FirstPage
+                    family={family}
+                    roots={roots.map((r) => r.project)}
                     totals={totals}
-                    showTags={showTags}
+                    weeks={data.weeks}
+                    days={data.days}
+                    favourites={favourites}
+                    first={from ? family.root(from) : null}
                     onOpen={open}
-                    onCreate={(name, parent) => create(name, parent ?? null)}
+                    onStart={focus}
+                    onToggle={toggleDone}
+                    onStar={setStar}
+                    onNew={() => setNaming('')}
+                    adding={
+                      naming === null ? null : (
+                        <View style={{ marginHorizontal: 14, marginTop: 12 }}>
+                          <AddInput
+                            inputID="proj-new"
+                            addID="proj-new-add"
+                            draft={naming}
+                            onDraft={setNaming}
+                            onSubmit={() => {
+                              if (create(naming, null)) setNaming(null);
+                            }}
+                            onCancel={() => setNaming(null)}
+                            accent={th.blue}
+                            placeholder={t('progetti.nome_nuovo_progetto')}
+                          />
+                        </View>
+                      )
+                    }
                   />
                 ) : (
-                  <PlanPanel
-                    scope={null}
-                    timeOpen={timeOpen}
-                    onTimeOpen={() => setTimeOpen(true)}
-                    onTimeClose={() => setTimeOpen(false)}
-                  />
+                  <View style={{ paddingHorizontal: 16 }}>
+                    <PlanPanel
+                      scope={null}
+                      timeOpen={timeOpen}
+                      onTimeOpen={() => setTimeOpen(true)}
+                      onTimeClose={() => setTimeOpen(false)}
+                    />
+                  </View>
                 )}
-              </>
+              </View>
             ) : (
               <>
-                {crumbs.length ? <Crumbs crumbs={crumbs} onOpen={open} /> : null}
-                <ProjectHero
+                <ProjectHead
+                  key={me.uuid}
                   me={me}
-                  done={childrenOf(all, me.uuid).filter((k) => k.status === 'completed').length}
-                  total={childrenOf(all, me.uuid).length}
+                  done={children.filter(isDone).length}
+                  total={children.length}
+                  weeks={data.weeks.get(me.uuid) ?? NO_WEEKS}
                   secs={totals.get(me.uuid) ?? 0}
-                  tasks={services.tasks ?? null}
-                  version={version}
-                  onCycle={() => cycle(me.uuid)}
+                  tasksLeft={tasksLeft}
+                  today={today}
+                  running={
+                    data.running &&
+                    (data.running.project_uuid === me.uuid || runningAbove.has(me.uuid))
+                      ? data.running
+                      : null
+                  }
+                  todayDone={data.todayDone.has(me.uuid)}
+                  tab={projectTab === 'plan' ? 'cal' : projectTab}
+                  onTab={setProjectTab}
                   onRename={(name) => {
                     repo.update(me.uuid, { name });
                     changed();
                   }}
-                  onFocus={() => startPomodoro(me.uuid)}
-                  onHistory={() =>
-                    router.push({ pathname: '/pomodoro-history', params: { project: me.uuid } })
-                  }
-                  onMenu={() => setMenu('menu')}
-                  onDates={() => setMenu('due')}
-                  onNote={() => setMenu('note')}
-                  changed={changed}
-                  footer={
-                    <CalmTabs<ProjectTab>
-                      testID="proj-tab"
-                      value={projectTab === 'plan' ? 'cal' : projectTab}
-                      onChange={setProjectTab}
-                      items={[
-                        { id: 'list', label: t('progetti.elenco') },
-                        { id: 'cal', label: t('piano.v_calendario') },
-                        { id: 'tracker', label: t('tracker.tab') },
-                      ]}
-                    />
-                  }
+                  onCycle={() => cycle(me.uuid)}
+                  onHistory={() => history(me.uuid)}
+                  onStart={() => focus(me.uuid)}
+                  onRunning={() => router.push('/pomodoro')}
+                  onDate={(which) => setMenu(which)}
+                  onTasks={() => openNote('tasks')}
+                  onNote={() => openNote('note')}
                 />
                 {projectTab === 'list' ? (
                   <SubProjects
+                    key={`sub-${me.uuid}`}
                     repo={repo}
                     all={all}
                     parent={me}
@@ -289,7 +446,7 @@ export default function ProjectsScreen() {
                     }}
                     swatches={SWATCHES}
                     onOpen={(k) => open(k.uuid)}
-                    onStart={(k) => startPomodoro(k.uuid)}
+                    onStart={(k) => history(k.uuid)}
                     onCycle={cycle}
                     onAdd={(name, parent) => create(name, parent ?? me.uuid)}
                     changed={changed}
@@ -301,71 +458,170 @@ export default function ProjectsScreen() {
                     }}
                     showTags={showTags}
                     canReorder={opts.ordine === 'manuale'}
+                    decks={data.decks}
+                    running={data.running ? { session: data.running, above: runningAbove } : null}
+                    ordering={ordering}
+                    onOrderDone={() => setOrdering(false)}
                   />
                 ) : null}
-                {projectTab === 'cal' ? (
-                  <PlanPanel
-                    scope={me.uuid}
-                    initialSel={me.uuid}
-                    headRight={<PlanLink onPress={() => setProjectTab('plan')} />}
-                    timeOpen={timeOpen}
-                    onTimeOpen={() => setTimeOpen(true)}
-                    onTimeClose={() => setTimeOpen(false)}
-                  />
-                ) : null}
-                {projectTab === 'plan' && services.plan ? (
-                  <ProjectPlanCard
-                    repo={services.plan}
-                    projects={all}
-                    project={me.uuid}
-                    lang={lang}
-                    pomodoroMinutes={pomodoroSettings.last_pomodoro_duration_min}
-                    changed={changed}
-                    onCalendar={() => setProjectTab('cal')}
-                    onPomodoro={(min, auto) =>
-                      router.push({
-                        pathname: '/pomodoro',
-                        params: {
-                          project: me.uuid,
-                          min: String(min),
-                          ...(auto ? { auto: '1' } : {}),
-                        },
-                      })
-                    }
-                  />
-                ) : null}
-                {projectTab === 'tracker' ? (
-                  <TrackerTab
-                    repo={services.tracker}
-                    project={me.uuid}
-                    changed={changed}
-                    aiTable={(text, request) => account.trackerAiTable(text, request)}
-                  />
-                ) : null}
+                <View style={{ paddingHorizontal: 16, paddingTop: projectTab === 'list' ? 0 : 14 }}>
+                  {projectTab === 'cal' ? (
+                    <PlanPanel
+                      scope={me.uuid}
+                      initialSel={me.uuid}
+                      headRight={<PlanLink onPress={() => setProjectTab('plan')} />}
+                      timeOpen={timeOpen}
+                      onTimeOpen={() => setTimeOpen(true)}
+                      onTimeClose={() => setTimeOpen(false)}
+                    />
+                  ) : null}
+                  {projectTab === 'plan' && services.plan ? (
+                    <ProjectPlanCard
+                      repo={services.plan}
+                      projects={all}
+                      project={me.uuid}
+                      lang={lang}
+                      pomodoroMinutes={pomodoroSettings.last_pomodoro_duration_min}
+                      changed={changed}
+                      onCalendar={() => setProjectTab('cal')}
+                      onPomodoro={(min, auto) =>
+                        router.push({
+                          pathname: '/pomodoro',
+                          params: {
+                            project: me.uuid,
+                            min: String(min),
+                            ...(auto ? { auto: '1' } : {}),
+                          },
+                        })
+                      }
+                    />
+                  ) : null}
+                  {projectTab === 'tracker' ? (
+                    <TrackerTab
+                      repo={services.tracker}
+                      project={me.uuid}
+                      changed={changed}
+                      aiTable={(text, request) => account.trackerAiTable(text, request)}
+                    />
+                  ) : null}
+                </View>
               </>
             )}
           </ScrollView>
         </ScrollBridgeContext.Provider>
 
-        {me && menu ? (
-          <ProjectMenu
+        {me && menu !== undefined ? (
+          <MenuWindow
             me={me}
-            all={all}
-            crumbs={crumbs}
-            sessions={repo.sessionCount(subtreeIds(all, me.uuid))}
-            initial={menu === 'due' ? 'due' : menu === 'note' ? 'note' : undefined}
-            onClose={() => setMenu(null)}
-            onDeleted={() => {
-              setMenu(null);
-              setSel(me.parent_uuid);
+            first={menu}
+            parent={crumbs[crumbs.length - 1] ?? null}
+            deck={deckLink(me.uuid)}
+            count={(deck) => {
+              const s = services.games?.deckStats().get(deck);
+              return { cards: s?.total ?? 0, review: s?.hard ?? 0 };
+            }}
+            canReorder={children.length > 1}
+            today={today}
+            onColor={(color) => edit({ color })}
+            onFavourite={() => edit({ is_favorite: !me.is_favorite })}
+            onDate={(which, day) =>
+              edit(which === 'due' ? { due_date: day } : { target_date: day })
+            }
+            onTasks={services.tasks ? () => afterMenu(() => openNote('tasks')) : null}
+            onNote={() => afterMenu(() => openNote('note'))}
+            onLinkDeck={() => {
+              if (deckLink(me.uuid)?.kind === 'below') {
+                Alert.alert(t('progetti.deck_nei_figli'));
+                return;
+              }
+              afterMenu(() => setLinking(true));
+            }}
+            onUnlinkDeck={() => {
+              services.flashcards?.linkDeck(me.uuid, null);
+              setMenu(undefined);
+              changed();
+            }}
+            onOpenDeck={(id) =>
+              afterMenu(() => router.push({ pathname: '/fc-deck', params: { id } }))
+            }
+            onPlayDeck={(id) =>
+              afterMenu(() => router.push({ pathname: '/fc-setup', params: { preselect: id } }))
+            }
+            onCourse={(id) =>
+              afterMenu(() => router.push({ pathname: '/lang-course', params: { id } }))
+            }
+            onMove={() => afterMenu(() => setPageAction({ kind: 'move', id: me.uuid }))}
+            onReorder={() => {
+              setMenu(undefined);
+              setProjectTab('list');
+              if (opts.ordine !== 'manuale') setOpt({ ordine: 'manuale' });
+              if (data.subView === 'grid') services.projectOptions.setSubView('list');
+              setOrdering(true);
+              changed();
+            }}
+            onDelete={() => afterMenu(() => setPageAction({ kind: 'delete', id: me.uuid }))}
+            onClose={() => setMenu(undefined)}
+          />
+        ) : null}
+        {me && note ? (
+          <NoteTasksSheet
+            me={me}
+            tab={note}
+            onTab={openNote}
+            tasks={services.tasks ?? null}
+            version={version}
+            saveNote={(text) => repo.update(me.uuid, { notes: text })}
+            changed={changed}
+            onClose={() => {
+              setNote(null);
+              // no task was written: the line stays clean
+              if (me.todo_enabled && !services.tasks?.ofProject(me.uuid).length)
+                edit({ todo_enabled: false });
             }}
           />
         ) : null}
-        {showOptions ? (
-          <OptionsModal opts={opts} onChange={setOpt} onClose={() => setShowOptions(false)} />
+        {me && linking && services.flashcards ? (
+          <DeckLinkSheet
+            repo={services.flashcards}
+            projects={all}
+            project={me.uuid}
+            changed={changed}
+            onClose={() => setLinking(false)}
+          />
         ) : null}
-        {showDates ? (
-          <DatesSheet all={all} onOpen={open} onClose={() => setShowDates(false)} />
+        <RowDialogs
+          repo={repo}
+          all={all}
+          action={pageAction}
+          onClose={() => setPageAction(null)}
+          changed={() => {
+            // the project that was open is gone: back to the one above
+            if (me && !repo.get(me.uuid)) setSel(me.parent_uuid);
+            changed();
+          }}
+        />
+        {showOptions ? (
+          <OptionsSheet opts={opts} onChange={setOpt} onClose={() => setShowOptions(false)} />
+        ) : null}
+        {star ? (
+          <StarWindow
+            from={star}
+            favourites={favourites}
+            all={all}
+            family={family}
+            today={data.today}
+            onOpen={open}
+            onStart={focus}
+            onFavourite={(id, on) => {
+              repo.update(id, { is_favorite: on });
+              changed();
+            }}
+            onOrder={(ids) => {
+              repo.orderFavourites(ids);
+              changed();
+            }}
+            onClose={() => setStar(null)}
+          />
         ) : null}
         <DockHost bottom={12} />
       </View>

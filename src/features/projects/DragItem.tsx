@@ -16,6 +16,8 @@ export function DragItem(p: {
   drag: RowDrag;
   /** la scritta «Dentro …» da mostrare sulla riga in mano */
   caption?: string | null;
+  /** the colour of the row in hand (default: the surface) */
+  background?: string;
   children: ReactNode;
 }) {
   const th = useTheme();
@@ -40,8 +42,8 @@ export function DragItem(p: {
       onLayout={(e: LayoutChangeEvent) => p.drag.onRowLayout(p.id, e)}
       style={[
         { zIndex: carried ? 10 : 0 },
-        carried && { backgroundColor: th.surface },
-        lifted && { boxShadow: '0 8px 24px rgba(0,0,0,0.18)', borderRadius: 14 },
+        carried && { backgroundColor: p.background ?? th.surface },
+        lifted && { boxShadow: '0 8px 24px rgba(0,0,0,0.18)', borderRadius: 18 },
         target && { backgroundColor: th.brandSoft },
         carried ? { transform: [{ translateY: dy }, { scale: lifted ? 1.02 : 1 }] } : slide,
       ]}

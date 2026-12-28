@@ -141,11 +141,16 @@ export function RichEditor({
   onChange,
   testID = 're',
   placeholder,
+  bare,
+  autoFocus,
 }: {
   value: string | null | undefined;
   onChange: (field: string | null) => void;
   testID?: string;
   placeholder?: string;
+  /** written on the page, without a box around (the note of a project) */
+  bare?: boolean;
+  autoFocus?: boolean;
 }) {
   const th = useTheme();
   const { t } = useTranslation();
@@ -490,6 +495,7 @@ export function RichEditor({
       <TextInput
         key={`in${i}`}
         testID={`${testID}-block-${i}`}
+        autoFocus={autoFocus && i === 0}
         ref={(r) => {
           inputs.current[i] = r;
         }}
@@ -508,10 +514,10 @@ export function RichEditor({
         style={{
           flex: 1,
           color: code ? CODE_FG : th.text,
-          fontSize: code ? 14 : 16,
-          lineHeight: code ? 22 : 22,
-          paddingVertical: code ? 0 : 3,
-          paddingHorizontal: code ? 0 : 8,
+          fontSize: code ? 14 : bare ? 17 : 16,
+          lineHeight: bare && !code ? 25 : 22,
+          paddingVertical: code ? 0 : bare ? 0 : 3,
+          paddingHorizontal: code || bare ? 0 : 8,
           borderRadius: 8,
           ...(code || k === 'fx' ? { fontFamily: MONO } : null),
           ...(k === 'q' ? { fontStyle: 'italic' as const, color: th.text2 } : null),
@@ -733,14 +739,18 @@ export function RichEditor({
       {active && !dock ? bar : null}
 
       <View
-        style={{
-          gap: 0,
-          borderRadius: 14,
-          backgroundColor: th.surface2,
-          paddingVertical: 6,
-          paddingHorizontal: 6,
-          minHeight: 96,
-        }}
+        style={
+          bare
+            ? { minHeight: 120 }
+            : {
+                gap: 0,
+                borderRadius: 14,
+                backgroundColor: th.surface2,
+                paddingVertical: 6,
+                paddingHorizontal: 6,
+                minHeight: 96,
+              }
+        }
       >
         {rows}
       </View>

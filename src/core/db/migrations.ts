@@ -947,6 +947,12 @@ CREATE INDEX idx_tracker_blocks_project ON tracker_blocks (project_uuid);
 ALTER TABLE plan_goals ADD COLUMN repeat_until TEXT;
 ALTER TABLE plan_goals ADD COLUMN repeat_skip TEXT;`,
   },
+  {
+    version: 26,
+    // the order of the favourites (dragged in the window of the star) and how much one can study, by month and by week (JSON)
+    sql: `ALTER TABLE projects ADD COLUMN fav_order INTEGER;
+ALTER TABLE plan_settings ADD COLUMN week_time TEXT;`,
+  },
 ];
 
 export function currentVersion(db: SqlDb): number {

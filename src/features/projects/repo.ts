@@ -19,8 +19,17 @@ import {
 } from './logic';
 
 const COLS = `uuid, parent_uuid, name, notes, status, color, color_edited, target_date, due_date, todo_enabled,
-  is_favorite, sort_key, study_event_uuid, study_start, study_end, study_pomodori_stimati, study_ripasso_di_uuid,
+  is_favorite, fav_order, sort_key, study_event_uuid, study_start, study_end, study_pomodori_stimati, study_ripasso_di_uuid,
   study_ripasso_n, created_at`;
+
+/** A day n days after another («YYYY-MM-DD»). */
+export function addDays(day: string, n: number): string {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+export const daysBetween = (a: string, b: string): number =>
+  Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000);
 
 /** Cosa si può cambiare di un progetto. `color: null` = automatico (segue il padre). */
 export interface ProjectPatch {
@@ -89,6 +98,100 @@ export class ProjectsRepo {
       }
     }
     return out;
+  }
+
+  private lastFavourite(): number {
+    return (
+      this.db.all<{ m: number | null }>(
+        'SELECT MAX(fav_order) AS m FROM projects WHERE is_favorite = 1',
+      )[0]?.m ?? -1
+    );
+  }
+
+  /** The favourites in their order: those never dragged come last, by name. */
+  favourites(): string[] {
+    return this.db
+      .all<{ uuid: string }>(
+        'SELECT uuid FROM projects WHERE is_favorite = 1 ORDER BY fav_order IS NULL, fav_order, name COLLATE NOCASE, uuid',
+      )
+      .map((r) => r.uuid);
+  }
+
+  /** The favourites dragged in the window of the star: all of them, in the new order. */
+  orderFavourites(ids: string[]): void {
+    const place = new Map(
+      this.db
+        .all<{ uuid: string; fav_order: number | null }>(
+          'SELECT uuid, fav_order FROM projects WHERE is_favorite = 1',
+        )
+        .map((r) => [r.uuid, r.fav_order]),
+    );
+    this.db.transaction(() => {
+      const now = this.clock();
+      ids
+        .filter((id) => place.has(id))
+        .forEach((uuid, i) => {
+          if (place.get(uuid) === i) return;
+          const patch = { fav_order: i };
+          patchRow(this.db, 'projects', uuid, { ...patch, updated_at: now });
+          enqueue(this.db, { table: 'projects', uuid, op: 'upsert', patch }, now);
+        });
+    });
+  }
+
+  /** The seconds of the last twelve weeks (from Monday) of every project, with those of its sub-projects: it is the wave. */
+  weeks(today: string): Map<string, number[]> {
+    const monday = addDays(today, -((new Date(`${today}T12:00:00`).getDay() + 6) % 7) - 77);
+    const up = new Map(this.all().map((p) => [p.uuid, p.parent_uuid]));
+    const out = new Map<string, number[]>();
+    for (const r of this.db.all<{ p: string; d: string; s: number }>(
+      `SELECT project_uuid AS p, substr(start_time, 1, 10) AS d, SUM(duration_seconds) AS s FROM pomodoro_sessions
+        WHERE project_uuid IS NOT NULL AND start_time >= ? GROUP BY project_uuid, d`,
+      [monday],
+    )) {
+      const week = Math.floor(daysBetween(monday, r.d) / 7);
+      if (week < 0 || week > 11) continue;
+      let cur: string | null = r.p;
+      for (let guard = 0; cur && up.has(cur) && guard < 60; guard++) {
+        const w = out.get(cur) ?? new Array<number>(12).fill(0);
+        w[week] = (w[week] ?? 0) + Number(r.s ?? 0);
+        out.set(cur, w);
+        cur = up.get(cur) ?? null;
+      }
+    }
+    return out;
+  }
+
+  /** The last seven days of every project (today is the last): studied or not, sub-projects too. */
+  lastDays(today: string): Map<string, boolean[]> {
+    const from = addDays(today, -6);
+    const up = new Map(this.all().map((p) => [p.uuid, p.parent_uuid]));
+    const out = new Map<string, boolean[]>();
+    for (const r of this.db.all<{ p: string; d: string }>(
+      `SELECT DISTINCT project_uuid AS p, substr(start_time, 1, 10) AS d FROM pomodoro_sessions
+        WHERE project_uuid IS NOT NULL AND start_time >= ? AND duration_seconds > 0`,
+      [from],
+    )) {
+      const day = daysBetween(from, r.d);
+      if (day < 0 || day > 6) continue;
+      let cur: string | null = r.p;
+      for (let guard = 0; cur && up.has(cur) && guard < 60; guard++) {
+        const w = out.get(cur) ?? new Array<boolean>(7).fill(false);
+        w[day] = true;
+        out.set(cur, w);
+        cur = up.get(cur) ?? null;
+      }
+    }
+    return out;
+  }
+
+  /** The project worked on last, or null. */
+  lastWorked(): string | null {
+    return (
+      this.db.all<{ p: string }>(
+        'SELECT project_uuid AS p FROM pomodoro_sessions WHERE project_uuid IS NOT NULL ORDER BY start_time DESC LIMIT 1',
+      )[0]?.p ?? null
+    );
   }
 
   /** I secondi di tutte le sessioni del Pomodoro di questo progetto soltanto (non dei sotto-progetti, né il tempo giocato con le flashcard). */
@@ -225,6 +328,7 @@ export class ProjectsRepo {
         due_date: input.due_date ?? null,
         todo_enabled: 0,
         is_favorite: 0,
+        fav_order: null,
         sort_key: key,
         study_event_uuid: null,
         study_start: null,
@@ -256,8 +360,11 @@ export class ProjectsRepo {
     if (p.due_date !== undefined && p.due_date !== cur.due_date) patch.due_date = p.due_date;
     if (p.todo_enabled !== undefined && p.todo_enabled !== !!cur.todo_enabled)
       patch.todo_enabled = p.todo_enabled;
-    if (p.is_favorite !== undefined && p.is_favorite !== !!cur.is_favorite)
+    if (p.is_favorite !== undefined && p.is_favorite !== !!cur.is_favorite) {
       patch.is_favorite = p.is_favorite;
+      // a new favourite goes last, one taken away loses its place
+      patch.fav_order = p.is_favorite ? this.lastFavourite() + 1 : null;
+    }
     if (
       p.study_pomodori_stimati !== undefined &&
       p.study_pomodori_stimati !== cur.study_pomodori_stimati

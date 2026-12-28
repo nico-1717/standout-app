@@ -18,6 +18,8 @@ export interface Project {
   due_date: string | null;
   todo_enabled: number;
   is_favorite: number;
+  /** where it is among the favourites; null = never dragged, after the others by name */
+  fav_order: number | null;
   sort_key: string;
   study_event_uuid: string | null;
   study_start: string | null;

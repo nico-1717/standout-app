@@ -5,6 +5,8 @@ import { migrate } from '@/core/db/migrations';
 import '@/core/i18n';
 import { nextBatch } from '@/core/sync/outbox';
 import { ThemeProvider } from '@/core/theme/ThemeProvider';
+import { FlashcardsRepo } from '@/features/flashcards/repo';
+import { PlanRepo } from '@/features/plan/repo';
 import { PomodoroRepo } from '@/features/pomodoro/repo';
 import { ProjectOptionsStore } from '@/features/projects/options';
 import { ProjectsRepo } from '@/features/projects/repo';
@@ -56,8 +58,16 @@ function setup() {
   const projects = new ProjectsRepo(db);
   const pomodoro = new PomodoroRepo(db, 7);
   const tasks = new TasksRepo(db);
-  mockServices = { db, projects, pomodoro, tasks, projectOptions: new ProjectOptionsStore(db) };
-  return { db, projects, pomodoro, tasks };
+  const plan = new PlanRepo(db, 7);
+  mockServices = {
+    db,
+    projects,
+    pomodoro,
+    tasks,
+    plan,
+    projectOptions: new ProjectOptionsStore(db),
+  };
+  return { db, projects, pomodoro, tasks, plan };
 }
 const tree = () => (
   <ThemeProvider>
@@ -67,7 +77,7 @@ const tree = () => (
 const renderPage = () => render(tree());
 /** I dati si rileggono a ogni disegno: dopo una modifica si ridisegna, come fa l'app con `version`. */
 const redraw = (view: Awaited<ReturnType<typeof render>>) => view.rerender(tree());
-const nameShown = () => screen.getByTestId('proj-name').props.value as string;
+const nameShown = () => screen.getByTestId('proj-name').props.accessibilityLabel as string;
 
 describe('Projects › All', () => {
   test('shows the empty message, then adds a project first', async () => {
@@ -91,18 +101,118 @@ describe('Projects › All', () => {
     expect(screen.getByTestId(`proj-fav-${a}`)).toBeTruthy();
     await fireEvent.press(screen.getByTestId(`proj-row-${a}`));
     expect(nameShown()).toBe('Alpha');
-    // «Tutti» riporta all'elenco
-    await fireEvent.press(screen.getByTestId('proj-chip-all'));
+    // «Projects» at the top goes back to the first page
+    await fireEvent.press(screen.getByTestId('proj-home'));
     expect(screen.queryByTestId('proj-name')).toBeNull();
   });
 
-  test('the chips at the top open a main project', async () => {
+  test('the big project: its pieces open, the points change slide, the bubble ticks a sub-project', async () => {
+    const { projects, pomodoro } = setup();
+    const a = projects.create({ name: 'Alpha', position: 'last' })!;
+    const k1 = projects.create({ name: 'Kid 1', parent: a, position: 'last' })!;
+    const k2 = projects.create({ name: 'Kid 2', parent: a, position: 'last' })!;
+    projects.create({ name: 'Beta', position: 'last' });
+    pomodoro.addManual({ day: localToday(), from: '00:00', to: '00:30', projectUuid: k1 });
+    const view = await renderPage();
+    expect(screen.getByTestId(`proj-big-${a}`)).toHaveTextContent(/30m in all, 30m this week/);
+    expect(screen.getByTestId('proj-dot-0').props.accessibilityState).toMatchObject({
+      selected: true,
+    });
+    await fireEvent.press(screen.getByTestId('proj-dot-1'));
+    expect(screen.getByTestId('proj-dot-1').props.accessibilityState).toMatchObject({
+      selected: true,
+    });
+
+    await fireEvent.press(screen.getByTestId(`proj-point-${a}`));
+    expect(screen.getByTestId('proj-bubble')).toHaveTextContent(/0 of 2 done/);
+    await fireEvent.press(screen.getByTestId(`bubble-tick-${k1}`));
+    expect(projects.get(k1)!.status).toBe('completed');
+    await redraw(view);
+    // a tap is done or not done: «planned» is skipped
+    await fireEvent.press(screen.getByTestId(`bubble-tick-${k1}`));
+    expect(projects.get(k1)!.status).not.toBe('completed');
+    await fireEvent.press(screen.getByTestId('bubble-out'));
+    expect(screen.queryByTestId('proj-bubble')).toBeNull();
+    await fireEvent.press(screen.getByTestId(`proj-piece-${k2}`));
+    expect(nameShown()).toBe('Kid 2');
+  });
+
+  test('many sub-projects: how many are done, the next one, and «more» lists what is to do', async () => {
     const { projects } = setup();
-    projects.create({ name: 'Alpha' });
-    const b = projects.create({ name: 'Beta' })!;
+    const a = projects.create({ name: 'Alpha' })!;
+    const kids = Array.from({ length: 7 }, (_, i) =>
+      projects.create({ name: `Part ${i + 1}`, parent: a, position: 'last' })!,
+    );
+    projects.setStatus(kids[0]!, 'completed');
     await renderPage();
-    await fireEvent.press(screen.getByTestId(`proj-chip-${b}`));
-    expect(nameShown()).toBe('Beta');
+    expect(screen.getByTestId(`proj-next-${kids[1]!}`)).toHaveTextContent(/Part 2/);
+    await fireEvent.press(screen.getByTestId(`proj-more-${a}`));
+    const bubble = screen.getByTestId('proj-bubble');
+    expect(bubble).toHaveTextContent(/To do6/);
+    expect(bubble).not.toHaveTextContent(/Part 1/);
+    await fireEvent.press(screen.getByTestId('bubble-done'));
+    expect(screen.getByTestId('proj-bubble')).toHaveTextContent(/Part 1/);
+  });
+
+  test('a favourite starts with one tap, for the minutes still to do today', async () => {
+    const { projects, plan } = setup();
+    const a = projects.create({ name: 'Alpha' })!;
+    projects.update(a, { is_favorite: true });
+    await renderPage();
+    await fireEvent.press(screen.getByTestId(`fav-start-${a}`));
+    expect(mockPush).toHaveBeenLastCalledWith({
+      pathname: '/pomodoro',
+      params: { project: a, auto: '1' },
+    });
+    await fireEvent.press(screen.getByTestId(`proj-big-start-${a}`));
+    expect(mockPush).toHaveBeenCalledTimes(2);
+    expect(plan.toDo(localToday())).toEqual([]);
+  });
+
+  test('the window of the star: start, edit, take away, order, add', async () => {
+    const { projects } = setup();
+    const a = projects.create({ name: 'Alpha', position: 'last' })!;
+    const b = projects.create({ name: 'Beta', parent: a, position: 'last' })!;
+    const c = projects.create({ name: 'Gamma', position: 'last' })!;
+    projects.update(a, { is_favorite: true });
+    projects.update(b, { is_favorite: true });
+    expect(projects.favourites()).toEqual([a, b]);
+    const view = await renderPage();
+    await fireEvent.press(screen.getByTestId('fav-star'));
+    // the project it is in is written above the name
+    expect(screen.getByTestId(`star-open-${b}`)).toHaveTextContent('AlphaBeta');
+    await fireEvent.press(screen.getByTestId('star-edit'));
+    await act(async () => {
+      const grip = screen.getByTestId(`grip-${a}`).props as Handlers;
+      grip.onResponderGrant!(touch(30));
+      grip.onResponderMove!(touch(30 + 80, true, 30));
+      grip.onResponderRelease!(touch(30 + 80, false));
+    });
+    expect(projects.favourites()).toEqual([b, a]);
+    await redraw(view);
+    await fireEvent.press(screen.getByTestId(`star-remove-${b}`));
+    expect(projects.favourites()).toEqual([a]);
+    await redraw(view);
+    await fireEvent.press(screen.getByTestId('star-done'));
+    await fireEvent.press(screen.getByTestId('star-add'));
+    await fireEvent.press(screen.getByTestId(`project-pick-${c}`));
+    expect(projects.favourites()).toEqual([a, c]);
+  });
+
+  test('the search: names only, the word in blue, a tap opens it', async () => {
+    const { projects } = setup();
+    const a = projects.create({ name: 'Alpha' })!;
+    const f = projects.create({ name: 'Perché', parent: a })!;
+    projects.create({ name: 'Other' });
+    await renderPage();
+    await fireEvent.changeText(screen.getByTestId('proj-search'), 'PERCHE');
+    expect(screen.getByTestId(`proj-found-${f}`)).toHaveTextContent('PerchéAlpha');
+    expect(screen.queryByTestId(`proj-found-${a}`)).toBeNull();
+    await fireEvent.changeText(screen.getByTestId('proj-search'), 'zzz');
+    expect(screen.getByTestId('proj-search-none')).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId('proj-search'), 'per');
+    await fireEvent(screen.getByTestId('proj-search'), 'submitEditing');
+    expect(nameShown()).toBe('Perché');
   });
 
   test('"show completed" off hides them; order by name; the page opens from a row', async () => {
@@ -118,17 +228,6 @@ describe('Projects › All', () => {
     await fireEvent.press(screen.getByTestId('opt-order-alfabetico'));
     await fireEvent.press(screen.getByTestId('proj-options-close'));
     await fireEvent.press(screen.getByTestId(`proj-row-${a}`));
-    expect(nameShown()).toBe('Alpha');
-  });
-
-  test('the dates sheet lists deadlines and opens the project', async () => {
-    const { projects } = setup();
-    const a = projects.create({ name: 'Alpha' })!;
-    projects.update(a, { due_date: '2031-05-20' });
-    await renderPage();
-    await fireEvent.press(screen.getByTestId('proj-dates'));
-    expect(screen.getByTestId('proj-dates-sheet')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId(`dates-row-${a}`));
     expect(nameShown()).toBe('Alpha');
   });
 
@@ -161,25 +260,33 @@ describe('Projects › All', () => {
 });
 
 describe('Projects › page', () => {
-  test('branches start closed; adding a sub-project opens it and lists it', async () => {
+  test('its branches start open, the ones inside closed; a sub-project written is listed and the field stays', async () => {
     const { projects } = setup();
     const a = projects.create({ name: 'Alpha' })!;
     const k = projects.create({ name: 'Kid', parent: a })!;
-    projects.create({ name: 'Grand', parent: k });
+    const g = projects.create({ name: 'Grand', parent: k })!;
+    projects.create({ name: 'Deep', parent: g });
     mockParams = { id: a };
     const view = await renderPage();
     expect(screen.getByText('Kid')).toBeTruthy();
+    expect(screen.getByText('Grand')).toBeTruthy();
+    expect(screen.queryByText('Deep')).toBeNull();
+    await fireEvent.press(screen.getByTestId(`proj-toggle-${k}`));
     expect(screen.queryByText('Grand')).toBeNull();
     await fireEvent.press(screen.getByTestId(`proj-toggle-${k}`));
     expect(screen.getByText('Grand')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId(`proj-toggle-${k}`));
-    expect(screen.queryByText('Grand')).toBeNull();
 
     await fireEvent.press(screen.getByTestId('proj-sub-add-line'));
     await fireEvent.changeText(screen.getByTestId('proj-sub-input'), 'Second');
     await fireEvent(screen.getByTestId('proj-sub-input'), 'submitEditing');
     await redraw(view);
     expect(screen.getByText('Second')).toBeTruthy();
+    expect(screen.getByTestId('proj-sub-input').props.value).toBe('');
+    // leaving the field with something written saves it too
+    await fireEvent.changeText(screen.getByTestId('proj-sub-input'), 'Third');
+    await fireEvent(screen.getByTestId('proj-sub-input'), 'blur');
+    expect(projects.all().some((p) => p.name === 'Third')).toBe(true);
+    expect(screen.queryByTestId('proj-sub-input')).toBeNull();
   });
 
   test('the circle completes a project with its sub-projects; again brings them back', async () => {
@@ -217,11 +324,13 @@ describe('Projects › page', () => {
     const a = projects.create({ name: 'Alpha' })!;
     mockParams = { id: a };
     await renderPage();
-    await fireEvent.changeText(screen.getByTestId('proj-name'), 'Alpha 2');
-    await fireEvent(screen.getByTestId('proj-name'), 'submitEditing');
+    await fireEvent.press(screen.getByTestId('proj-name'));
+    await fireEvent.changeText(screen.getByTestId('proj-name-input'), 'Alpha 2');
+    await fireEvent(screen.getByTestId('proj-name-input'), 'blur');
     expect(projects.get(a)!.name).toBe('Alpha 2');
-    await fireEvent.changeText(screen.getByTestId('proj-name'), '  ');
-    await fireEvent(screen.getByTestId('proj-name'), 'blur');
+    await fireEvent.press(screen.getByTestId('proj-name'));
+    await fireEvent.changeText(screen.getByTestId('proj-name-input'), '  ');
+    await fireEvent(screen.getByTestId('proj-name-input'), 'blur');
     expect(projects.get(a)!.name).toBe('Alpha 2');
   });
 
@@ -232,16 +341,29 @@ describe('Projects › page', () => {
     mockParams = { id: a };
     await renderPage();
     await fireEvent.press(screen.getByTestId('proj-start'));
-    // il timer apre prima l'elenco dei Pomodoro del progetto, che ha il tasto «Avvia su questo»
     expect(mockPush).toHaveBeenCalledWith({
-      pathname: '/pomodoro-history',
-      params: { project: a },
+      pathname: '/pomodoro',
+      params: { project: a, auto: '1' },
     });
     await fireEvent.press(screen.getByTestId('proj-time'));
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/pomodoro-history',
       params: { project: a },
     });
+  });
+
+  test('a pomodoro that is running in a sub-project shows its time in the place of «start»', async () => {
+    const { projects, pomodoro } = setup();
+    const a = projects.create({ name: 'Alpha' })!;
+    const k = projects.create({ name: 'Kid', parent: a })!;
+    pomodoro.start({ mode: 0, plannedMin: 25, projectUuid: k });
+    mockParams = { id: a };
+    await renderPage();
+    expect(screen.queryByTestId('proj-start')).toBeNull();
+    expect(screen.getByTestId('proj-running')).toHaveTextContent(/2[45]:\d\d/);
+    expect(screen.getByTestId(`proj-start-${k}`)).toHaveTextContent(/2[45]:\d\d/);
+    await fireEvent.press(screen.getByTestId('proj-running'));
+    expect(mockPush).toHaveBeenLastCalledWith('/pomodoro');
   });
 
   test('the date in the grey line opens the menu on the deadline', async () => {
@@ -251,72 +373,85 @@ describe('Projects › page', () => {
     mockParams = { id: a };
     await renderPage();
     await fireEvent.press(screen.getByTestId('proj-date-meta'));
-    expect(screen.getByTestId('proj-due')).toBeTruthy();
+    expect(screen.getByTestId('menu-due-calendar')).toBeTruthy();
   });
 });
+
+/** the menu goes away, then what was chosen opens */
+const swapped = () => act(async () => void (await new Promise((r) => setTimeout(r, 160))));
 
 describe('Projects › the … menu', () => {
   const openMenu = async (row?: string) => {
     await fireEvent.press(screen.getByTestId('proj-menu'));
-    if (row) await fireEvent.press(screen.getByTestId(`proj-menu-${row}`));
+    if (!row) return;
+    await fireEvent.press(screen.getByTestId(`menu-${row}`));
+    await swapped();
   };
 
   test('favourite and the dates, colour auto/custom', async () => {
     const { projects, db } = setup();
-    const a = projects.create({ name: 'Alpha' })!;
+    const top = projects.create({ name: 'Top', color: '#30D158' })!;
+    const a = projects.create({ name: 'Alpha', parent: top })!;
     mockParams = { id: a };
     const view = await renderPage();
-    await openMenu();
-    await fireEvent.press(screen.getByTestId('proj-menu-fav'));
+    await openMenu('fav');
     expect(projects.get(a)!.is_favorite).toBeTruthy();
     await redraw(view);
 
-    // senza data, toccare il campo mette quella di oggi; poi il selettore la cambia
-    await fireEvent.press(screen.getByTestId('proj-menu-due'));
-    await fireEvent.press(screen.getByTestId('proj-due'));
-    expect(projects.get(a)!.due_date).toBe(localToday());
-    await redraw(view);
-    await fireEvent(screen.getByTestId('proj-due'), 'valueChange', {}, new Date(2031, 4, 20));
+    await fireEvent.press(screen.getByTestId('menu-due'));
+    await fireEvent(
+      screen.getByTestId('menu-due-calendar'),
+      'valueChange',
+      {},
+      new Date(2031, 4, 20),
+    );
     expect(projects.get(a)!.due_date).toBe('2031-05-20');
-    await fireEvent.press(screen.getByTestId('proj-menu-back'));
+    await fireEvent.press(screen.getByTestId('menu-back'));
 
-    await fireEvent.press(screen.getByTestId('proj-menu-target'));
-    await fireEvent.press(screen.getByTestId('proj-target'));
-    await redraw(view);
-    await fireEvent(screen.getByTestId('proj-target'), 'valueChange', {}, new Date(2031, 6, 1));
+    await fireEvent.press(screen.getByTestId('menu-target'));
+    await fireEvent(
+      screen.getByTestId('menu-target-calendar'),
+      'valueChange',
+      {},
+      new Date(2031, 6, 1),
+    );
     expect(projects.get(a)!.target_date).toBe('2031-07-01');
-    await fireEvent.press(screen.getByTestId('proj-menu-back'));
+    await fireEvent.press(screen.getByTestId('menu-back'));
+    await redraw(view);
+    expect(screen.getByTestId('menu-target')).toHaveTextContent('Target1 July 2031');
+    await fireEvent.press(screen.getByTestId('menu-target-clear'));
+    expect(projects.get(a)!.target_date).toBeNull();
 
-    await fireEvent.press(screen.getByTestId('proj-menu-color'));
-    await fireEvent.press(screen.getByTestId('swatch-FF2D55'));
-    expect(projects.get(a)).toMatchObject({ color: '#FF2D55', color_edited: 1 });
+    await fireEvent.press(screen.getByTestId('menu-color'));
+    await fireEvent.press(screen.getByTestId('swatch-FF375F'));
+    expect(projects.get(a)).toMatchObject({ color: '#FF375F', color_edited: 1 });
+    await redraw(view);
+    // «like the project above»
     await fireEvent(screen.getByTestId('proj-color-auto'), 'valueChange', true);
-    expect(projects.get(a)).toMatchObject({ color: '#8E8E93', color_edited: 0 });
+    expect(projects.get(a)).toMatchObject({ color: '#30D158', color_edited: 0 });
     expect(nextBatch(db, 50).length).toBeGreaterThan(0);
   });
 
-  test('a plain note is kept, also without tapping away', async () => {
+  test('the note saves itself while it is written, and keeps its format', async () => {
     const { projects } = setup();
     const a = projects.create({ name: 'Alpha' })!;
     mockParams = { id: a };
-    await renderPage();
+    const view = await renderPage();
+    expect(screen.queryByTestId('proj-note-preview')).toBeNull();
     await openMenu('note');
-    await fireEvent.changeText(screen.getByTestId('proj-note'), 'remember the sources');
-    await fireEvent(screen.getByTestId('proj-note'), 'blur');
-    expect(projects.get(a)!.notes).toBe('remember the sources');
-
-    // la nota si salva anche senza toccare fuori: mezzo secondo dopo l'ultimo tasto
     jest.useFakeTimers();
-    await fireEvent.changeText(screen.getByTestId('proj-note'), 'remember the sources, again');
-    expect(projects.get(a)!.notes).toBe('remember the sources');
+    await fireEvent.changeText(screen.getByTestId('proj-note-block-0'), 'remember the sources');
+    expect(projects.get(a)!.notes).toBe('');
     await act(async () => {
       jest.advanceTimersByTime(700);
     });
-    expect(projects.get(a)!.notes).toBe('remember the sources, again');
     jest.useRealTimers();
+    await redraw(view);
+    // the page shows its first words
+    expect(screen.getByTestId('proj-note-preview')).toHaveTextContent(/remember the sources/);
   });
 
-  test('a note with formatting opens in the rich editor and keeps its format when edited', async () => {
+  test('a note with formatting keeps its format when edited', async () => {
     const { projects } = setup();
     const rich = JSON.stringify({
       v: 2,
@@ -325,12 +460,9 @@ describe('Projects › the … menu', () => {
     const a = projects.create({ name: 'Alpha', notes: rich })!;
     mockParams = { id: a };
     await renderPage();
-    // la scheda ne mostra l'inizio, in testo semplice
-    expect(screen.getByTestId('proj-note-preview')).toBeTruthy();
-    await openMenu('note');
-    expect(screen.queryByTestId('proj-note')).toBeNull();
+    await fireEvent.press(screen.getByTestId('proj-note-preview'));
     jest.useFakeTimers();
-    await fireEvent.changeText(screen.getByTestId('proj-note-rich-block-0'), 'Bold ideas');
+    await fireEvent.changeText(screen.getByTestId('proj-note-block-0'), 'Bold ideas');
     await act(async () => {
       jest.advanceTimersByTime(700);
     });
@@ -341,7 +473,7 @@ describe('Projects › the … menu', () => {
     expect(saved.blocks[0]!.runs).toEqual([{ s: 'Bold', m: { b: 1 } }, { s: ' ideas' }]);
   });
 
-  test('a formatted note over the limit is not saved (it would be cut in the middle)', async () => {
+  test('a note over the limit is not saved (it would be cut in the middle)', async () => {
     const { projects } = setup();
     const rich = JSON.stringify({ v: 2, blocks: [{ t: 'p', runs: [{ s: 'short' }] }] });
     const a = projects.create({ name: 'Alpha', notes: rich })!;
@@ -349,7 +481,7 @@ describe('Projects › the … menu', () => {
     await renderPage();
     await openMenu('note');
     jest.useFakeTimers();
-    await fireEvent.changeText(screen.getByTestId('proj-note-rich-block-0'), 'x'.repeat(8100));
+    await fireEvent.changeText(screen.getByTestId('proj-note-block-0'), 'x'.repeat(8100));
     await act(async () => {
       jest.advanceTimersByTime(700);
     });
@@ -358,28 +490,19 @@ describe('Projects › the … menu', () => {
     expect(projects.get(a)!.notes).toBe(rich);
   });
 
-  test('moves under another project (never inside itself)', async () => {
+  test('moves under another project (never inside itself), and back to the top level', async () => {
     const { projects } = setup();
     const a = projects.create({ name: 'Alpha' })!;
     const b = projects.create({ name: 'Beta' })!;
     const k = projects.create({ name: 'Kid', parent: a })!;
     mockParams = { id: a };
-    await renderPage();
-    await openMenu('parent');
-    await fireEvent.press(screen.getByTestId('proj-move'));
-    expect(screen.queryByTestId(`project-pick-${k}`)).toBeNull(); // il suo ramo non si offre
+    const view = await renderPage();
+    await openMenu('move');
+    expect(screen.queryByTestId(`project-pick-${k}`)).toBeNull(); // its own branch is not offered
     await fireEvent.press(screen.getByTestId(`project-pick-${b}`));
     expect(projects.get(a)!.parent_uuid).toBe(b);
-  });
-
-  test('moves back to the top level', async () => {
-    const { projects } = setup();
-    const b = projects.create({ name: 'Beta' })!;
-    const a = projects.create({ name: 'Alpha', parent: b })!;
-    mockParams = { id: a };
-    await renderPage();
-    await openMenu('parent');
-    await fireEvent.press(screen.getByTestId('proj-move'));
+    await redraw(view);
+    await openMenu('move');
     await fireEvent.press(screen.getByTestId('project-pick-root'));
     expect(projects.get(a)!.parent_uuid).toBeNull();
   });
@@ -394,15 +517,18 @@ describe('Projects › the … menu', () => {
       projectUuid: a,
     })!;
     mockParams = { id: a };
-    await renderPage();
-    await openMenu();
-    await fireEvent.press(screen.getByTestId('proj-menu-delete'));
-    await fireEvent.press(screen.getByTestId('proj-del-keep'));
+    const view = await renderPage();
+    await openMenu('delete');
+    await fireEvent.press(screen.getByTestId('row-delete-keep'));
+    await fireEvent.press(screen.getByTestId('row-delete-yes'));
     expect(projects.get(a)).toBeNull();
     expect(pomodoro.get(s)).toMatchObject({ project_uuid: null });
+    await redraw(view);
+    // the project is gone: the first page
+    expect(screen.queryByTestId('proj-name')).toBeNull();
   });
 
-  test('deleting with its pomodoros removes them too; with none it is one tap', async () => {
+  test('deleting with its pomodoros removes them too', async () => {
     const { projects, pomodoro } = setup();
     const a = projects.create({ name: 'Alpha' })!;
     const s = pomodoro.addManual({
@@ -412,23 +538,10 @@ describe('Projects › the … menu', () => {
       projectUuid: a,
     })!;
     mockParams = { id: a };
-    const view = await renderPage();
-    await openMenu();
-    await fireEvent.press(screen.getByTestId('proj-menu-delete'));
-    await fireEvent.press(screen.getByTestId('proj-del-all'));
+    await renderPage();
+    await openMenu('delete');
+    await fireEvent.press(screen.getByTestId('row-delete-all'));
     expect(pomodoro.get(s)).toBeNull();
-    await redraw(view);
-    // il progetto non c'è più: si torna all'elenco
-    expect(screen.queryByTestId('proj-name')).toBeNull();
-
-    const b = projects.create({ name: 'Beta' })!;
-    mockVersion += 1;
-    await redraw(view);
-    await fireEvent.press(screen.getByTestId(`proj-row-${b}`));
-    await openMenu();
-    await fireEvent.press(screen.getByTestId('proj-menu-delete'));
-    await fireEvent.press(screen.getByTestId('proj-del-yes'));
-    expect(projects.get(b)).toBeNull();
   });
 
   test('deleting a sub-project returns to its parent', async () => {
@@ -437,41 +550,119 @@ describe('Projects › the … menu', () => {
     const k = projects.create({ name: 'Kid', parent: a })!;
     mockParams = { id: k };
     await renderPage();
-    await openMenu();
-    await fireEvent.press(screen.getByTestId('proj-menu-delete'));
-    await fireEvent.press(screen.getByTestId('proj-del-yes'));
+    await openMenu('delete');
+    await fireEvent.press(screen.getByTestId('row-delete-yes'));
     expect(projects.get(k)).toBeNull();
     expect(nameShown()).toBe('Alpha');
   });
 
-  test('the Activities switch shows the linked tasks: tick one, add one', async () => {
+  test('the tasks: written as they are said, ticked, changed; without any the line stays clean', async () => {
     const { projects, tasks } = setup();
     const a = projects.create({ name: 'Alpha' })!;
     const mine = tasks.create({ title: 'Read chapter 1', project_uuid: a });
     tasks.create({ title: 'Other project task' });
     mockParams = { id: a };
     const view = await renderPage();
-    // spento: nessuna lista
-    expect(screen.queryByTestId('proj-task-new')).toBeNull();
-    await openMenu('todo');
+    expect(screen.getByTestId('proj-tasks')).toHaveTextContent('1 task');
+    await openMenu('tasks');
     expect(projects.get(a)!.todo_enabled).toBe(1);
-    await fireEvent.press(screen.getAllByLabelText('Close')[0]!);
     await redraw(view);
     expect(screen.getByText('Read chapter 1')).toBeTruthy();
     expect(screen.queryByText('Other project task')).toBeNull();
 
-    await fireEvent.press(screen.getByTestId(`proj-task-${mine}`));
+    await fireEvent.press(screen.getByTestId(`proj-task-tick-${mine}`));
     expect(tasks.get(mine)!.is_done).toBe(1);
 
-    await fireEvent.changeText(screen.getByTestId('proj-task-new'), '  Write summary ');
+    await fireEvent.changeText(screen.getByTestId('proj-task-new'), 'Write summary tomorrow at 9');
+    expect(screen.getByTestId('proj-task-understood')).toHaveTextContent('Tomorrow09:00');
     await fireEvent.press(screen.getByTestId('proj-task-add'));
-    expect(tasks.ofProject(a).map((x) => x.title)).toContain('Write summary');
-    // titolo vuoto: non crea niente
+    const made = tasks.ofProject(a).find((x) => x.title === 'Write summary')!;
+    expect(made.due_time).toMatch(/^09:00/);
+    // an empty one makes nothing
     await fireEvent.press(screen.getByTestId('proj-task-add'));
     expect(tasks.ofProject(a)).toHaveLength(2);
 
-    await openMenu('todo');
+    await redraw(view);
+    await fireEvent.press(screen.getByTestId(`proj-task-${made.uuid}`));
+    await fireEvent.changeText(screen.getByTestId(`proj-task-title-${made.uuid}`), 'Write it all');
+    await fireEvent(screen.getByTestId(`proj-task-title-${made.uuid}`), 'blur');
+    await fireEvent.press(screen.getByTestId(`proj-task-senza-${made.uuid}`));
+    expect(tasks.get(made.uuid)).toMatchObject({
+      title: 'Write it all',
+      due_date: null,
+      due_time: null,
+    });
+
+    tasks.remove(mine);
+    tasks.remove(made.uuid);
+    await redraw(view);
+    await fireEvent.press(screen.getByTestId('note-done'));
     expect(projects.get(a)!.todo_enabled).toBe(0);
+  });
+
+  test('«Drag to reorder»: three lines on every row, a row follows them at once, «Done» ends it', async () => {
+    const { projects } = setup();
+    const a = projects.create({ name: 'Alpha' })!;
+    const k1 = projects.create({ name: 'Kid 1', parent: a, position: 'last' })!;
+    const k2 = projects.create({ name: 'Kid 2', parent: a, position: 'last' })!;
+    mockParams = { id: a };
+    await renderPage();
+    expect(screen.queryByTestId(`sub-grip-${k1}`)).toBeNull();
+    await openMenu('reorder');
+    await layOut([k1, k2]);
+    await fireEvent(screen.getByTestId(`sub-grip-${k1}`), 'touchStart');
+    await act(async () => {
+      rows().onResponderGrant!(touch(30));
+      rows().onResponderMove!(touch(115));
+    });
+    await act(async () => {
+      rows().onResponderRelease!(touch(115, false));
+    });
+    expect(
+      projects
+        .all()
+        .filter((p) => p.parent_uuid === a)
+        .map((p) => p.name),
+    ).toEqual(['Kid 2', 'Kid 1']);
+    await fireEvent.press(screen.getByTestId('sub-order-done'));
+    expect(screen.queryByTestId(`sub-grip-${k1}`)).toBeNull();
+  });
+
+  test('flashcards: a missing link, then the deck with its name; the link can go', async () => {
+    const { db, projects } = setup();
+    const cards = new FlashcardsRepo(db);
+    Object.assign(mockServices as object, { flashcards: cards });
+    const a = projects.create({ name: 'Alpha' })!;
+    const k = projects.create({ name: 'Kid', parent: a })!;
+    const deck = cards.createDeck({ name: 'Physics cards' } as never) as string;
+    mockParams = { id: a };
+    const view = await renderPage();
+    await openMenu();
+    expect(screen.getByTestId('menu-deck')).toHaveTextContent('Missing link');
+    await fireEvent.press(screen.getByTestId('menu-deck'));
+    await swapped();
+    expect(screen.getByTestId('proj-deck-sheet')).toBeTruthy();
+    cards.linkDeck(a, deck);
+    mockVersion += 1;
+    await redraw(view);
+    await openMenu();
+    expect(screen.getByTestId('menu-deck')).toHaveTextContent('Physics cards');
+    await fireEvent.press(screen.getByTestId('menu-deck'));
+    await fireEvent.press(screen.getByTestId('menu-deck-open'));
+    await swapped();
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: '/fc-deck', params: { id: deck } });
+    // a sub-project has the deck of the one above, and cannot take it away
+    await fireEvent.press(screen.getByTestId(`kid-${k}`));
+    await openMenu();
+    await fireEvent.press(screen.getByTestId('menu-deck'));
+    expect(screen.queryByTestId('menu-deck-remove')).toBeNull();
+    await fireEvent.press(screen.getByTestId('menu-done'));
+    await swapped();
+    await fireEvent.press(screen.getByTestId('proj-crumb'));
+    await openMenu();
+    await fireEvent.press(screen.getByTestId('menu-deck'));
+    await fireEvent.press(screen.getByTestId('menu-deck-remove'));
+    expect(cards.linkedDeck(a)).toBeNull();
   });
 });
 
@@ -489,7 +680,7 @@ describe('Projects › sub-projects', () => {
     mockParams = { id: a };
     const view = await renderPage();
     expect(screen.queryByTestId('sub-grid')).toBeNull();
-    await fireEvent.press(screen.getByTestId('sub-view-toggle'));
+    await fireEvent.press(screen.getByTestId('sub-view-grid'));
     await redraw(view);
     expect(screen.getByTestId('sub-grid')).toBeTruthy();
     // la scheda mostra il tempo e quanti sotto-progetti sono fatti; l'altra ha un trattino
@@ -504,7 +695,7 @@ describe('Projects › sub-projects', () => {
     expect(nameShown()).toBe('Kid 2');
     await fireEvent.press(screen.getByTestId('proj-crumb'));
     // dalla griglia si torna all'elenco
-    await fireEvent.press(screen.getByTestId('sub-view-toggle'));
+    await fireEvent.press(screen.getByTestId('sub-view-list'));
     expect(store.subView()).toBe('list');
   });
 
@@ -569,8 +760,9 @@ describe('Projects › sub-projects', () => {
     mockParams = { id: top };
     await renderPage();
     const press = async () => fireEvent.press(screen.getByTestId('sub-fold-all'));
-    // apri tutto
-    if (!screen.queryByTestId(`kid-${x}`)) await press();
+    // the first press closes what is open, the second opens everything
+    await press();
+    await press();
     expect(screen.getByTestId(`kid-${neet}`)).toBeTruthy();
     expect(screen.getByTestId(`kid-${a}`)).toBeTruthy();
     expect(screen.getByTestId(`kid-${leet}`)).toBeTruthy();
@@ -621,14 +813,16 @@ describe('Projects › sub-projects', () => {
     projects.create({ name: 'LeetCode', parent: neet });
     mockParams = { id: top };
     await renderPage();
-    expect(screen.getByTestId(`kid-${neet}`)).toBeTruthy();
+    expect(screen.getByTestId(`kid-${a}`)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId(`proj-toggle-${neet}`));
+    expect(screen.queryByTestId(`kid-${a}`)).toBeNull();
     await fireEvent.press(screen.getByTestId(`proj-toggle-${neet}`));
     expect(screen.getByTestId(`kid-${neet}`)).toBeTruthy();
     expect(screen.getByTestId(`kid-${a}`)).toBeTruthy();
     expect(projects.all().find((x) => x.uuid === neet)?.status).not.toBe('completed');
   });
 
-  test('like the website: time under the timer, "Add to" at the end of an open branch, "Add a note"', async () => {
+  test('like the website: time under the timer, "Add to" at the end of an open branch', async () => {
     const { projects, pomodoro } = setup();
     const a = projects.create({ name: 'Alpha' })!;
     const k1 = projects.create({ name: 'Kid 1', parent: a })!;
@@ -644,8 +838,6 @@ describe('Projects › sub-projects', () => {
     expect(screen.getByTestId(`proj-time-${g1}`)).toHaveTextContent('1h 30m');
     // «Aggiungi a Kid 1» chiude il ramo aperto
     expect(screen.getByTestId(`proj-add-in-${k1}`)).toHaveTextContent('Add to Kid 1');
-    // la scheda non ha una nota: la riga per scriverla c'è
-    expect(screen.getByTestId('proj-note-add')).toHaveTextContent('Add a note');
   });
 
   test('selecting works at every level: a chosen parent locks its children', async () => {
@@ -676,7 +868,7 @@ describe('Projects › sub-projects', () => {
 
 /* ---- tenere premuta una riga e trascinarla (come sul sito) ---- */
 let clock = 1;
-const touch = (y: number, active = true) => {
+const touch = (y: number, active = true, before = y) => {
   clock += 1;
   const t = { pageX: 100, pageY: y, identifier: 0, timestamp: clock, locationX: 0, locationY: 0 };
   return {
@@ -692,7 +884,7 @@ const touch = (y: number, active = true) => {
           currentPageY: y,
           currentTimeStamp: clock,
           previousPageX: 100,
-          previousPageY: y,
+          previousPageY: before,
           previousTimeStamp: clock - 1,
         },
       ],
@@ -795,9 +987,7 @@ describe('Projects › dragging a row', () => {
   test('over a project of another branch it goes inside at once', async () => {
     const { projects, k1, k2, k3 } = kids();
     const g1 = projects.create({ name: 'Grand 1', parent: k1, position: 'last' })!;
-    const view = await renderPage();
-    await fireEvent.press(screen.getByTestId(`proj-toggle-${k1}`));
-    await redraw(view);
+    await renderPage();
     await layOut([k1, g1, k2, k3]);
     await dragTo(k3, 150, 90);
     expect(projects.get(k3)?.parent_uuid).toBe(g1);
@@ -806,9 +996,7 @@ describe('Projects › dragging a row', () => {
   test('a project cannot go inside itself', async () => {
     const { projects, a, k1, k2, k3 } = kids();
     const g1 = projects.create({ name: 'Grand 1', parent: k1, position: 'last' })!;
-    const view = await renderPage();
-    await fireEvent.press(screen.getByTestId(`proj-toggle-${k1}`));
-    await redraw(view);
+    await renderPage();
     await layOut([k1, g1, k2, k3]);
     await dragTo(k1, 30, 90);
     expect(projects.get(k1)?.parent_uuid).toBe(a);
@@ -948,17 +1136,6 @@ describe('Projects › swiping a row', () => {
     await fireEvent.press(screen.getByTestId('row-delete-yes'));
     expect(projects.get(k1)).toBeNull();
     expect(projects.sessionCount([k1])).toBe(0);
-  });
-
-  test('on the main list too: «Add inside» a top-level project', async () => {
-    const s = setup();
-    const a = s.projects.create({ name: 'Alpha' })!;
-    await renderPage();
-    await swipe(a, 150);
-    await fireEvent.press(screen.getByTestId(`swipe-add-${a}`));
-    await fireEvent.changeText(screen.getByTestId('proj-sub-input'), 'First kid');
-    await fireEvent.press(screen.getByTestId('proj-sub-add'));
-    expect(s.projects.all().find((x) => x.name === 'First kid')?.parent_uuid).toBe(a);
   });
 });
 

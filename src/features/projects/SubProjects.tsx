@@ -1,78 +1,93 @@
 import { useRouter } from 'expo-router';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View, type ViewStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
-import { human } from '@/features/pomodoro/logic';
-import { localToday } from '@/features/tasks/groups';
 import { useFloatingDock } from '@/features/plan/dockHost';
-import { haptic } from '@/ui/motion';
-import { TextButton } from '@/ui/kit';
-
+import { clock, elapsedSeconds, remainingSeconds, type Session } from '@/features/pomodoro/logic';
+import { useTicker } from '@/features/pomodoro/useTicker';
+import { localToday } from '@/features/tasks/groups';
 import { ActionSwipe } from '@/ui/ActionSwipe';
+import { Text } from '@/ui/CappedText';
+import { haptic } from '@/ui/motion';
+
 import { AddInput } from './AddInput';
-import { projectSwipeActions } from './swipeActions';
-import { DragItem } from './DragItem';
-import { PjIcon, StatusRing } from './PjIcons';
-import { Lab, ListCard, RowLine } from './PjParts';
 import { BulkDialogs, type BulkAction } from './BulkDialogs';
-import { SubSelectBar } from './SubSelectBar';
-import { lockedIds, toggleAll, toggleSelection } from './selection';
-import { RowDialogs, type RowAction } from './RowDialogs';
-import type { SubView } from './options';
-import { subtreeIds, type Project, type TreeRow } from './logic';
-import { dateLabel, durationShort, shortDate } from './pjFormat';
-import type { ProjectsRepo } from './repo';
+import { DragItem } from './DragItem';
 import { GRAB_MS, type DropPlan } from './dragLogic';
+import { mix, tint } from './look';
+import { subtreeIds, type Project, type TreeRow } from './logic';
+import type { SubView } from './options';
+import { PjIcon, StatusRing } from './PjIcons';
+import { dateLabel, durationShort, shortDate } from './pjFormat';
+import { PjGlyph, usePj, type Pj } from './PjLook';
+import type { ProjectsRepo } from './repo';
+import { RowDialogs, type RowAction } from './RowDialogs';
+import { lockedIds, toggleAll, toggleSelection } from './selection';
+import { SubSelectBar } from './SubSelectBar';
+import { projectSwipeActions } from './swipeActions';
+import { branchEnds, threadOf, type ThreadLine } from './thread';
 import { useRowDrag } from './useRowDrag';
 
-/**
- * Il blocco «Sotto-progetti» della scheda di un progetto (progetti.php): l'elenco con il pallino di stato, la data e il
- * tasto del Pomodoro, la griglia a schede, la selezione multipla (colore, sposta, elimina insieme) e in fondo
- * «Aggiungi un sotto-progetto».
- */
-/** Sbiadisce piano piano un progetto appena completato: ha qualche secondo per ripensarci prima che sparisca. */
+/** how much a branch goes in */
+const STEP = 30;
+
+/** A project just completed fades slowly: a few seconds to think again before it goes. */
 const FADE_MS = 3600;
 function FadeAway({ children }: { children: ReactNode }) {
   const o = useSharedValue(1);
   useEffect(() => {
-    o.value = withTiming(0.25, { duration: FADE_MS });
+    o.set(withTiming(0.25, { duration: FADE_MS }));
   }, [o]);
-  const style = useAnimatedStyle(() => ({ opacity: o.value }));
+  const style = useAnimatedStyle(() => ({ opacity: o.get() }));
   return <Animated.View style={style}>{children}</Animated.View>;
 }
 
+/**
+ * The sub-projects of a project, as on the website: a thread in the colour of the father joins the children, a thin line only
+ * between the main branches; the grid; choosing many together; «Drag to reorder», with three lines on every row.
+ */
 export function SubProjects(p: {
   repo: ProjectsRepo;
   all: Project[];
-  /** il progetto aperto: i suoi figli sono le righe */
+  /** the project that is open: its children are the rows */
   parent: Project;
-  /** le righe, già in ordine e con i rami chiusi tolti (profondità 0 = figli diretti) */
+  /** the rows, in order and without the closed branches (depth 0 = its children) */
   rows: TreeRow[];
   collapsed: ReadonlySet<string>;
   onToggleBranch: (uuid: string) => void;
-  /** apre o chiude tutti i rami insieme (il tasto con le frecce del sito, `prFoldAll`) */
+  /** opens or closes every branch together */
   onFoldAll?: (ids: string[], collapse: boolean) => void;
-  /** progetti appena completati che stanno per nascondersi: si sbiadiscono piano (come l'annulla di Todoist) */
+  /** the projects just completed that are about to hide */
   fading?: ReadonlySet<string>;
   swatches: string[];
   onOpen: (project: Project) => void;
   onStart: (project: Project) => void;
   onCycle: (uuid: string) => void;
-  /** crea un sotto-progetto (di `parent`, se dato: «Aggiungi dentro» di una riga) */
+  /** makes a sub-project (inside `parent`, if given) */
   onAdd: (name: string, parent?: string) => boolean;
   changed: () => void;
-  /** il tempo di lavoro di ogni progetto, sotto-progetti compresi */
+  /** the time of every project, with its sub-projects */
   totals?: ReadonlyMap<string, number>;
   view?: SubView;
   onView?: (view: SubView) => void;
   showTags: boolean;
-  /** l'ordine scelto è «manuale»: solo allora una riga si può spostare fra i fratelli */
+  /** the order is «manual»: only then a row can change place among its brothers */
   canReorder?: boolean;
+  /** the names of the linked decks */
+  decks?: ReadonlyMap<string, string>;
+  /** the Pomodoro that is running, and the projects above it */
+  running?: { session: Session; above: ReadonlySet<string> } | null;
+  /** «Drag to reorder» from the menu: three lines on every row, until «Done» */
+  ordering?: boolean;
+  onOrderDone?: () => void;
+  /** opens the whole «New project» page */
+  onNewPage?: (parent: string, name: string) => void;
 }) {
   const th = useTheme();
+  const c = usePj();
   const { t } = useTranslation();
   const today = localToday();
   const kids = p.all.filter((x) => x.parent_uuid === p.parent.uuid);
@@ -86,10 +101,10 @@ export function SubProjects(p: {
   const [swiped, setSwiped] = useState<string | null>(null);
   const [addingTo, setAddingTo] = useState<string | null>(null);
   const [rowAction, setRowAction] = useState<RowAction>(null);
-  const grid = (p.view ?? 'list') === 'grid' && !selecting;
+  const ordering = !!p.ordering && !selecting;
+  const grid = (p.view ?? 'list') === 'grid' && !selecting && !ordering;
   const router = useRouter();
-  const accent = p.parent.color;
-  // «Aggiungi a …»: dopo l'ultima riga di ogni ramo aperto, come sul sito (pr-add-sub)
+  // «Add to …»: after the last row of every open branch
   const addAfter = new Map<string, TreeRow[]>();
   {
     const open: TreeRow[] = [];
@@ -114,7 +129,7 @@ export function SubProjects(p: {
     [p.all, addingTo],
   );
 
-  // tenere premuta una riga e trascinarla: fra i fratelli cambia posto, sopra un progetto ci entra
+  // a long press on a row and it can be dragged: among its brothers it changes place, on a project it goes inside
   const parentOf = useMemo(() => new Map(p.all.map((x) => [x.uuid, x.parent_uuid])), [p.all]);
   const [notice, setNotice] = useState<{ text: string; undo: () => void } | null>(null);
   const dropped = (id: string, plan: DropPlan) => {
@@ -174,7 +189,7 @@ export function SubProjects(p: {
     setAction(null);
     setHint(null);
   };
-  // le righe spuntate perché è scelto un loro padre: si vedono scelte ma non si toccano
+  // the rows ticked because their father is: they look chosen but cannot be touched
   const locked = lockedIds(p.all, picked);
   const toggle = (uuid: string) => {
     const next = toggleSelection(p.all, picked, uuid);
@@ -198,11 +213,8 @@ export function SubProjects(p: {
     setAction(which);
   };
   const submit = () => {
-    if (p.onAdd(draft, addingTo ?? undefined)) {
-      setDraft('');
-      setAdding(false);
-      setAddingTo(null);
-    }
+    // the field stays: another one can be written
+    if (p.onAdd(draft, addingTo ?? undefined)) setDraft('');
   };
   const addInside = (id: string) => {
     if (p.collapsed.has(id)) p.onToggleBranch(id);
@@ -211,13 +223,13 @@ export function SubProjects(p: {
     setAddingTo(id);
   };
 
-  // i rami che hanno dei figli, a ogni livello: il tasto con le frecce li apre o li chiude tutti insieme
+  // the branches with children, at any depth: the arrows open or close them together
   const branchIds = subtreeIds(p.all, p.parent.uuid).filter(
     (id) => id !== p.parent.uuid && p.all.some((x) => x.parent_uuid === id),
   );
   const anyOpen = branchIds.some((id) => !p.collapsed.has(id));
 
-  // la barra della selezione sta ferma in basso (come .pr-sub-bulkbar): si consegna allo scaffale della schermata
+  // the bar of what is chosen stays still at the bottom of the screen
   useFloatingDock(
     selecting ? (
       <SubSelectBar
@@ -238,12 +250,74 @@ export function SubProjects(p: {
     ) : null,
   );
 
+  const depths = p.rows.map((r) => r.depth);
+  const quiet = selecting || ordering;
+  const thread = threadOf(depths, !quiet);
+  const ends = branchEnds(depths);
+  // «Add inside»: the field is after the last row of the branch, one step in
+  const addAt = addingTo
+    ? p.rows.reduce((last, r, i) => (addSub.has(r.project.uuid) ? i : last), -1)
+    : -1;
+  const addDepth = (p.rows.find((x) => x.project.uuid === addingTo)?.depth ?? 0) + 1;
+  const field = (parent: Project, inset?: number) => (
+    <AddInput
+      draft={draft}
+      onDraft={setDraft}
+      onSubmit={submit}
+      onCancel={() => {
+        setAdding(false);
+        setAddingTo(null);
+        setDraft('');
+      }}
+      onOpen={p.onNewPage ? () => p.onNewPage?.(parent.uuid, draft.trim()) : undefined}
+      accent={parent.color}
+      inset={inset}
+    />
+  );
+  const line = (color: string) => mix(color, c.dark ? '#000000' : '#ffffff', 0.5);
+
   return (
     <View>
       <View ref={(v) => drag.attachZone(p.parent.uuid, p.parent.name)(v)} collapsable={false}>
-        <Lab
-          right={
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            minHeight: 44,
+            marginTop: 8,
+            paddingLeft: 22,
+            paddingRight: 16,
+          }}
+        >
+          <Text
+            accessibilityRole="header"
+            style={{ flex: 1, color: c.t3, fontSize: 13, fontWeight: '600' }}
+          >
+            {t(ordering ? 'prima.trascina_ora' : 'progetti.sotto_progetti')}
+          </Text>
+          {ordering ? (
+            <Pressable
+              testID="sub-order-done"
+              accessibilityRole="button"
+              hitSlop={6}
+              onPress={() => {
+                haptic.tap();
+                p.onOrderDone?.();
+              }}
+              style={{
+                minHeight: 36,
+                justifyContent: 'center',
+                paddingHorizontal: 14,
+                borderRadius: 18,
+                backgroundColor: c.blue,
+              }}
+            >
+              <Text style={{ color: '#fff', fontSize: 14, fontWeight: '700' }}>
+                {t('prima.fine')}
+              </Text>
+            </Pressable>
+          ) : (
+            <>
               {kids.length >= 2 ? (
                 <Pressable
                   testID="sub-select-toggle"
@@ -252,25 +326,15 @@ export function SubProjects(p: {
                     selecting ? t('comune.annulla') : t('progetti.seleziona_sotto_progetti')
                   }
                   accessibilityState={{ selected: selecting }}
-                  onPress={() => (selecting ? stop() : setSelecting(true))}
+                  onPress={() => {
+                    haptic.tap();
+                    if (selecting) stop();
+                    else setSelecting(true);
+                  }}
                   hitSlop={4}
-                  style={labTool(selecting ? th.blue : null)}
+                  style={[tool, selecting ? { backgroundColor: c.blue } : null]}
                 >
-                  <PjIcon name="select" color={selecting ? th.blue : th.text3} size={17} />
-                </Pressable>
-              ) : null}
-              {p.onView && kids.length && !selecting ? (
-                <Pressable
-                  testID="sub-view-toggle"
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    grid ? t('progetti.mostra_elenco') : t('progetti.mostra_griglia')
-                  }
-                  onPress={() => p.onView?.(grid ? 'list' : 'grid')}
-                  hitSlop={4}
-                  style={labTool(grid ? accent : null)}
-                >
-                  <PjIcon name={grid ? 'list' : 'grid'} color={th.text3} size={17} />
+                  <PjIcon name="select" color={selecting ? '#fff' : c.t3} size={18} width={2} />
                 </Pressable>
               ) : null}
               {p.onFoldAll && !grid && !selecting && branchIds.length ? (
@@ -282,258 +346,318 @@ export function SubProjects(p: {
                   }
                   onPress={() => p.onFoldAll?.(branchIds, anyOpen)}
                   hitSlop={4}
-                  style={labTool(null)}
+                  style={tool}
                 >
-                  <PjIcon name={anyOpen ? 'fold' : 'unfold'} color={th.text3} size={17} />
+                  <PjIcon name={anyOpen ? 'fold' : 'unfold'} color={c.t3} size={18} width={2} />
                 </Pressable>
               ) : null}
-            </View>
-          }
-        >
-          {t('progetti.sotto_progetti')}
-        </Lab>
+              {p.onView && kids.length && !selecting ? (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    marginLeft: 7,
+                    padding: 3,
+                    borderRadius: 18,
+                    backgroundColor: c.dark ? '#1E1E22' : c.btn,
+                  }}
+                >
+                  {(['list', 'grid'] as const).map((v) => {
+                    const on = (p.view ?? 'list') === v;
+                    return (
+                      <Pressable
+                        key={v}
+                        testID={`sub-view-${v}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={t(v === 'list' ? 'prima.elenco' : 'prima.griglia')}
+                        accessibilityState={{ selected: on }}
+                        hitSlop={{ top: 7, bottom: 7 }}
+                        onPress={() => {
+                          if (on) return;
+                          haptic.tap();
+                          p.onView?.(v);
+                        }}
+                        style={{
+                          width: 40,
+                          height: 30,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          borderRadius: 15,
+                          backgroundColor: on ? '#fff' : 'transparent',
+                          boxShadow: on ? '0 1px 3px rgba(0,0,0,.16)' : undefined,
+                        }}
+                      >
+                        <PjIcon name={v} color={on ? '#000' : c.t} size={17} width={2} />
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
+            </>
+          )}
+        </View>
       </View>
 
       {grid ? (
-        <View testID="sub-grid" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+        <View
+          testID="sub-grid"
+          style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 9, paddingHorizontal: 16 }}
+        >
           {kids.map((k) => (
             <GridCard
               key={k.uuid}
               kid={k}
               all={p.all}
+              c={c}
               secs={p.totals?.get(k.uuid) ?? 0}
+              deck={p.decks?.get(k.uuid)}
+              showTags={p.showTags}
               onOpen={() => p.onOpen(k)}
             />
           ))}
-          <Pressable
-            testID="proj-sub-add-line"
-            accessibilityRole="button"
-            onPress={() => setAdding(true)}
-            style={{
-              flexBasis: '100%',
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 10,
-              padding: 8,
-            }}
-          >
-            <PjIcon name="plus" color={accent} size={20} width={2} />
-            <Text style={{ color: accent, fontSize: 15.5, fontWeight: '500' }}>
-              {t('progetti.aggiungi_un_sotto')}
-            </Text>
-          </Pressable>
-          {adding ? (
-            <AddInput
-              draft={draft}
-              onDraft={setDraft}
-              onSubmit={submit}
-              onCancel={() => setAdding(false)}
-              accent={accent}
-            />
-          ) : null}
         </View>
       ) : (
-        <ListCard style={drag.ui.active ? { overflow: 'visible' } : undefined}>
-          <View
-            testID="sub-rows"
-            ref={(v) => drag.attach(v)}
-            collapsable={false}
-            {...drag.panHandlers}
-          >
-            {p.rows.map((r, i) => {
-              const k = r.project;
-              const addLines = selecting ? [] : (addAfter.get(k.uuid) ?? []);
-              const on = picked.includes(k.uuid);
-              const isLocked = locked.has(k.uuid);
-              const closed = p.collapsed.has(k.uuid);
-              const doneRow = k.status === 'completed';
-              const Fade = p.fading?.has(k.uuid) && doneRow ? FadeAway : Fragment;
-              const secs = p.totals?.get(k.uuid) ?? 0;
-              const meta = p.showTags
-                ? [
-                    r.total ? t('progetti.n_di_m', { n: r.done, m: r.total }) : '',
-                    dateLabel(k, t, today),
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')
-                : '';
-              // «Aggiungi dentro»: il campo compare dopo l'ultima riga del ramo, un livello più in dentro
-              const inAdd = addingTo ? addSub.has(k.uuid) : false;
-              const next = p.rows[i + 1];
-              const addHere = inAdd && !(next && addSub.has(next.project.uuid));
-              const addDepth = addingTo
-                ? (p.rows.find((x) => x.project.uuid === addingTo)?.depth ?? 0) + 1
-                : 0;
-              return (
-                <Fragment key={k.uuid}>
-                  <DragItem
-                    id={k.uuid}
-                    drag={drag}
-                    caption={drag.ui.active === k.uuid ? caption : null}
-                  >
-                    {i ? <RowLine inset={74 + r.depth * 22} /> : null}
-                    <Fade>
-                      <ActionSwipe
-                        id={k.uuid}
-                        open={swiped === k.uuid}
-                        disabled={selecting || drag.ui.active !== null}
-                        onOpenChange={(on) => setSwiped(on ? k.uuid : null)}
-                        actions={projectSwipeActions({
-                          t,
-                          red: th.red,
-                          onAdd: () => addInside(k.uuid),
-                          onMove: () => setRowAction({ kind: 'move', id: k.uuid }),
-                          onDelete: () => setRowAction({ kind: 'delete', id: k.uuid }),
-                        })}
+        <View
+          testID="sub-rows"
+          ref={(v) => drag.attach(v)}
+          collapsable={false}
+          {...drag.panHandlers}
+          style={{ marginLeft: 16, marginRight: 6 }}
+        >
+          {p.rows.map((r, i) => {
+            const k = r.project;
+            const x = r.depth * STEP;
+            const addLines = quiet ? [] : (addAfter.get(k.uuid) ?? []);
+            const on = picked.includes(k.uuid);
+            const isLocked = locked.has(k.uuid);
+            const open = r.hasChildren && !p.collapsed.has(k.uuid);
+            const doneRow = k.status === 'completed';
+            const Fade = p.fading?.has(k.uuid) && doneRow ? FadeAway : Fragment;
+            const secs = p.totals?.get(k.uuid) ?? 0;
+            const deck = p.decks?.get(k.uuid);
+            const meta = p.showTags
+              ? [
+                  dateLabel(k, t, today),
+                  r.total ? t('progetti.n_di_m', { n: r.done, m: r.total }) : '',
+                  deck ?? '',
+                ].filter(Boolean)
+              : [];
+            const hasMeta = meta.length > 0 || (p.showTags && !!k.notes);
+            const dragged = drag.ui.carried.has(k.uuid);
+            const lineColor = (l: ThreadLine) => line(p.rows[l.father]!.project.color);
+            const running = p.running?.session.project_uuid === k.uuid ? p.running.session : null;
+            const words = (
+              <>
+                <Text
+                  numberOfLines={2}
+                  style={{
+                    color: doneRow ? c.t3 : c.t,
+                    opacity: doneRow ? 0.85 : 1,
+                    fontSize: r.depth ? 15.5 : 16,
+                    lineHeight: 21,
+                    fontWeight: '500',
+                  }}
+                >
+                  {k.is_favorite ? (
+                    <Text style={{ color: c.star, fontSize: 12 }}>{'★ '}</Text>
+                  ) : null}
+                  {k.name}
+                </Text>
+                {hasMeta ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    {meta.length ? (
+                      <Text
+                        numberOfLines={1}
+                        style={{ flexShrink: 1, color: c.t3, fontSize: 12.5, lineHeight: 17 }}
                       >
-                        <View
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            minHeight: 54,
-                            paddingVertical: 8,
-                            paddingRight: 8,
-                            paddingLeft: r.depth * 22,
-                            backgroundColor: on ? `${th.blue}12` : undefined,
-                            opacity: isLocked ? 0.85 : 1,
-                          }}
-                        >
-                          <View style={{ width: 40, alignItems: 'center' }}>
-                            {r.hasChildren ? (
-                              <Pressable
-                                testID={`proj-toggle-${k.uuid}`}
-                                accessibilityRole="button"
-                                accessibilityLabel={t('progetti.apri_chiudi_sotto')}
-                                accessibilityState={{ expanded: !closed }}
-                                hitSlop={{ top: 10, bottom: 10, left: 10, right: 0 }}
-                                onPress={() => p.onToggleBranch(k.uuid)}
-                                style={{ padding: 6 }}
-                              >
-                                <View
-                                  style={{ transform: [{ rotate: closed ? '0deg' : '90deg' }] }}
-                                >
-                                  <PjIcon name="chevron" color={th.text3} size={15} />
-                                </View>
-                              </Pressable>
-                            ) : null}
-                          </View>
-                          {selecting ? (
-                            <Pressable
-                              testID={`kid-${k.uuid}`}
-                              accessibilityRole="checkbox"
-                              accessibilityState={{ checked: on || isLocked, disabled: isLocked }}
-                              onPress={() => toggle(k.uuid)}
+                        {meta.join(' · ')}
+                      </Text>
+                    ) : null}
+                    {k.notes ? <PjGlyph name="note" color={c.t3} size={12} width={2} /> : null}
+                  </View>
+                ) : null}
+              </>
+            );
+            return (
+              <Fragment key={k.uuid}>
+                {r.depth === 0 && i ? <View style={{ height: 4 }} /> : null}
+                <DragItem
+                  id={k.uuid}
+                  drag={drag}
+                  background={c.pop}
+                  caption={drag.ui.active === k.uuid ? caption : null}
+                >
+                  <Fade>
+                    <ActionSwipe
+                      id={k.uuid}
+                      open={swiped === k.uuid}
+                      background={dragged ? 'transparent' : c.bg}
+                      disabled={quiet || drag.ui.active !== null}
+                      onOpenChange={(v) => setSwiped(v ? k.uuid : null)}
+                      actions={projectSwipeActions({
+                        t,
+                        red: th.red,
+                        onAdd: () => addInside(k.uuid),
+                        onMove: () => setRowAction({ kind: 'move', id: k.uuid }),
+                        onDelete: () => setRowAction({ kind: 'delete', id: k.uuid }),
+                      })}
+                    >
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          minHeight: hasMeta ? 55 : 47,
+                          paddingLeft: 9 + x,
+                          paddingRight: 10,
+                          borderRadius: on ? 16 : 0,
+                          backgroundColor: on ? mix(c.blue, c.bg, 0.14) : undefined,
+                          opacity: isLocked ? 0.85 : 1,
+                        }}
+                      >
+                        {r.hasChildren ? (
+                          <Pressable
+                            testID={`proj-toggle-${k.uuid}`}
+                            accessibilityRole="button"
+                            accessibilityLabel={t('progetti.apri_chiudi_sotto')}
+                            accessibilityState={{ expanded: open }}
+                            hitSlop={{ left: 8 }}
+                            onPress={() => p.onToggleBranch(k.uuid)}
+                            style={{ width: 32, height: 44, justifyContent: 'center' }}
+                          >
+                            <View
                               style={{
-                                flex: 1,
-                                flexDirection: 'row',
+                                width: 17,
                                 alignItems: 'center',
-                                gap: 10,
+                                transform: [{ rotate: open ? '90deg' : '0deg' }],
                               }}
                             >
+                              <PjGlyph name="right" color={c.t3} size={15} width={2.4} />
+                            </View>
+                          </Pressable>
+                        ) : (
+                          <View style={{ width: 32 }} />
+                        )}
+                        {selecting ? (
+                          <Pressable
+                            testID={`kid-${k.uuid}`}
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: on || isLocked, disabled: isLocked }}
+                            onPress={() => toggle(k.uuid)}
+                            style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
+                          >
+                            <View
+                              style={{
+                                width: 22,
+                                height: 22,
+                                borderRadius: 11,
+                                borderWidth: 2,
+                                borderColor: on ? c.blue : isLocked ? `${c.blue}73` : c.t3,
+                                backgroundColor: on
+                                  ? c.blue
+                                  : isLocked
+                                    ? `${c.blue}73`
+                                    : 'transparent',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              {on || isLocked ? (
+                                <PjGlyph name="ok" color="#fff" size={13} width={3.4} />
+                              ) : null}
+                            </View>
+                            <View style={{ flex: 1, marginLeft: 11, paddingVertical: 5 }}>
+                              {words}
+                            </View>
+                          </Pressable>
+                        ) : (
+                          <>
+                            <Pressable
+                              testID={`proj-status-${k.uuid}`}
+                              accessibilityRole="checkbox"
+                              accessibilityLabel={t('progetti.cambia_stato')}
+                              accessibilityState={{ checked: doneRow }}
+                              hitSlop={{ top: 11, bottom: 11, left: 5, right: 5 }}
+                              onPress={() => {
+                                haptic.select();
+                                p.onCycle(k.uuid);
+                              }}
+                            >
+                              <StatusRing
+                                status={k.status}
+                                color={c.dark || doneRow ? k.color : mix(k.color, '#000000', 0.82)}
+                                size={24}
+                              />
+                            </Pressable>
+                            <Pressable
+                              testID={`kid-${k.uuid}`}
+                              accessibilityRole="button"
+                              onPress={() => p.onOpen(k)}
+                              delayLongPress={GRAB_MS}
+                              onLongPress={() => drag.grab(k.uuid)}
+                              onPressOut={drag.release}
+                              style={{ flex: 1, marginLeft: 10, paddingVertical: 5 }}
+                            >
+                              {words}
+                            </Pressable>
+                            {ordering ? (
                               <View
+                                testID={`sub-grip-${k.uuid}`}
+                                accessibilityRole="adjustable"
+                                accessibilityLabel={`${t('prima.trascina')}, ${k.name}`}
+                                onTouchStart={() => drag.grab(k.uuid)}
+                                onTouchEnd={drag.release}
+                                onTouchCancel={drag.release}
                                 style={{
-                                  width: 22,
-                                  height: 22,
-                                  borderRadius: 11,
-                                  borderWidth: 2,
-                                  borderColor: on
-                                    ? th.blue
-                                    : isLocked
-                                      ? `${th.blue}73`
-                                      : th.hairline2,
-                                  backgroundColor: on
-                                    ? th.blue
-                                    : isLocked
-                                      ? `${th.blue}73`
-                                      : 'transparent',
-                                  alignItems: 'center',
+                                  width: 44,
+                                  height: 44,
+                                  marginRight: -4,
+                                  alignItems: 'flex-end',
                                   justifyContent: 'center',
+                                  gap: 4,
                                 }}
                               >
-                                {on || isLocked ? (
-                                  <Text style={{ color: '#fff', fontSize: 13, fontWeight: '800' }}>
-                                    ✓
-                                  </Text>
-                                ) : null}
+                                {[0, 1, 2].map((n) => (
+                                  <View
+                                    key={n}
+                                    style={{
+                                      width: 19,
+                                      height: 2,
+                                      borderRadius: 1,
+                                      backgroundColor: c.t3,
+                                    }}
+                                  />
+                                ))}
                               </View>
-                              <View style={{ flex: 1 }}>
-                                <Text
-                                  style={{
-                                    color: doneRow ? th.text3 : th.text,
-                                    fontSize: 16,
-                                    fontWeight: '500',
-                                    textDecorationLine: doneRow ? 'line-through' : 'none',
-                                  }}
-                                >
-                                  {k.name}
-                                </Text>
-                                {meta ? (
-                                  <Text style={{ color: th.text2, fontSize: 12.5, marginTop: 1 }}>
-                                    {meta}
-                                  </Text>
-                                ) : null}
-                              </View>
-                            </Pressable>
-                          ) : (
-                            <>
-                              <Pressable
-                                testID={`proj-status-${k.uuid}`}
-                                accessibilityRole="checkbox"
-                                accessibilityLabel={t('progetti.cambia_stato')}
-                                accessibilityState={{ checked: doneRow }}
-                                hitSlop={{ top: 10, bottom: 10, left: 0, right: 10 }}
-                                onPress={() => p.onCycle(k.uuid)}
-                              >
-                                <StatusRing status={k.status} color={k.color} size={24} />
-                              </Pressable>
-                              <Pressable
-                                testID={`kid-${k.uuid}`}
-                                accessibilityRole="button"
-                                onPress={() => p.onOpen(k)}
-                                delayLongPress={GRAB_MS}
-                                onLongPress={() => drag.grab(k.uuid)}
-                                onPressOut={drag.release}
-                                style={{ flex: 1, marginLeft: 10, paddingVertical: 2 }}
-                              >
-                                <Text
-                                  style={{
-                                    color: doneRow ? th.text3 : th.text,
-                                    fontSize: 16,
-                                    fontWeight: '500',
-                                    textDecorationLine: doneRow ? 'line-through' : 'none',
-                                  }}
-                                >
-                                  {k.name}
-                                </Text>
-                                {meta ? (
-                                  <Text style={{ color: th.text2, fontSize: 12.5, marginTop: 1 }}>
-                                    {meta}
-                                  </Text>
-                                ) : null}
-                              </Pressable>
+                            ) : running ? (
+                              <RunningPill
+                                session={running}
+                                color={k.color}
+                                c={c}
+                                testID={`proj-start-${k.uuid}`}
+                                onPress={() => p.onStart(k)}
+                              />
+                            ) : (
                               <Pressable
                                 testID={`proj-start-${k.uuid}`}
                                 accessibilityRole="button"
                                 accessibilityLabel={t('progetti.concentrati')}
-                                hitSlop={6}
+                                hitSlop={{ top: 8, bottom: 8, left: 12, right: 10 }}
                                 onPress={() => p.onStart(k)}
-                                style={{
-                                  minWidth: 38,
-                                  minHeight: 36,
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                }}
+                                style={{ minWidth: 38, alignItems: 'center' }}
                               >
-                                <PjIcon name="timer" color={th.text3} size={17} />
+                                <PjIcon
+                                  name="timer"
+                                  color={p.running?.above.has(k.uuid) ? k.color : c.t3}
+                                  size={17}
+                                />
                                 {secs ? (
                                   <Text
                                     testID={`proj-time-${k.uuid}`}
-                                    // come sul sito (.pr-pomo-t): piccolo, chiaro, cifre in colonna
+                                    maxFontSizeMultiplier={1.2}
                                     style={{
-                                      color: th.text3,
+                                      color: c.t3,
                                       fontSize: 10.5,
+                                      lineHeight: 13,
                                       fontWeight: '600',
-                                      marginTop: -1,
                                       fontVariant: ['tabular-nums'],
                                     }}
                                   >
@@ -541,86 +665,136 @@ export function SubProjects(p: {
                                   </Text>
                                 ) : null}
                               </Pressable>
-                            </>
-                          )}
-                        </View>
-                      </ActionSwipe>
-                    </Fade>
-                  </DragItem>
-                  {addHere ? (
-                    <View style={{ paddingLeft: addDepth * 22 + 14 }}>
-                      <AddInput
-                        draft={draft}
-                        onDraft={setDraft}
-                        onSubmit={submit}
-                        onCancel={() => setAddingTo(null)}
-                        accent={accent}
-                        inCard
+                            )}
+                          </>
+                        )}
+                      </View>
+                    </ActionSwipe>
+                  </Fade>
+                  {dragged || swiped === k.uuid ? null : (
+                    <>
+                      <Thread
+                        lines={thread[i]!}
+                        depth={r.depth}
+                        short={r.hasChildren}
+                        colorOf={lineColor}
                       />
-                    </View>
-                  ) : null}
-                  {addLines.map((ar) => (
+                      {open ? (
+                        <View
+                          pointerEvents="none"
+                          style={{
+                            position: 'absolute',
+                            left: x + 17,
+                            top: '50%',
+                            bottom: 0,
+                            width: 2,
+                            marginTop: 12,
+                            backgroundColor: line(k.color),
+                          }}
+                        />
+                      ) : null}
+                    </>
+                  )}
+                </DragItem>
+                {i === addAt && addingTo ? (
+                  <View>
+                    <Thread
+                      lines={fathersOf(p.rows, i, addDepth)}
+                      depth={addDepth}
+                      colorOf={lineColor}
+                    />
+                    {field(
+                      p.rows.find((q) => q.project.uuid === addingTo)?.project ?? p.parent,
+                      addDepth * STEP + 32,
+                    )}
+                  </View>
+                ) : null}
+                {addLines.map((ar) =>
+                  ar.project.uuid === addingTo ? null : (
                     <Pressable
                       key={`add-${ar.project.uuid}`}
                       testID={`proj-add-in-${ar.project.uuid}`}
                       accessibilityRole="button"
                       onPress={() => addInside(ar.project.uuid)}
-                      style={{
+                      style={({ pressed }) => ({
                         flexDirection: 'row',
                         alignItems: 'center',
-                        gap: 9,
-                        minHeight: 46,
-                        paddingVertical: 10,
-                        paddingRight: 14,
-                        paddingLeft: 39 + (ar.depth + 1) * 22,
-                      }}
+                        minHeight: 44,
+                        paddingLeft: (ar.depth + 1) * STEP + 41,
+                        paddingRight: 10,
+                        opacity: pressed ? 0.6 : 1,
+                      })}
                     >
-                      <View style={{ width: 26, alignItems: 'center' }}>
-                        <PjIcon name="plus" color={accent} size={20} width={2} />
+                      <Thread
+                        lines={fathersOf(p.rows, p.rows.indexOf(ar), ar.depth + 1)}
+                        depth={ar.depth + 1}
+                        colorOf={lineColor}
+                      />
+                      <View style={{ width: 22, marginRight: 11, alignItems: 'center' }}>
+                        <PjGlyph name="plus" color={addInk(ar.project.color, c)} width={2.2} />
                       </View>
-                      <Text style={{ color: accent, fontSize: 15, fontWeight: '500' }}>
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          flex: 1,
+                          color: addInk(ar.project.color, c),
+                          fontSize: 14.5,
+                          fontWeight: '500',
+                        }}
+                      >
                         {t('progetti.aggiungi_a', { nome: ar.project.name })}
                       </Text>
                     </Pressable>
-                  ))}
-                </Fragment>
-              );
-            })}
-          </View>
-          {p.rows.length ? <RowLine inset={0} /> : null}
+                  ),
+                )}
+                {ends.has(i) ? (
+                  <View
+                    style={{
+                      height: 5,
+                      marginLeft: 74,
+                      borderBottomWidth: 1,
+                      borderBottomColor: c.row,
+                    }}
+                  />
+                ) : null}
+              </Fragment>
+            );
+          })}
+        </View>
+      )}
+
+      {quiet ? null : (
+        <View style={{ marginTop: 4, marginLeft: 16, marginRight: 6 }}>
           {adding ? (
-            <AddInput
-              draft={draft}
-              onDraft={setDraft}
-              onSubmit={submit}
-              onCancel={() => setAdding(false)}
-              accent={accent}
-              inCard
-            />
-          ) : selecting ? null : (
+            field(p.parent, 32)
+          ) : (
             <Pressable
               testID="proj-sub-add-line"
               accessibilityRole="button"
-              onPress={() => setAdding(true)}
-              style={{
+              onPress={() => {
+                haptic.tap();
+                setAddingTo(null);
+                setDraft('');
+                setAdding(true);
+              }}
+              style={({ pressed }) => ({
                 flexDirection: 'row',
                 alignItems: 'center',
-                gap: 9,
-                paddingVertical: 14,
-                paddingLeft: 39,
-                paddingRight: 14,
                 minHeight: 50,
-              }}
+                paddingLeft: 41,
+                paddingRight: 10,
+                opacity: pressed ? 0.6 : 1,
+              })}
             >
-              <View style={{ width: 26, alignItems: 'center' }}>
-                <PjIcon name="plus" color={accent} size={22} width={2} />
+              <View style={{ width: 22, marginRight: 11, alignItems: 'center' }}>
+                <PjGlyph name="plus" color={c.link} width={2.2} />
               </View>
-              <Text style={{ color: accent, fontSize: 15.5, fontWeight: '500' }}>
+              <Text style={{ color: c.link, fontSize: 15.5, fontWeight: '500' }}>
                 {t('progetti.aggiungi_un_sotto')}
               </Text>
             </Pressable>
           )}
-        </ListCard>
+        </View>
       )}
 
       <RowDialogs
@@ -639,22 +813,29 @@ export function SubProjects(p: {
             alignItems: 'center',
             gap: 12,
             marginTop: 10,
-            paddingVertical: 10,
-            paddingHorizontal: 14,
-            borderRadius: 14,
-            backgroundColor: th.surface2,
+            marginHorizontal: 16,
+            minHeight: 48,
+            paddingLeft: 18,
+            paddingRight: 8,
+            borderRadius: 24,
+            backgroundColor: c.btn,
           }}
         >
-          <Text style={{ color: th.text, fontSize: 14, flex: 1 }}>{notice.text}</Text>
-          <TextButton
+          <Text style={{ flex: 1, color: c.t, fontSize: 14.5 }}>{notice.text}</Text>
+          <Pressable
             testID="sub-notice-undo"
-            label={t('progetti.nota_annulla')}
+            accessibilityRole="button"
             onPress={notice.undo}
-          />
+            style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10 }}
+          >
+            <Text style={{ color: c.link, fontSize: 14.5, fontWeight: '700' }}>
+              {t('progetti.nota_annulla')}
+            </Text>
+          </Pressable>
         </View>
       ) : null}
 
-      {selecting ? <View style={{ height: 84 }} /> : null}
+      {selecting ? <View style={{ height: 110 }} /> : null}
       <BulkDialogs
         repo={p.repo}
         all={p.all}
@@ -677,33 +858,154 @@ export function SubProjects(p: {
   );
 }
 
-/** I tasti piccoli accanto al titoletto (.pr-lab-btn): 32 per 32, accesi con una tinta leggera dell'accento. */
-const labTool = (on: string | null) => ({
-  width: 32,
-  height: 32,
-  borderRadius: 10,
-  alignItems: 'center' as const,
-  justifyContent: 'center' as const,
-  backgroundColor: on ? `${on}22` : 'transparent',
-});
+const tool: ViewStyle = {
+  width: 36,
+  height: 36,
+  borderRadius: 18,
+  alignItems: 'center',
+  justifyContent: 'center',
+};
 
-/** Una scheda della griglia (pr-grid-card del sito): pallino col colore, nome, scadenza, barra dei sotto-progetti fatti, tempo. */
-function GridCard(p: { kid: Project; all: Project[]; secs: number; onOpen: () => void }) {
-  const th = useTheme();
+const addInk = (color: string, c: Pj) =>
+  c.dark ? mix(color, '#ffffff', 0.75) : mix(color, '#000000', 0.82);
+
+/** The lines next to something added at the end of the branch of the row `i` (or of one of its fathers), at that depth. */
+function fathersOf(rows: TreeRow[], i: number, depth: number): ThreadLine[] {
+  const out: ThreadLine[] = [];
+  let want = depth - 1;
+  for (let k = i; k >= 0 && want >= 0; k--) {
+    if (rows[k]!.depth !== want) continue;
+    out.unshift({ level: want, father: k, through: want < depth - 1 });
+    want--;
+  }
+  return out;
+}
+
+/** The thread next to a row: the lines that pass by, and the elbow that goes into it. */
+function Thread({
+  lines,
+  depth,
+  short,
+  colorOf,
+}: {
+  lines: ThreadLine[];
+  depth: number;
+  /** the row has its own arrow: the elbow stops before it */
+  short?: boolean;
+  colorOf: (l: ThreadLine) => string;
+}) {
+  return (
+    <>
+      {lines.map((l) => (
+        <Fragment key={l.level}>
+          {l.through ? (
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                left: l.level * STEP + 17,
+                top: 0,
+                bottom: 0,
+                width: 2,
+                backgroundColor: colorOf(l),
+              }}
+            />
+          ) : null}
+          {l.level === depth - 1 ? (
+            <View
+              pointerEvents="none"
+              testID="thread-elbow"
+              style={{
+                position: 'absolute',
+                left: l.level * STEP + 17,
+                top: -1,
+                bottom: '50%',
+                marginBottom: -1,
+                width: short ? 18 : 50,
+                borderLeftWidth: 2,
+                borderBottomWidth: 2,
+                borderBottomLeftRadius: 11,
+                borderColor: colorOf(l),
+              }}
+            />
+          ) : null}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/** The time that is running in this project, in the place of its timer. */
+function RunningPill(p: {
+  session: Session;
+  color: string;
+  c: Pj;
+  testID: string;
+  onPress: () => void;
+}) {
   const { t } = useTranslation();
-  const k = p.kid;
+  const now = useTicker(true, () => {}, 500);
+  return (
+    <Pressable
+      testID={p.testID}
+      accessibilityRole="button"
+      accessibilityLabel={t('progetti.in_corso')}
+      hitSlop={8}
+      onPress={p.onPress}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        height: 28,
+        paddingHorizontal: 10,
+        borderRadius: 14,
+        backgroundColor: tint(p.color)[p.c.dark ? 'dark' : 'light'],
+      }}
+    >
+      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: p.color }} />
+      <Text
+        style={{
+          color: p.c.dark ? mix(p.color, '#ffffff', 0.75) : tint(p.color).ink,
+          fontSize: 13,
+          fontWeight: '700',
+          fontVariant: ['tabular-nums'],
+        }}
+      >
+        {clock(remainingSeconds(p.session, now) ?? elapsedSeconds(p.session, now))}
+      </Text>
+    </Pressable>
+  );
+}
+
+/** A card of the grid: the point, the name, the dates, how many are done, the time. */
+function GridCard(p: {
+  kid: Project;
+  all: Project[];
+  c: Pj;
+  secs: number;
+  deck?: string;
+  showTags: boolean;
+  onOpen: () => void;
+}) {
+  const { t } = useTranslation();
+  const { kid: k, c } = p;
   const today = localToday();
   const children = p.all.filter((x) => x.parent_uuid === k.uuid);
   const total = children.length;
   const done = children.filter((x) => x.status === 'completed').length;
   const closed = k.status === 'completed';
-  const dates = [
-    k.due_date ? t('progetti.meta_scadenza', { d: shortDate(k.due_date, t, today) }) : null,
-    k.target_date ? t('progetti.meta_obiettivo', { d: shortDate(k.target_date, t, today) }) : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
+  const sub = p.showTags
+    ? [
+        k.due_date ? t('progetti.meta_scadenza', { d: shortDate(k.due_date, t, today) }) : null,
+        k.target_date
+          ? t('progetti.meta_obiettivo', { d: shortDate(k.target_date, t, today) })
+          : null,
+        p.deck ?? null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
+  const small = { color: c.t3, fontSize: 12, fontVariant: ['tabular-nums' as const] };
   return (
     <Pressable
       testID={`kid-${k.uuid}`}
@@ -711,16 +1013,16 @@ function GridCard(p: { kid: Project; all: Project[]; secs: number; onOpen: () =>
       accessibilityLabel={k.name}
       onPress={p.onOpen}
       style={({ pressed }) => ({
-        flexBasis: '47%',
+        flexBasis: '46%',
         flexGrow: 1,
+        maxWidth: '49%',
         minHeight: 124,
-        padding: 14,
-        gap: 6,
-        borderRadius: 16,
-        backgroundColor: th.surface,
-        borderWidth: 0.5,
-        borderColor: th.hairline,
-        transform: [{ scale: pressed ? 0.97 : 1 }],
+        paddingTop: 13,
+        paddingHorizontal: 14,
+        paddingBottom: 12,
+        borderRadius: 24,
+        backgroundColor: c.box,
+        transform: [{ scale: pressed ? 0.96 : 1 }],
       })}
     >
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', minHeight: 20 }}>
@@ -728,52 +1030,52 @@ function GridCard(p: { kid: Project; all: Project[]; secs: number; onOpen: () =>
           style={{
             width: 10,
             height: 10,
-            borderRadius: 5,
             marginTop: 5,
+            borderRadius: 5,
             backgroundColor: closed ? 'transparent' : k.color,
             borderWidth: closed ? 2 : 0,
             borderColor: k.color,
           }}
         />
-        {k.notes ? <Text style={{ color: th.text3, fontSize: 12 }}>📝</Text> : null}
+        {k.notes ? <PjGlyph name="note" color={c.t3} size={13} width={2} /> : null}
       </View>
       <Text
         numberOfLines={2}
         style={{
-          color: closed ? th.text3 : th.text,
+          paddingTop: 4,
+          color: closed ? c.t3 : c.t,
           fontSize: 15,
+          lineHeight: 19,
           fontWeight: '600',
-          textDecorationLine: closed ? 'line-through' : 'none',
         }}
       >
         {k.name}
       </Text>
-      {dates ? (
-        <Text numberOfLines={2} style={{ color: th.text2, fontSize: 12 }}>
-          {dates}
+      {sub ? (
+        <Text numberOfLines={2} style={{ paddingTop: 4, color: c.t3, fontSize: 12 }}>
+          {sub}
         </Text>
       ) : null}
       <View style={{ flex: 1 }} />
       {total > 0 ? (
         <View
           testID={`kid-bar-${k.uuid}`}
-          style={{ height: 4, borderRadius: 2, backgroundColor: th.surface2, overflow: 'hidden' }}
+          style={{ height: 4, marginTop: 7, borderRadius: 2, backgroundColor: c.row }}
         >
           <View
             style={{
               height: 4,
+              borderRadius: 2,
               width: `${Math.round((done * 100) / total)}%`,
               backgroundColor: k.color,
             }}
           />
         </View>
       ) : null}
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Text style={{ color: th.text2, fontSize: 12 }}>{p.secs ? human(p.secs) : '–'}</Text>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: 7 }}>
+        <Text style={small}>{durationShort(p.secs) || '–'}</Text>
         {total > 0 ? (
-          <Text style={{ color: th.text2, fontSize: 12 }}>
-            {t('progetti.n_di_m', { n: done, m: total })}
-          </Text>
+          <Text style={small}>{t('progetti.n_di_m', { n: done, m: total })}</Text>
         ) : null}
       </View>
     </Pressable>
