@@ -139,6 +139,16 @@ const NONE: ReadonlySet<number> = new Set();
 /** The ink as it is while a pen is being dragged: the hours not saved yet. */
 export type InkDraft = ReadonlyMap<string, number>;
 
+/** A date as it is written on the calendar. */
+export interface FlagTitle {
+  title: string;
+  high: boolean;
+  /** it is not of a project yet */
+  alone: boolean;
+  /** how many dates there are on that day */
+  n: number;
+}
+
 export class CalModel {
   readonly today: number;
   readonly pens = new Map<string, Pen>();
@@ -405,6 +415,28 @@ export class CalModel {
       if (mine && !(e.project && mine.has(e.project))) continue;
       const from = N(e.from);
       for (let d = from; d <= N(e.to) && d < from + 60; d++) put(d, e.high ? 2 : 1);
+    }
+    return out;
+  }
+  /** What is written on the flag of a day: its most important date (one without a project comes first), and how many
+   * there are. A long one is only on its first day. */
+  titles(id: string | null): Map<number, FlagTitle> {
+    const out = new Map<number, FlagTitle>();
+    const mine = id ? new Set(this.branch(id)) : null;
+    const put = (d: number, title: string, high: boolean, alone = false) => {
+      const x = out.get(d);
+      const stays = x && (x.high === high ? x.alone || !alone : x.high);
+      out.set(d, { ...(stays ? x : { title, high, alone }), n: (x?.n ?? 0) + 1 });
+    };
+    for (const e of this.data.events) {
+      const of = e.project && this.pens.has(e.project) ? e.project : null;
+      if (mine && !(of && mine.has(of))) continue;
+      put(N(e.from), e.title, e.high, !of && N(e.to) >= this.today);
+    }
+    for (const p of this.pens.values()) {
+      if (mine && !mine.has(p.id)) continue;
+      if (p.due !== null) put(p.due, p.name, true);
+      if (p.target !== null) put(p.target, p.name, false);
     }
     return out;
   }

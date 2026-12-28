@@ -335,9 +335,10 @@ describe('the calendar of the projects', () => {
     await press('cal-sheet-done');
     const [e] = planner.eventsInRange(day(20), day(20));
     expect(e).toMatchObject({ title: 'Exam', importance: 'highest' });
-    // it is on the timeline too
+    // it is written on its flag, and on the timeline too
+    expect(screen.getByTestId('cal-title-alone')).toHaveTextContent('Exam');
     await press('cal-open-timeline');
-    expect(screen.getByText('Exam')).toBeTruthy();
+    expect(screen.getAllByText('Exam')).toHaveLength(2);
   });
 
   test('a day that has dates shows them under the date pen; one is linked with the selector, and stays linked', async () => {
@@ -355,7 +356,7 @@ describe('the calendar of the projects', () => {
     mockParams = { view: 'cal' };
     await render(tree(<ProjectsScreen />));
     // not of a project yet: the flag on the calendar is empty
-    expect(screen.getAllByTestId('cal-flag-alone')).toHaveLength(1);
+    expect(screen.getAllByTestId('cal-title-alone')).toHaveLength(1);
     await press('cal-pen-*date');
     await tapDay(20);
     expect(screen.getByText("Comunicazioni's EXAM")).toBeTruthy();
@@ -375,7 +376,7 @@ describe('the calendar of the projects', () => {
     expect(screen.queryByText('Link a project')).toBeNull();
     await fireEvent.changeText(screen.getByTestId('cal-date-title'), 'Hand in the lab');
     await press('cal-sheet-done');
-    expect(screen.queryByTestId('cal-flag-alone')).toBeTruthy();
+    expect(screen.getByTestId('cal-title-alone')).toHaveTextContent('Hand in the lab');
     expect(stored().sort()).toEqual(["Comunicazioni's EXAM", 'Hand in the lab']);
     const linked = planner.eventsInRange(day(20), day(20)).find((e) => e.uuid === id);
     expect(linked).toMatchObject({ projectUuid: p, importance: 'highest' });

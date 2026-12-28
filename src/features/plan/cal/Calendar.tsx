@@ -466,7 +466,10 @@ export function Calendar({
       tall - Math.min(above + (v === 1 ? DAYS_H : 0), 380) - (v === 1 ? 332 : 262) + low,
     );
   const room = roomFor(view);
-  const roll = useMemo(() => layRoll(W, view, first, room), [W, view, first, room]);
+  // the lines with a date leave room for its flag: the roll changes only when these days do
+  const datedKey = useMemo(() => [...model.titles(root).keys()].sort().join(), [model, root]);
+  const dated = useMemo(() => new Set(datedKey ? datedKey.split(',').map(Number) : []), [datedKey]);
+  const roll = useMemo(() => layRoll(W, view, first, room, dated), [W, view, first, room, dated]);
   /** the page is here when the name of the month gets to the top, and stays there */
   const stick = Math.max(0, nameAt - insets.top);
   const roof = insets.top + TITLE_H + (view === 1 ? DAYS_H : 0);
@@ -508,7 +511,7 @@ export function Calendar({
     const same = v === view;
     const inside = same && m >= first && m < first + ROLL - 2 * v;
     const start = inside ? first : same && m < first ? m : rollFrom(v, m, thisMonth);
-    const next = inside ? roll : layRoll(W, v, start, roomFor(v));
+    const next = inside ? roll : layRoll(W, v, start, roomFor(v), dated);
     const at = placeOf(next, m);
     const y = at ? Math.round(stick + at) : 0;
     const far = Math.abs(m - month) > 3 * v;

@@ -17,9 +17,11 @@ import {
   rollFrom,
   scrollFor,
   strokePath,
+  titleLines,
 } from '../calGrid';
 import { strokeOf } from '../cal/strokeOf';
 import {
+  dow,
   CalModel,
   firstOf,
   hm,
@@ -188,6 +190,36 @@ describe('where everything goes', () => {
     expect(dayAt(quads, -5, 10)).toBeNull();
     const q = quads[quads.length - 1]!;
     expect(monthAt(quads, q.x + 10, q.y + 10)).toBe(q.month);
+  });
+
+  it('the line of a date leaves room for its flag, and that room is of its day', () => {
+    const plain = layRoll(350, 1, MARCH, 420).lines[0]!;
+    const roll = layRoll(350, 1, MARCH, 420, new Set([D(13), D(14)]));
+    const l = roll.lines[0]!;
+    const q = l.quads[0]!;
+    const row = Math.floor((12 + dow(D(1))) / 7);
+    expect(q.down!.slice(0, row).every((x) => x === 0)).toBe(true);
+    expect(q.down![row]).toBeGreaterThanOrEqual(18);
+    expect(q.down![q.rows - 1]).toBe(q.down![row]);
+    expect(l.h - q.rows * q.h).toBeCloseTo(q.down![row]!);
+    expect(plain.quads[0]!.down).toBeUndefined();
+    const x = (dow(D(13)) + 0.5) * q.w;
+    const start = q.y + row * q.h;
+    expect(dayAt(l.quads, x, start + 2)).toBe(D(13)); // the flag
+    expect(dayAt(l.quads, x, start + q.down![row]! + 5)).toBe(D(13)); // the number
+    expect(dayAt(l.quads, x, start - 2)).toBe(D(6));
+    // the other views have small flags, and no room
+    expect(layRoll(350, 2, MARCH, 420, new Set([D(13)])).lines[0]!.quads[0]!.down).toBeUndefined();
+  });
+
+  it('a title is in two lines at most, and a long word is cut by itself', () => {
+    expect(titleLines('Orale', 4.7)).toEqual(['Orale']);
+    expect(titleLines('Piazza EXAM', 4.7)).toEqual(['Piazza', 'EXAM']);
+    expect(titleLines('TOL - Test', 4.7)).toEqual(['TOL -', 'Test']);
+    const [a, b] = titleLines('Comunicazioni EXAM', 4.7);
+    expect(a).toMatch(/^Comuni?…$/);
+    expect(b).toBe('EXAM');
+    expect(titleLines('Orale di Fisica con il professore', 4.7)).toHaveLength(2);
   });
 
   it('a stroke is always the same for the same place, and different from the next', () => {

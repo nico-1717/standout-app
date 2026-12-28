@@ -214,6 +214,7 @@ export function ForMeWindow({ top }: { top: boolean }) {
         words={words}
         c={look}
         extra={fresh}
+        small
       />
       <View
         style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 4, marginTop: 12 }}

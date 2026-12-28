@@ -12,10 +12,12 @@ import {
   boardHeight,
   dayAt,
   drawLayers,
+  flagTop,
   linesNear,
   MOON,
   monthAt,
   restStrokes,
+  rowY,
   strokeHeight,
   type MonthsSeen,
   type Quad,
@@ -23,8 +25,8 @@ import {
   type RollLine,
   type Tool,
 } from '../calGrid';
-import { dow, firstOf, lengthOf, type CalModel } from '../calModel';
-import { Flag, useCl, type Cl } from './look';
+import { dow, firstOf, lengthOf, type CalModel, type FlagTitle } from '../calModel';
+import { Flag, TitleFlag, useCl, type Cl } from './look';
 import { strokeOf, type StrokeDraft } from './strokeOf';
 import type { CalWords } from './words';
 
@@ -33,6 +35,7 @@ const NUMBER: Record<MonthsSeen, number> = { 1: 16, 2: 14.5, 4: 11.5, 12: 7.5 };
 const FLAG: Record<MonthsSeen, number> = { 1: 19, 2: 16, 4: 9, 12: 6 };
 
 const NOBODY: ReadonlySet<number> = new Set();
+const NO_TITLES: ReadonlyMap<number, FlagTitle> = new Map();
 
 /** One number: it is drawn again only when it lights up. */
 const DayNumber = memo(function DayNumber(p: {
@@ -97,6 +100,7 @@ export function MonthsDrawn({
   c,
   draft,
   extra,
+  small,
 }: {
   model: CalModel;
   quads: Quad[];
@@ -107,6 +111,8 @@ export function MonthsDrawn({
   /** the stroke being made */
   draft?: StrokeDraft | null;
   extra?: ReadonlyMap<string, ReadonlySet<number>>;
+  /** a preview: the flags stay small */
+  small?: boolean;
 }) {
   const a = firstOf(quads[0]!.month);
   const b = firstOf(quads[quads.length - 1]!.month + 1) - 1;
@@ -133,7 +139,13 @@ export function MonthsDrawn({
   }, [model, quads, sel, stroke, draft?.add, rest, extra, a, b, c.dark, c.bg]);
   const flags = useMemo(() => model.flags(sel), [model, sel]);
   const alone = useMemo(() => (sel ? NOBODY : model.alone()), [model, sel]);
-  const rests = useMemo(() => restStrokes(quads, view, rest, flags), [quads, view, rest, flags]);
+  /** one month at a time: the dates are flags with their title */
+  const wide = view === 1 && !small;
+  const titles = useMemo(() => (wide ? model.titles(sel) : NO_TITLES), [model, sel, wide]);
+  const rests = useMemo(
+    () => restStrokes(quads, view, rest, flags, titles),
+    [quads, view, rest, flags, titles],
+  );
   const cut = useId();
   const height = boardHeight(quads);
   const width = Math.max(...quads.map((q) => q.x + q.w * 7));
@@ -223,7 +235,7 @@ export function MonthsDrawn({
         const cells = Array.from({ length: L - start }, (_, k) => k + start);
         const at = (i: number) => ({
           x: q.x + ((i + off) % 7) * q.w,
-          y: q.y + Math.floor((i + off) / 7) * q.h,
+          y: rowY(q, Math.floor((i + off) / 7)),
         });
         return (
           <View key={q.month} style={{ position: 'absolute', left: 0, top: 0 }}>
@@ -254,7 +266,8 @@ export function MonthsDrawn({
                 <DayNumber
                   key={i}
                   n={i < 0 ? words.number(d) : i + 1}
-                  {...at(i)}
+                  x={at(i).x}
+                  y={at(i).y + (i >= 0 && titles.has(d) ? 2 : 0)}
                   w={q.w}
                   h={h}
                   size={NUMBER[view]}
@@ -271,6 +284,16 @@ export function MonthsDrawn({
               const f = i >= 0 ? flags.get(first + i) : undefined;
               if (!f) return null;
               const p = at(i);
+              const title = titles.get(first + i);
+              if (title)
+                return (
+                  <View
+                    key={i}
+                    style={{ position: 'absolute', left: p.x + 1, top: p.y + flagTop(q) }}
+                  >
+                    <TitleFlag of={title} w={q.w} />
+                  </View>
+                );
               const lost = alone.has(first + i);
               const size = lost && view < 4 ? z + 3 : z;
               return (

@@ -19,6 +19,18 @@ export interface Quad {
   title: number;
   /** it comes under another month: the days before its first are already there */
   later?: boolean;
+  /** one month at a time: how much lower each line of days is, to leave room for the flags with a title over it */
+  down?: number[];
+}
+
+/** where a line of days starts */
+export const rowY = (q: Quad, r: number) => q.y + r * q.h + (q.down?.[r] ?? 0);
+const quadEnd = (q: Quad) => rowY(q, q.rows - 1) + q.h;
+/** the line under a point: the room of a flag is of its day */
+function rowAt(q: Quad, y: number): number {
+  if (y < q.y) return -1;
+  for (let r = 0; r < q.rows; r++) if (y < rowY(q, r) + q.h) return r;
+  return -1;
 }
 
 export const rowsOf = (m: number) => Math.ceil((dow(firstOf(m)) + lengthOf(m)) / 7);
@@ -64,9 +76,54 @@ export function layMonths(
   }));
 }
 
-export const boardHeight = (quads: Quad[]) => Math.max(...quads.map((q) => q.y + q.rows * q.h));
+const NONE: ReadonlySet<number> = new Set();
+
+export const boardHeight = (quads: Quad[]) => Math.max(...quads.map(quadEnd));
 /** how high a stroke is */
 export const strokeHeight = (q: Quad) => Math.round(q.h * 0.64);
+
+/* ---------------- the flags with a title ---------------- */
+
+/** how much a flag goes into the line of its day */
+const flagIn = (q: Quad) => Math.min(6, (strokeHeight(q) - 16) / 2 - 1);
+/** the top of a flag, from where the line of its day starts */
+export const flagTop = (q: Quad) => flagIn(q) - 30;
+/** how high a flag is drawn, pole and all */
+export const FLAG_H = 36;
+
+/** How wide some bold words are, about, in ems. */
+function wide(s: string): number {
+  let n = 0;
+  for (const c of s)
+    n += /[iIlj.,:;'|! ]/.test(c)
+      ? 0.31
+      : /[ftr\-()/1]/.test(c)
+        ? 0.43
+        : /[mwMW@%]/.test(c)
+          ? 0.9
+          : /[A-Z0-9]/.test(c)
+            ? 0.68
+            : 0.59;
+  return n;
+}
+/**
+ * A title in two lines at most, `room` ems wide: a word that is too long is cut by itself, so that the next one can be read
+ * («Comuni…», «EXAM»).
+ */
+export function titleLines(title: string, room: number): string[] {
+  const words = title.trim().split(/\s+/);
+  const cut = (x: string) => {
+    if (wide(x) <= room) return x;
+    const l = Array.from(x);
+    while (l.length > 1 && wide(l.join('')) + 0.75 > room) l.pop();
+    return `${l.join('').replace(/[\s,.:;-]+$/, '')}…`;
+  };
+  let a = words.shift()!;
+  while (words.length && wide(`${a} ${words[0]}`) <= room) a += ` ${words.shift()}`;
+  // a dash alone does not open the second line
+  if (words.length && !/[^\s\-–—:,.]/.test(words[0]!)) words.shift();
+  return [cut(a), ...(words.length ? [cut(words.join(' '))] : [])];
+}
 
 /* ---------------- the months one under the other ---------------- */
 
@@ -101,10 +158,26 @@ export interface Roll {
  * Five years of months one under the other, from `first` (rotolo() on the website). The lines of days are all as high: as much as it
  * takes for the first month to be seen whole under what is at the top of the page.
  */
-export function layRoll(W: number, view: MonthsSeen, first: number, room: number): Roll {
+export function layRoll(
+  W: number,
+  view: MonthsSeen,
+  first: number,
+  room: number,
+  /** the days with a date: with one month at a time their line leaves room for the flag */
+  dated: ReadonlySet<number> = NONE,
+): Roll {
+  /** the lines of a month with a date */
+  const withDates = (m: number) => {
+    const out = new Set<number>();
+    const p = firstOf(m);
+    if (view === 1)
+      for (let i = 0; i < lengthOf(m); i++)
+        if (dated.has(p + i)) out.add(Math.floor((i + dow(p)) / 7));
+    return out;
+  };
   const fixed =
     view === 1
-      ? Math.max(40, Math.min(62, room / Math.max(5, rowsOf(first))))
+      ? Math.max(40, Math.min(62, (room - 18 * withDates(first).size) / Math.max(5, rowsOf(first))))
       : view === 2
         ? layMonths(W, 2, first, room)[0]!.h
         : undefined;
@@ -112,6 +185,15 @@ export function layRoll(W: number, view: MonthsSeen, first: number, room: number
   let y = 0;
   for (let m = first; m < first + ROLL; m += view) {
     const quads = layMonths(W, view, m, room, fixed);
+    const lower = withDates(m);
+    if (lower.size) {
+      const q = quads[0]!;
+      let down = 0;
+      q.down = Array.from({ length: q.rows }, (_, r) => {
+        if (lower.has(r)) down += 24 - flagIn(q);
+        return down;
+      });
+    }
     const name = m > first && (view === 1 || view === 12);
     if (name) y += NAME_H;
     const tops = [...new Set(quads.map((q) => q.y - SMALL[view]))];
@@ -175,7 +257,7 @@ export function rollFrom(view: MonthsSeen, month: number, today: number): number
 export function dayAt(quads: Quad[], x: number, y: number): number | null {
   for (const q of quads) {
     const c = Math.floor((x - q.x) / q.w);
-    const r = Math.floor((y - q.y) / q.h);
+    const r = rowAt(q, y);
     const d = r * 7 + c - dow(firstOf(q.month));
     if (c >= 0 && c < 7 && r >= 0 && r < q.rows && d >= 0 && d < lengthOf(q.month))
       return firstOf(q.month) + d;
@@ -256,6 +338,8 @@ export function restStrokes(
   view: MonthsSeen,
   rest: ReadonlySet<number>,
   flagged: { has: (d: number) => boolean },
+  /** the days with a flag as wide as the day: there the moon goes at the bottom */
+  titled: { has: (d: number) => boolean } = NONE,
 ): RestStroke[] {
   if (!rest.size) return [];
   const gap = view === 12 ? 4 : view === 4 ? 5 : 7;
@@ -263,7 +347,7 @@ export function restStrokes(
   return quads.flatMap((q) =>
     runs(rest, q).map(([r, c, n]) => {
       const g = q.w > 30 ? 2.5 : 1.2;
-      const at = { x: q.x + c * q.w + g, y: q.y + r * q.h + 1 };
+      const at = { x: q.x + c * q.w + g, y: rowY(q, r) + 1 };
       const W = n * q.w - 2 * g;
       const h = strokeHeight(q);
       const lines: string[] = [];
@@ -279,8 +363,8 @@ export function restStrokes(
         thick: gap * 0.34,
         moon: z
           ? {
-              x: at.x + W - z - (flagged.has(last) ? z + 2 : 0),
-              y: at.y - z * 0.36,
+              x: at.x + W - z - (flagged.has(last) && !titled.has(last) ? z + 2 : 0),
+              y: at.y + (titled.has(last) ? h - z * 0.8 : -z * 0.36),
               size: z,
             }
           : null,
@@ -334,7 +418,7 @@ export function drawLayers(
         strokes.push({
           d: strokePath(n * q.w - 2 * g, h, r * 7 + c + n * 31 + q.month, {
             x: q.x + c * q.w + g,
-            y: q.y + r * q.h + 1,
+            y: rowY(q, r) + 1,
           }),
           color,
           edge: strokeEdge(h),
@@ -358,7 +442,7 @@ export function drawLayers(
           if (top + sp <= q.h)
             thin.push({
               x: q.x + c * q.w + g,
-              y: q.y + r * q.h + top,
+              y: rowY(q, r) + top,
               w: n * q.w - 2 * g,
               h: sp,
               color,
