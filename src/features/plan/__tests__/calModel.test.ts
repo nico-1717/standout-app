@@ -13,6 +13,8 @@ import {
   linesNear,
   monthAt,
   monthAtTop,
+  partsOf,
+  partStroke,
   placeOf,
   repeatMarks,
   restStrokes,
@@ -596,5 +598,41 @@ describe('the hours of the highlighted days', () => {
     // they stand on the same line as the strokes
     const of = (s: (typeof steps)[number]) => s.y + s.h - strokeHeight(quads[0]!) - 1;
     expect(of(steps[0]!)).toBeCloseTo(of(steps[1]!), 5);
+  });
+});
+
+describe('the parts of a project on the calendar', () => {
+  it('each day has the colour of the part that is used the most, a shared day has two', () => {
+    const x = setup();
+    x.mark(x.reti, [D(5), D(6)]);
+    x.mark(x.basi, [D(6), D(7)]);
+    x.mark(x.polimi, [D(8)]);
+    const m = x.model();
+    const days = (id: string) => m.highlighted(id);
+    expect(partsOf(m, x.polimi, D(5), 4, days)).toEqual([
+      { from: 0, id: x.reti },
+      { from: 1.5, id: x.basi },
+      { from: 3, id: x.polimi },
+    ]);
+    // English has no parts: it is itself
+    x.mark(x.english, [D(5)]);
+    const n = x.model();
+    expect(partsOf(n, x.english, D(5), 1, (id) => n.highlighted(id))).toEqual([
+      { from: 0, id: x.english },
+    ]);
+  });
+
+  it('the corner is turned with the colour of the project', () => {
+    const parts = [
+      { x: 0, color: '#111111' },
+      { x: 70, color: '#222222' },
+    ];
+    const plain = partStroke(100, 36, 3, { x: 0, y: 0 }, parts, null);
+    expect(plain.map((s) => s.color)).toEqual(['#111111', '#222222']);
+    expect(plain[0]!.d).toBe(strokePath(100, 36, 3));
+    const turned = partStroke(100, 36, 3, { x: 0, y: 0 }, parts, '#0A84FF');
+    expect(turned.at(-1)!.color).toBe('#0A84FF');
+    expect(turned.filter((s) => s.line)).toHaveLength(2);
+    expect(turned[0]!.d).not.toBe(plain[0]!.d);
   });
 });

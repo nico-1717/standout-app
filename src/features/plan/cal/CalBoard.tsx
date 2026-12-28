@@ -241,8 +241,9 @@ export function MonthsDrawn({
           <Path
             key={i}
             d={s.d}
-            fill={s.color}
+            fill={s.line ? 'none' : s.color}
             stroke={s.color}
+            strokeOpacity={s.line ?? 1}
             strokeWidth={s.edge}
             strokeLinejoin="round"
           />

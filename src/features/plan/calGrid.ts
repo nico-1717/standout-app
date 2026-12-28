@@ -311,6 +311,23 @@ function dice(seed: number) {
   };
 }
 
+type Point = [x: number, y: number];
+/** The two long sides of a stroke: the upper one from the left, the lower one from the right. */
+function strokeSides(W: number, h: number, seed: number): { up: Point[]; down: Point[] } {
+  const k = Math.max(3, Math.round(W / 26));
+  const j = dice(seed);
+  const z = h / 34;
+  const sl = 7 * z;
+  const up: Point[] = [];
+  const down: Point[] = [];
+  for (let i = 0; i <= k; i++) up.push([sl + ((W - sl - 2) * i) / k, 1.5 + (j() / 2 + 0.5) * z]);
+  for (let i = 0; i <= k; i++)
+    down.push([(W - sl - 1) * (1 - i / k) + 1, h - 1.5 + (j() / 2 - 0.5) * z]);
+  return { up, down };
+}
+const closed = (p: Point[], at: { x: number; y: number }) =>
+  `M${p.map(([x, y]) => `${(at.x + x).toFixed(1)} ${(at.y + y).toFixed(1)}`).join('L')}Z`;
+
 /** A highlighter stroke: the sides are a little slanted and moved, as if by hand. */
 export function strokePath(
   W: number,
@@ -318,15 +335,81 @@ export function strokePath(
   seed: number,
   at: { x: number; y: number } = { x: 0, y: 0 },
 ): string {
-  const k = Math.max(3, Math.round(W / 26));
-  const j = dice(seed);
-  const z = h / 34;
-  const sl = 7 * z;
-  const p: string[] = [];
-  const put = (x: number, y: number) => p.push(`${(at.x + x).toFixed(1)} ${(at.y + y).toFixed(1)}`);
-  for (let i = 0; i <= k; i++) put(sl + ((W - sl - 2) * i) / k, 1.5 + (j() / 2 + 0.5) * z);
-  for (let i = 0; i <= k; i++) put((W - sl - 1) * (1 - i / k) + 1, h - 1.5 + (j() / 2 - 0.5) * z);
-  return `M${p.join('L')}Z`;
+  const { up, down } = strokeSides(W, h, seed);
+  return closed([...up, ...down], at);
+}
+
+/** How high a side is at that point. */
+function heightAt(side: Point[], x: number): number {
+  for (let i = 1; i < side.length; i++) {
+    const a = side[i - 1]!;
+    const b = side[i]!;
+    if ((a[0] - x) * (b[0] - x) <= 0)
+      return a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0] || 1);
+  }
+  return side[side.length - 1]![1];
+}
+
+/**
+ * A stroke of more colours, one after the other from its x on. `corner` = the lower left corner is turned and under it there is this
+ * colour: the project they are part of. (colorata() on the website)
+ */
+export function partStroke(
+  W: number,
+  h: number,
+  seed: number,
+  at: { x: number; y: number },
+  parts: { x: number; color: string }[],
+  corner: string | null,
+): Stroke[] {
+  const { up, down } = strokeSides(W, h, seed);
+  const sl = (7 * h) / 34;
+  const edge = strokeEdge(h);
+  const u = h / 36;
+  const f = 11 * u;
+  const a: Point = [f + 0.9, h + 0.6];
+  const b: Point = [f * 0.2 - 0.6, h - f - 0.9];
+  let low = down;
+  if (corner) {
+    // a little inside the fold: the edge of the stroke does the rest
+    const x = a[0] + 2.6 * u;
+    const y = b[1] - 1.8 * u;
+    low = [
+      ...down.filter((p) => p[0] > x),
+      [x, heightAt(down, x)],
+      [1 + ((sl - 1) * (h - 1.5 - y)) / (h - 3), y],
+    ];
+  }
+  const out: Stroke[] = [{ d: closed([...up, ...low], at), color: parts[0]!.color, edge }];
+  for (const p of parts.slice(1)) {
+    const s = p.x + 1 + sl / 2;
+    const g = p.x + 1 - sl / 2;
+    if (s >= W - 3) continue;
+    out.push({
+      d: closed(
+        [
+          [s, heightAt(up, s)],
+          ...up.filter((e) => e[0] > s),
+          ...down.filter((e) => e[0] > g),
+          [g, heightAt(down, g)],
+        ],
+        at,
+      ),
+      color: p.color,
+      edge,
+    });
+  }
+  if (corner) {
+    const n = (x: number, y: number) => `${(at.x + x).toFixed(1)} ${(at.y + y).toFixed(1)}`;
+    const t: Point = [f, h - f + 0.2];
+    const flap = (end: number) =>
+      `M${n(b[0], b[1])}Q${n(b[0] + 6 * u, b[1] - 0.6 * u)} ${n(t[0] - 1.6 * u, t[1])}Q${n(t[0], t[1])} ${n(t[0] + 0.1, t[1] + 1.8 * u)}Q${n(t[0] + 1.6 * u, a[1] - 6 * u)} ${n(a[0], end)}`;
+    // a soft shadow along the fold
+    for (const w of [3.6, 1.9])
+      out.push({ d: flap(h - 1.4), color: '#000000', edge: w * u, line: 0.2 });
+    out.push({ d: `${flap(a[1])}Z`, color: corner, edge: 0 });
+  }
+  return out;
 }
 export const strokeEdge = (h: number) => (h > 20 ? 3 : 1.6);
 
@@ -480,6 +563,8 @@ export interface Stroke {
   d: string;
   color: string;
   edge: number;
+  /** only a line, this strong */
+  line?: number;
 }
 export interface Thin {
   x: number;
@@ -508,6 +593,52 @@ export interface Layers {
  * The strokes of a page. With a pen taken: its days full, its brothers and the one above dim, its parts as thin lines. With none: the
  * main projects, the most important first, and who shares a day as a thin line.
  */
+/**
+ * The colours of a stroke: each day the part that takes the most time. If another one has at least a quarter, the day is shared by the
+ * two. `from` = the day it starts from, also in the middle of one. (partiDi() on the website)
+ */
+export function partsOf(
+  model: CalModel,
+  id: string,
+  first: number,
+  n: number,
+  days: (id: string) => ReadonlySet<number>,
+): { from: number; id: string }[] {
+  // the lowest ones highlighted that day, or itself
+  const inside = (x: string, d: number): string[] => {
+    const l = model.children(x).filter((k) => days(k).has(d));
+    return l.length ? l.flatMap((k) => inside(k, d)) : [x];
+  };
+  const out: { from: number; id: string }[] = [];
+  let before = '';
+  const put = (from: number, x: string) => {
+    if (before !== x) out.push({ from, id: x });
+    before = x;
+  };
+  for (let i = 0; i < n; i++) {
+    const l = inside(id, first + i);
+    if (l.length === 1) {
+      put(i, l[0]!);
+      continue;
+    }
+    const m = new Map(l.map((k) => [k, model.hoursOn(k, first + i)]));
+    l.sort((a, b) => m.get(b)! - m.get(a)!);
+    let a = l[0]!;
+    let b = l[1]!;
+    const all = m.get(a)! + m.get(b)!;
+    if (all && m.get(b)! < all / 4) {
+      put(i, a);
+      continue;
+    }
+    // who was there the day before comes first, who is there the day after last
+    if (b === before || (a !== before && i + 1 < n && inside(id, first + i + 1).includes(a)))
+      [a, b] = [b, a];
+    put(i, a);
+    put(i + (all ? Math.max(0.3, Math.min(0.7, m.get(a)! / all)) : 0.5), b);
+  }
+  return out;
+}
+
 /** A highlighted day as tall as its hours. */
 export interface Step {
   day: number;
@@ -680,7 +811,26 @@ export function drawLayers(
             const edge = strokeEdge(h);
             // a thin line of the page keeps it apart from the one behind
             if (i < ids.length - 1) strokes.push({ d, color: look.bg, edge: edge + dy * 0.6 });
-            strokes.push({ d, color: strokeColor(model.pen(ids[i]!).color), edge });
+            // the one on top has the colours of its parts, and its own in the turned corner
+            const top = ids[0]!;
+            const parts = i
+              ? []
+              : partsOf(model, top, firstOf(q.month) - dow(firstOf(q.month)) + r * 7 + c, n, days);
+            if (parts.some((p) => p.id !== top))
+              strokes.push(
+                ...partStroke(
+                  n * q.w - 2 * g - dx * (ids.length - 1),
+                  h,
+                  r * 7 + c + n * 31 + q.month,
+                  { x: q.x + c * q.w + g, y: rowY(q, r) + 1 },
+                  parts.map((p) => ({
+                    x: Math.max(0, p.from * q.w - g),
+                    color: strokeColor(model.pen(p.id).color),
+                  })),
+                  h >= 12 && parts[0]!.id !== top ? model.pen(top).color : null,
+                ),
+              );
+            else strokes.push({ d, color: strokeColor(model.pen(ids[i]!).color), edge });
           }
       }
     }

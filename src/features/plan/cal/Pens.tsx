@@ -20,11 +20,10 @@ import { RED, useCl, type Cl } from './look';
 
 /** the pen in hand comes out a little higher than the others */
 const ABOVE = 24;
-/** How high the pens' part is: they come out from behind the line at the bottom. */
-export const TRAY_H = 226;
+/** How high the pens' part is: they come up from the bar of the pages. */
+export const TRAY_H = 186;
 const PENS_H = 208;
-const BAR_H = 46;
-/** how long a pen is drawn: its end never comes out from behind the line at the bottom, even when it is up */
+/** how long a pen is drawn: its end is never seen, even when it is up */
 const LONG = 340;
 
 /** A pen as it is drawn, 52 wide: the tip, the cone, the body. */
@@ -216,7 +215,7 @@ function Pen({
 
 /**
  * The pens, from the bottom of the screen: the projects at the left (they scroll if they are many), the eraser, the date,
- * the rest and «for me» at the right. Below them, what one can do now.
+ * the rest and «for me» at the right.
  */
 export function Pens({
   model,
@@ -224,7 +223,6 @@ export function Pens({
   tool,
   width,
   low,
-  hint,
   onPick,
   onUndo,
 }: {
@@ -234,7 +232,6 @@ export function Pens({
   width: number;
   /** a low screen: the pens come out less (0…44) */
   low: number;
-  hint: string;
   onPick: (key: string) => void;
   /** null = no button (it is on the page) */
   onUndo: (() => void) | null;
@@ -302,8 +299,7 @@ export function Pens({
           left: 0,
           right: 0,
           top: -ABOVE,
-          // they end behind the line at the bottom
-          height: ABOVE + TRAY_H - low - 6 - BAR_H / 2,
+          height: ABOVE + TRAY_H - low,
           overflow: 'hidden',
         }}
       >
@@ -350,58 +346,42 @@ export function Pens({
         />
         {tray.tools.map((p) => pen(p.key, p))}
       </View>
-      <View
-        pointerEvents="box-none"
-        style={{
-          position: 'absolute',
-          left: 0,
-          right: 0,
-          bottom: 6,
-          minHeight: BAR_H,
-          flexDirection: 'row',
-          alignItems: 'center',
-          paddingLeft: 20,
-          paddingRight: onUndo ? 3 : 20,
-          borderRadius: BAR_H / 2,
-          backgroundColor: '#15171E',
-        }}
-      >
-        <Text
-          testID="cal-hint"
-          accessibilityLiveRegion="polite"
-          numberOfLines={2}
-          style={{ flex: 1, color: '#B4B4BC', fontSize: 12.5, lineHeight: 16, fontWeight: '500' }}
+      {/* they end just over the bar of the pages */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={[`${c.bg}00`, c.bg]}
+        style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 14 }}
+      />
+      {onUndo ? (
+        <Pressable
+          testID="cal-undo-bar"
+          accessibilityRole="button"
+          accessibilityLabel={t('cal.disfa')}
+          onPress={onUndo}
+          style={{
+            position: 'absolute',
+            right: 2,
+            top: -16,
+            width: 42,
+            height: 42,
+            borderRadius: 21,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: c.soft,
+          }}
         >
-          {hint}
-        </Text>
-        {onUndo ? (
-          <Pressable
-            testID="cal-undo-bar"
-            accessibilityRole="button"
-            accessibilityLabel={t('cal.disfa')}
-            onPress={onUndo}
-            style={{
-              width: 40,
-              height: 40,
-              borderRadius: 20,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: 'rgba(255,255,255,.12)',
-            }}
-          >
-            <Svg width={19} height={19} viewBox="0 0 24 24">
-              <Path
-                d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"
-                stroke="#fff"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                fill="none"
-              />
-            </Svg>
-          </Pressable>
-        ) : null}
-      </View>
+          <Svg width={19} height={19} viewBox="0 0 24 24">
+            <Path
+              d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"
+              stroke={c.t}
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
+          </Svg>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

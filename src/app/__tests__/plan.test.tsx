@@ -132,13 +132,11 @@ describe('the calendar of the projects', () => {
     mockParams = { view: 'cal' };
     await render(tree(<ProjectsScreen />));
     expect(screen.getByTestId('cal-month')).toHaveTextContent(/^March/);
-    expect(screen.getByText('Tap a pen to pick it up, or a day to look at it.')).toBeTruthy();
+    // no text under the pens: the space is for the months
+    expect(screen.queryByText('Tap a pen to pick it up, or a day to look at it.')).toBeNull();
 
     await press(`cal-pen-${p}`);
     expect(screen.getByTestId('cal-said')).toHaveTextContent(/Fisica\s+5h/);
-    expect(screen.getByTestId('cal-hint')).toHaveTextContent(
-      /Drag over the days to highlight Fisica/,
-    );
     await stroke(5, 8);
     expect(plan.painted(day(1)).get(p)).toEqual(new Set([day(5), day(6), day(7), day(8)]));
     expect(total(plan, p)).toBe(300);

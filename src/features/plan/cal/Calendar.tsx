@@ -506,11 +506,11 @@ export function Calendar({
   const above = nameAt + TITLE_H;
   // the website's page is a little longer: there the bar of the pens has the menu in it
   const tall = screen + 26;
-  const low = Math.max(0, Math.min(44, Math.min(above + DAYS_H, 380) + 582 - tall));
+  const low = Math.max(0, Math.min(44, Math.min(above + DAYS_H, 380) + 542 - tall));
   const roomFor = (v: MonthsSeen) =>
     Math.max(
       v === 12 ? 420 : low || root ? 205 : 250,
-      tall - Math.min(above + (v === 1 ? DAYS_H : 0), 380) - (v === 1 ? 332 : 262) + low,
+      tall - Math.min(above + (v === 1 ? DAYS_H : 0), 380) - (v === 1 ? 292 : 222) + low,
     );
   const room = roomFor(view);
   // the lines with a date leave room for its flag: the roll changes only when these days do
@@ -683,20 +683,18 @@ export function Calendar({
 
   /* ---------------- the page ---------------- */
 
-  const hint =
-    view === 12
-      ? t('cal.m_anno')
-      : tool === 'pen' && pen
-        ? t('cal.m_penna', { n: pen.name })
-        : tool === 'eraser'
-          ? pen
-            ? t('cal.m_gomma', { n: pen.name })
-            : t('cal.m_gomma_tutti')
-          : tool === 'date'
-            ? t('cal.m_data')
-            : tool === 'rest'
-              ? t('cal.m_riposo')
-              : t('cal.m_niente');
+  /** with a tool in hand the line over the pens says what it does */
+  const inHand =
+    tool === 'eraser'
+      ? {
+          title: t('cal.gomma'),
+          sub: pen ? t('cal.m_gomma', { n: pen.name }) : t('cal.m_gomma_tutti'),
+        }
+      : tool === 'date'
+        ? { title: t('cal.data'), sub: t('cal.m_data') }
+        : tool === 'rest'
+          ? { title: t('cal.penna_riposo'), sub: t('cal.m_riposo') }
+          : null;
   const trayW = Math.min(W + 2 * 12, window.width);
   const last = month + view - 1;
   const year = yearOf(month);
@@ -709,7 +707,8 @@ export function Calendar({
           ? t('cal.da_a', { a: words.month(month, true), b: words.month(last, true) })
           : String(year);
   const nameRoom = W - 128 - 72 - 21;
-  const said = pencilText(model, pen, (k, v) => String(t(k as 'cal.oggi', v as never)));
+  const said: ReturnType<typeof pencilText> =
+    inHand ?? pencilText(model, pen, (k, v) => String(t(k as 'cal.oggi', v as never)));
   const spare = model.spare();
   const all = model.allTime();
 
@@ -759,7 +758,7 @@ export function Calendar({
             testID="cal-said"
             numberOfLines={2}
             style={{
-              color: pen ? wordColor(pen.color, c.dark) : said.bad ? c.no : c.yes,
+              color: inHand ? c.t : pen ? wordColor(pen.color, c.dark) : said.bad ? c.no : c.yes,
               fontSize: 16,
               fontWeight: '700',
             }}
@@ -779,6 +778,7 @@ export function Calendar({
             }}
           >
             <Text
+              testID="cal-hint"
               style={{
                 flexShrink: 1,
                 color: pen && said.bad ? c.no : c.t2,
@@ -936,7 +936,6 @@ export function Calendar({
         tool={tool}
         width={trayW}
         low={low}
-        hint={hint}
         onPick={pick}
         onUndo={view !== 1 && act.canUndo ? act.undo : null}
       />
