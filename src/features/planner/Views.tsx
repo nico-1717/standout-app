@@ -1,16 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Animated,
-  Easing,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-  useWindowDimensions,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-  type ScrollViewInstance,
-} from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Animated, Easing, Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { mix } from '@/features/buy/buyTheme';
@@ -22,10 +11,8 @@ import { LineIcon } from './PlannerIcons';
 import { eventColor, type PlannerTheme } from './plannerTheme';
 import type { Calendar, Category } from './repo';
 import { isBand } from './layout';
-import type { WxCtx } from './weather';
-import { WxTag } from './WeatherUi';
 
-interface Look {
+export interface Look {
   pt: PlannerTheme;
   categories: Category[];
   calendars: Calendar[];
@@ -45,514 +32,6 @@ const WEIGHT: Record<string, number> = { highest: 0, high: 1, normal: 2, low: 3 
 const weightOf = (e: EventView) => WEIGHT[e.importance] ?? 2;
 
 /* ------------------------------------------------------------------ */
-/* Settimana: sette giorni in colonna e le ore in riga (.pl-wkview)    */
-/* ------------------------------------------------------------------ */
-const COLS = 21; // quanti giorni disegnati in tutto
-const BEFORE = 7; // e quanti prima del giorno scelto
-const VISIBLE = 7;
-const GUTTER = 34;
-const HEAD_H = 41;
-const ROW = 44;
-const CHIP_PITCH = 12;
-
-/**
- * La settimana come tabella, come sul sito: una finestra di 21 giorni, il giorno scelto a sinistra, si scorre di giorno
- * in giorno con l'aggancio; intestazioni e colonna delle ore restano ferme. Un tocco su una casella crea un evento a
- * quell'ora, uno su un giorno apre quel giorno.
- */
-export function WeekGrid(
-  p: Look & {
-    date: string;
-    today: string;
-    version: number;
-    now: number | null;
-    load: (from: string, to: string) => EventView[];
-    bottomPad: number;
-    onFocus: (d: string) => void;
-    onPickDay: (d: string) => void;
-    onOpen: (ev: EventView) => void;
-    onCreate: (date: string, startMin: number) => void;
-    weather?: WxCtx;
-  },
-) {
-  const { t } = useTranslation();
-  const { pt } = p;
-  const { width } = useWindowDimensions();
-  const colW = (width - GUTTER) / VISIBLE;
-  const [start, setStart] = useState(() => addDaysIso(p.date, -BEFORE));
-  const [seen, setSeen] = useState(p.date);
-  const [boxH, setBoxH] = useState(0);
-  if (p.date !== seen) {
-    setSeen(p.date);
-    const i = diffDays(start, p.date);
-    // vicino a un bordo la finestra si rifà intorno al giorno nuovo, così lo scorrimento non finisce mai
-    if (i < 3 || i > COLS - VISIBLE - 3) setStart(addDaysIso(p.date, -BEFORE));
-  }
-  const idx = diffDays(start, p.date);
-  const scroller = useRef<ScrollViewInstance>(null);
-  const gutter = useRef<ScrollViewInstance>(null);
-  useEffect(() => {
-    scroller.current?.scrollTo({ x: idx * colW, animated: false });
-  }, [idx, colW]);
-
-  const days = useMemo(() => Array.from({ length: COLS }, (_, i) => addDaysIso(start, i)), [start]);
-  const { load, version } = p;
-  const events = useMemo(() => {
-    void version;
-    return load(start, addDaysIso(start, COLS - 1));
-  }, [load, version, start]);
-
-  const { bands, byHour, adH } = useMemo(() => {
-    const bands = new Map<string, EventView[]>();
-    const byHour = new Map<string, EventView[]>();
-    let most = 0;
-    for (const d of days) {
-      const day = eventsOn(events, d);
-      const band = day.filter(isBand);
-      bands.set(d, band);
-      most = Math.max(most, band.length);
-      for (const e of day) {
-        if (isBand(e) || e.date !== d) continue;
-        const key = `${d}|${Math.floor(minutesOf(e.start) / 60)}`;
-        byHour.set(key, [...(byHour.get(key) ?? []), e]);
-      }
-    }
-    for (const list of byHour.values())
-      list.sort(
-        (a, b) =>
-          weightOf(a) - weightOf(b) ||
-          minutesOf(b.end) - minutesOf(b.start) - (minutesOf(a.end) - minutesOf(a.start)),
-      );
-    return { bands, byHour, adH: most ? Math.min(3, most) * 15 + 6 : 0 };
-  }, [days, events]);
-
-  const colorOf = (e: EventView) =>
-    eventColor(
-      pt,
-      e,
-      p.categories.find((c) => c.uuid === e.categoryUuid),
-    );
-  const settle = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const i = Math.max(
-      0,
-      Math.min(COLS - VISIBLE, Math.round(e.nativeEvent.contentOffset.x / colW)),
-    );
-    const next = addDaysIso(start, i);
-    if (next !== p.date) p.onFocus(next);
-  };
-  const posti = Math.max(1, Math.floor((ROW - 2) / 13));
-  const width21 = COLS * colW;
-  const todayIdx = diffDays(start, p.today);
-  const bodyH = 24 * ROW + 18 + p.bottomPad;
-
-  return (
-    <View
-      testID="week-view"
-      style={{ flex: 1, backgroundColor: pt.page, flexDirection: 'row', paddingTop: 4 }}
-    >
-      <View style={{ width: GUTTER }}>
-        <View
-          style={{
-            height: HEAD_H + adH,
-            justifyContent: 'flex-end',
-            borderBottomWidth: 0.5,
-            borderBottomColor: pt.hair,
-          }}
-        >
-          {adH ? (
-            <View
-              style={{
-                height: adH,
-                alignItems: 'flex-end',
-                justifyContent: 'center',
-                paddingRight: 5,
-                backgroundColor: pt.card,
-              }}
-            >
-              <Text
-                style={{ color: pt.ink3, fontSize: 8, letterSpacing: 0.8, fontFamily: pt.sans }}
-              >
-                gg
-              </Text>
-            </View>
-          ) : null}
-        </View>
-        <ScrollView
-          ref={gutter}
-          scrollEnabled={false}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ height: bodyH }}
-        >
-          {Array.from({ length: 24 }, (_, h) => (
-            <View
-              key={h}
-              style={{
-                height: ROW,
-                alignItems: 'center',
-                paddingTop: 2,
-                borderTopWidth: 0.5,
-                borderTopColor: pt.hair,
-                overflow: 'hidden',
-              }}
-            >
-              <Text
-                style={{
-                  color: pt.ink3,
-                  fontSize: 9,
-                  lineHeight: 10,
-                  fontVariant: ['tabular-nums'],
-                  fontFamily: pt.sans,
-                }}
-              >
-                {String(h).padStart(2, '0')}
-              </Text>
-            </View>
-          ))}
-        </ScrollView>
-      </View>
-
-      <ScrollView
-        ref={scroller}
-        testID="week-scroll"
-        horizontal
-        bounces={false}
-        showsHorizontalScrollIndicator={false}
-        snapToInterval={colW}
-        snapToAlignment="start"
-        decelerationRate="fast"
-        scrollEventThrottle={16}
-        contentOffset={{ x: idx * colW, y: 0 }}
-        onLayout={(e) => setBoxH(e.nativeEvent.layout.height)}
-        onMomentumScrollEnd={settle}
-        onScrollEndDrag={(e) => {
-          if (Math.abs(e.nativeEvent.velocity?.x ?? 0) < 0.05) settle(e);
-        }}
-        style={{ flex: 1 }}
-      >
-        <View style={{ width: width21, height: boxH || undefined }}>
-          <View
-            style={{
-              height: HEAD_H,
-              flexDirection: 'row',
-              borderBottomWidth: adH ? 0 : 0.5,
-              borderBottomColor: pt.hair,
-            }}
-          >
-            {days.map((d) => {
-              const isToday = d === p.today;
-              const first = bands.get(d)?.[0];
-              return (
-                <Pressable
-                  key={d}
-                  testID={`week-head-${d}`}
-                  accessibilityRole="button"
-                  onPress={() => p.onPickDay(d)}
-                  style={{
-                    width: colW,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 1,
-                    borderLeftWidth: 0.5,
-                    borderLeftColor: pt.hair,
-                    backgroundColor: isToday ? pt.accentWash : 'transparent',
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: pt.ink3,
-                      fontSize: 8,
-                      letterSpacing: 0.8,
-                      textTransform: 'uppercase',
-                      fontFamily: pt.sans,
-                    }}
-                  >
-                    {t(`planner.gg_${weekdayOf(d)}`).slice(0, 3)}
-                  </Text>
-                  <Text
-                    style={{
-                      color: isToday ? pt.accentInk : pt.ink,
-                      fontSize: 15,
-                      fontWeight: isToday ? '600' : '400',
-                      fontVariant: ['tabular-nums'],
-                      fontFamily: pt.sans,
-                    }}
-                  >
-                    {dayOfMonth(d)}
-                  </Text>
-                  {p.weather?.wx.giorni[d] ? (
-                    <WxTag
-                      pt={pt}
-                      date={d}
-                      day={p.weather.wx.giorni[d]}
-                      today={d === p.today}
-                      nowTemp={p.weather.nowTemp}
-                      single={false}
-                      onPress={p.weather.onOpen}
-                    />
-                  ) : null}
-                  {first ? (
-                    <View
-                      style={{
-                        position: 'absolute',
-                        bottom: 3,
-                        width: 5,
-                        height: 5,
-                        borderRadius: 3,
-                        backgroundColor: colorOf(first),
-                      }}
-                    />
-                  ) : null}
-                  {d === p.date ? (
-                    <View
-                      style={{
-                        position: 'absolute',
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        height: 2.5,
-                        backgroundColor: pt.ink2,
-                      }}
-                    />
-                  ) : null}
-                </Pressable>
-              );
-            })}
-          </View>
-          {adH ? (
-            <View
-              style={{
-                height: adH,
-                flexDirection: 'row',
-                backgroundColor: pt.card,
-                borderBottomWidth: 0.5,
-                borderBottomColor: pt.hair2,
-              }}
-            >
-              {days.map((d) => {
-                const list = bands.get(d) ?? [];
-                const isToday = d === p.today;
-                return (
-                  <View
-                    key={d}
-                    style={{
-                      width: colW,
-                      padding: 1,
-                      gap: 1,
-                      overflow: 'hidden',
-                      borderLeftWidth: 0.5,
-                      borderLeftColor: pt.hair,
-                      backgroundColor: isToday ? pt.accentWash : d === p.date ? pt.page : pt.paper2,
-                    }}
-                  >
-                    {list.slice(0, 3).map((e) => (
-                      <Pressable
-                        key={e.uid}
-                        accessibilityRole="button"
-                        onPress={() => p.onOpen(e)}
-                        style={{
-                          height: 14,
-                          borderRadius: 3,
-                          paddingHorizontal: 2,
-                          backgroundColor: colorOf(e),
-                          opacity: e.done ? 0.5 : 1,
-                        }}
-                      >
-                        <Text
-                          numberOfLines={1}
-                          style={{
-                            color: pt.ink,
-                            fontSize: 8.5,
-                            lineHeight: 14,
-                            fontStyle: 'italic',
-                            fontFamily: pt.sans,
-                            textDecorationLine: e.done ? 'line-through' : 'none',
-                          }}
-                        >
-                          {e.title || t('planner.senza_titolo_l')}
-                        </Text>
-                      </Pressable>
-                    ))}
-                    {list.length > 3 ? (
-                      <Text style={{ color: pt.ink3, fontSize: 8.5, textAlign: 'center' }}>
-                        +{list.length - 3}
-                      </Text>
-                    ) : null}
-                  </View>
-                );
-              })}
-            </View>
-          ) : null}
-
-          <ScrollView
-            testID="week-vscroll"
-            showsVerticalScrollIndicator={false}
-            scrollEventThrottle={16}
-            onScroll={(e) =>
-              gutter.current?.scrollTo({ y: e.nativeEvent.contentOffset.y, animated: false })
-            }
-            style={{ flex: 1 }}
-            contentContainerStyle={{ width: width21, height: bodyH }}
-          >
-            {days.map((d, i) => {
-              const isToday = d === p.today;
-              const chosen = d === p.date;
-              return (
-                <Pressable
-                  key={d}
-                  testID={`week-col-${d}`}
-                  accessibilityRole="button"
-                  onPress={(e) => {
-                    const y = e?.nativeEvent?.locationY ?? 0;
-                    p.onCreate(d, Math.max(0, Math.min(23, Math.floor(y / ROW))) * 60);
-                  }}
-                  style={{
-                    position: 'absolute',
-                    left: i * colW,
-                    width: colW,
-                    top: 0,
-                    height: 24 * ROW,
-                    borderLeftWidth: 0.5,
-                    borderLeftColor: pt.hair,
-                    backgroundColor:
-                      isToday && chosen
-                        ? pt.accentSoft
-                        : isToday
-                          ? pt.accentWash
-                          : chosen
-                            ? pt.paper2
-                            : 'transparent',
-                  }}
-                />
-              );
-            })}
-            {Array.from({ length: 24 }, (_, h) => (
-              <View
-                key={h}
-                pointerEvents="none"
-                style={{
-                  position: 'absolute',
-                  left: 0,
-                  width: width21,
-                  top: h * ROW,
-                  height: 0.5,
-                  backgroundColor: pt.hair,
-                }}
-              />
-            ))}
-            {days.map((d, i) =>
-              Array.from({ length: 24 }, (_, h) => {
-                const list = byHour.get(`${d}|${h}`);
-                if (!list) return null;
-                const shown = list.length > posti ? list.slice(0, posti - 1) : list;
-                const more = list.length - shown.length;
-                return (
-                  <View
-                    key={`${d}-${h}`}
-                    style={{
-                      position: 'absolute',
-                      left: i * colW + 1,
-                      width: colW - 1,
-                      top: h * ROW + 1,
-                      gap: 1,
-                      paddingRight: 1,
-                    }}
-                  >
-                    {shown.map((e) => (
-                      <Pressable
-                        key={e.uid}
-                        testID={`week-ev-${e.uid}`}
-                        accessibilityRole="button"
-                        onPress={() => p.onOpen(e)}
-                        style={{
-                          height: CHIP_PITCH - 1,
-                          borderRadius: 3,
-                          paddingHorizontal: 2,
-                          backgroundColor: colorOf(e),
-                          opacity: e.done ? 0.5 : 1,
-                        }}
-                      >
-                        <Text
-                          numberOfLines={1}
-                          style={{
-                            color: pt.ink,
-                            fontSize: 8.5,
-                            lineHeight: CHIP_PITCH - 1,
-                            fontFamily: pt.sans,
-                            textDecorationLine: e.done ? 'line-through' : 'none',
-                          }}
-                        >
-                          {e.title || t('planner.senza_titolo')}
-                        </Text>
-                      </Pressable>
-                    ))}
-                    {more ? (
-                      <Pressable onPress={() => p.onPickDay(d)}>
-                        <Text
-                          style={{
-                            color: pt.ink3,
-                            fontSize: 8.5,
-                            lineHeight: 11,
-                            textAlign: 'center',
-                          }}
-                        >
-                          +{more}
-                        </Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
-                );
-              }),
-            )}
-            {p.now !== null ? (
-              <>
-                <View
-                  pointerEvents="none"
-                  style={{
-                    position: 'absolute',
-                    left: 0,
-                    width: width21,
-                    top: (p.now / 60) * ROW,
-                    height: 1,
-                    backgroundColor: pt.accentInk,
-                    opacity: 0.18,
-                  }}
-                />
-                {todayIdx >= 0 && todayIdx < COLS ? (
-                  <View
-                    pointerEvents="none"
-                    style={{
-                      position: 'absolute',
-                      left: todayIdx * colW,
-                      width: colW,
-                      top: (p.now / 60) * ROW,
-                      height: 1.4,
-                      backgroundColor: pt.accentInk,
-                      opacity: 0.75,
-                    }}
-                  >
-                    <View
-                      style={{
-                        position: 'absolute',
-                        left: -3,
-                        top: -2.3,
-                        width: 6,
-                        height: 6,
-                        borderRadius: 3,
-                        backgroundColor: pt.accentInk,
-                      }}
-                    />
-                  </View>
-                ) : null}
-              </>
-            ) : null}
-          </ScrollView>
-        </View>
-      </ScrollView>
-    </View>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /* Mese: caselle arrotondate, barre degli eventi lunghi, elenco       */
 /* ------------------------------------------------------------------ */
 /** Le sei settimane che il mese occupa (e quelle intorno), da lunedì a domenica: sempre 6 righe, come il sito. */
@@ -563,7 +42,7 @@ export function monthGrid(anyDay: string): string[][] {
   );
 }
 
-interface Bar {
+export interface Bar {
   ev: EventView;
   col: number;
   len: number;
@@ -572,7 +51,10 @@ interface Bar {
 }
 
 /** Su che corsia sta ogni barra degli eventi di più giorni in una settimana (al massimo 3, come sul sito). */
-function lanesOfWeek(events: EventView[], first: string): { lanes: Bar[][]; barred: Set<string> } {
+export function lanesOfWeek(
+  events: EventView[],
+  first: string,
+): { lanes: Bar[][]; barred: Set<string> } {
   const last = addDaysIso(first, 6);
   const seen = new Set<string>();
   const pieces: Bar[] = [];
@@ -632,6 +114,7 @@ export function MonthView(
       pt,
       e,
       p.categories.find((c) => c.uuid === e.categoryUuid),
+      p.calendars.find((c) => c.uuid === e.calendarUuid),
     );
   const tint = (e: EventView) => mix(colorOf(e), pt.card, 0.34);
 
@@ -968,7 +451,12 @@ export function MonthAgenda(
               {header(date, di === 0)}
               {list.map((e) => {
                 const cat = p.categories.find((c) => c.uuid === e.categoryUuid);
-                const color = eventColor(pt, e, cat);
+                const color = eventColor(
+                  pt,
+                  e,
+                  cat,
+                  p.calendars.find((c) => c.uuid === e.calendarUuid),
+                );
                 const idx = diffDays(e.date, date) + 1;
                 return (
                   <Pressable

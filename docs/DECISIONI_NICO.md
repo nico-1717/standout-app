@@ -33,3 +33,11 @@ Risposte date da Nico nel tabellone «Standout Decision Board» (26 schede). Qui
 - Etichette privacy: come proposte (email, contenuti, foto e audio; niente tracciamento).
 - Scansione di sicurezza completa: sì, prima del rilascio.
 - Spazio sul server: si cambierà host → la quota immagini/audio non dipende dai limiti di Altervista (valore di default in un solo posto, si cambia con l'host).
+
+## Calendario, Planner e Progetti (28/12/2026)
+- Tre sezioni nella stessa pagina, con tre parole grandi in cima; sotto, la barra di prima.
+- Il calendario è solo per gli eventi (appuntamenti, compleanni, vacanze) e si apre sul mese; il planner serve a riempire la giornata.
+- Quello che nasce nel planner resta nel planner. Gli eventi del calendario nel planner si vedono bianchi, con l'icona, e si possono cambiare.
+- Foglio dell'evento: proposta A, con le categorie suggerite (orologio = l'ultima usata, scintilla = riconosciuta dal titolo).
+- Si fa **prima nell'app**; il sito resta com'è finché tutto non è a posto.
+- Giornate tipo: per ultime, con la prima proposta.

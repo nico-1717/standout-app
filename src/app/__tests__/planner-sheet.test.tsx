@@ -255,10 +255,11 @@ describe('Event sheet, as on the website', () => {
     expect(at('sheet-end')).toBe(before);
   });
 
-  test('dates read with a two-digit year and the sheet has no Type, Repeat or Notification titles', async () => {
+  test('the dates are under the hours and the sheet has no When, Type, Repeat or Notification titles', async () => {
     setup();
     await open();
-    expect(screen.getAllByText(/^\p{L}{3}, \d{1,2} \p{L}{3} \d{2}$/u).length).toBe(2);
+    expect(screen.getAllByText(/^\p{L}{3} \d{1,2} \p{L}{3}$/u).length).toBe(2);
+    expect(screen.queryByText(/^When$/i)).toBeNull();
     expect(screen.queryByText(/^Type$/i)).toBeNull();
     expect(screen.queryByText(/^Repeat$/i)).toBeNull();
     expect(screen.queryByText(/^Notification$/i)).toBeNull();

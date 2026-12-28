@@ -24,7 +24,14 @@ import {
   type Zoom,
 } from './layout';
 import { minutesOf, timeOf } from './model';
-import { blockBackground, eventColor, longHex, type PlannerTheme } from './plannerTheme';
+import {
+  blockBackground,
+  calendarBlock,
+  eventColor,
+  longHex,
+  type PlannerTheme,
+} from './plannerTheme';
+import { isPlannerThing } from './scope';
 import type { Category, Calendar } from './repo';
 import { useEventDrag } from './useEventDrag';
 import { placeRange, useGridPlace } from './useGridPlace';
@@ -55,12 +62,17 @@ interface Look {
   pt: PlannerTheme;
   categories: Category[];
   calendars: Calendar[];
+  /** nel planner: i calendari che sono suoi. Quello che non è suo è un appuntamento, e si vede bianco con l'iconcina */
+  own?: ReadonlySet<string>;
 }
+const isAppointment = (look: Look, ev: EventView) => !!look.own && !isPlannerThing(ev, look.own);
 
 const catOf = (look: Look, ev: EventView) =>
   look.categories.find((c) => c.uuid === ev.categoryUuid) ?? null;
+const calOf = (look: Look, ev: EventView) =>
+  look.calendars.find((x) => x.uuid === ev.calendarUuid) ?? null;
 const calColor = (look: Look, ev: EventView) => {
-  const c = look.calendars.find((x) => x.uuid === ev.calendarUuid);
+  const c = calOf(look, ev);
   return c && !c.is_default && c.color ? longHex(c.color, '') : null;
 };
 
@@ -146,8 +158,9 @@ export function EventBlock(
     ? dropMinute(block.top, block.height, drag.dy ?? 0, dragPpm || 1, p.snap)
     : block.top;
   const ev = block.ev;
-  const color = eventColor(pt, ev, catOf(p, ev));
-  const cal = calColor(p, ev);
+  const color = eventColor(pt, ev, catOf(p, ev), calOf(p, ev));
+  const white = isAppointment(p, ev) ? calendarBlock(pt) : null;
+  const cal = white ? null : calColor(p, ev);
   const colW = p.width / block.cols;
   // la forma si decide con la densità più bassa dello scatto: dentro lo scatto il blocco può solo crescere
   const base = Math.max(18, block.height * pxPerMinute(p.zoom) - 1);
@@ -177,13 +190,15 @@ export function EventBlock(
           width: colW - 3,
           borderRadius: 12,
           overflow: 'hidden',
-          backgroundColor: blockBackground(pt, color, ev.importance),
+          backgroundColor: white?.bg ?? blockBackground(pt, color, ev.importance),
           borderWidth: p.shiftPicked ? 2 : cal ? 1.6 : 0.5,
           borderColor: p.shiftPicked
             ? pt.accent
-            : cal
-              ? mix(cal, blockBackground(pt, color, ev.importance), 0.45)
-              : mix(color, pt.card.startsWith('#') ? pt.card : '#FFFDFA', 0.55),
+            : white
+              ? white.ring
+              : cal
+                ? mix(cal, blockBackground(pt, color, ev.importance), 0.45)
+                : mix(color, pt.card.startsWith('#') ? pt.card : '#FFFDFA', 0.55),
         },
         frame,
       ]}
@@ -220,9 +235,12 @@ export function EventBlock(
             left: 0,
             top: 0,
             bottom: 0,
-            width: 3,
-            backgroundColor:
-              pt.style === 'standard' ? (cal ?? color) : mix(cal ?? color, '#FFFFFF', 0.82),
+            width: white ? 4 : 3,
+            backgroundColor: white
+              ? color
+              : pt.style === 'standard'
+                ? (cal ?? color)
+                : mix(cal ?? color, '#FFFFFF', 0.82),
           }}
         />
         <View
@@ -260,9 +278,9 @@ export function EventBlock(
           <Text
             numberOfLines={tall ? 3 : 1}
             style={{
-              flexGrow: hasPlace ? 0 : 1,
+              flexGrow: hasPlace || white ? 0 : 1,
               flexShrink: 1,
-              color: ev.done ? pt.ink2 : pt.ink,
+              color: white ? white.ink : ev.done ? pt.ink2 : pt.ink,
               fontSize: base < 28 ? 11 : 13,
               lineHeight: base < 28 ? 13 : 16,
               fontFamily: pt.sans,
@@ -272,6 +290,15 @@ export function EventBlock(
           >
             {ev.title}
           </Text>
+          {white ? (
+            <View testID={`ev-cal-${ev.uid}`} style={{ marginTop: base < 28 ? 0 : 1 }}>
+              <LineIcon
+                name="calendar"
+                color={mix(color, '#000000', 0.62)}
+                size={base < 28 ? 12 : 14}
+              />
+            </View>
+          ) : null}
           {hasPlace ? (
             <Pressable
               testID={`ev-pin-${ev.uid}`}
@@ -298,7 +325,7 @@ export function EventBlock(
         {tall ? (
           <Text
             style={{
-              color: pt.ink2,
+              color: white?.ink2 ?? pt.ink2,
               fontSize: 10.5,
               fontWeight: '500',
               letterSpacing: 0.42,
@@ -336,7 +363,8 @@ export function BandEvent(
   },
 ) {
   const { pt, ev } = p;
-  const color = eventColor(pt, ev, catOf(p, ev));
+  const color = eventColor(pt, ev, catOf(p, ev), calOf(p, ev));
+  const white = isAppointment(p, ev) ? calendarBlock(pt) : null;
   const first = ev.date === p.day;
   const idx =
     Math.round(
@@ -355,9 +383,9 @@ export function BandEvent(
         paddingVertical: 4,
         paddingHorizontal: 9,
         borderRadius: 12,
-        backgroundColor: blockBackground(pt, color, ev.importance),
-        borderLeftWidth: first ? 2.5 : 0,
-        borderLeftColor: mix(color, '#FFFFFF', 0.82),
+        backgroundColor: white?.bg ?? blockBackground(pt, color, ev.importance),
+        borderLeftWidth: first ? (white ? 4 : 2.5) : 0,
+        borderLeftColor: white ? color : mix(color, '#FFFFFF', 0.82),
       }}
     >
       {showBox ? (
@@ -372,17 +400,20 @@ export function BandEvent(
       <Text
         numberOfLines={1}
         style={{
-          flex: 1,
-          color: ev.done ? pt.ink2 : pt.ink,
+          flexGrow: white ? 0 : 1,
+          flexShrink: 1,
+          color: white ? white.ink : ev.done ? pt.ink2 : pt.ink,
           fontSize: 11.5,
+          fontWeight: white ? '700' : '400',
           fontFamily: pt.sans,
           textDecorationLine: ev.done ? 'line-through' : 'none',
         }}
       >
         {ev.title}
       </Text>
+      {white ? <LineIcon name="calendar" color={mix(color, '#000000', 0.62)} size={13} /> : null}
       {ev.multiday ? (
-        <Text style={{ color: pt.ink3, fontSize: 10.5, fontWeight: '600' }}>
+        <Text style={{ color: white?.ink2 ?? pt.ink3, fontSize: 10.5, fontWeight: '600' }}>
           {idx}/{ev.days}
         </Text>
       ) : null}
@@ -414,21 +445,23 @@ const HourRow = memo(function HourRow(p: {
       exiting={p.fade ? FadeOut.duration(110).reduceMotion(ReduceMotion.System) : undefined}
       style={[{ position: 'absolute', top: 0, left: 0, right: 0 }, style]}
     >
-      <Text
-        style={{
-          position: 'absolute',
-          left: 0,
-          width: 41,
-          textAlign: 'right',
-          top: -8,
-          color: p.major ? pt.ink : pt.ink2,
-          fontSize: 11.5,
-          fontWeight: p.major ? '600' : '500',
-          fontFamily: pt.sans,
-        }}
-      >
-        {hhmm(m)}
-      </Text>
+      {p.gutter ? (
+        <Text
+          style={{
+            position: 'absolute',
+            left: 0,
+            width: 41,
+            textAlign: 'right',
+            top: -8,
+            color: p.major ? pt.ink : pt.ink2,
+            fontSize: 11.5,
+            fontWeight: p.major ? '600' : '500',
+            fontFamily: pt.sans,
+          }}
+        >
+          {hhmm(m)}
+        </Text>
+      ) : null}
       <View
         style={{
           marginLeft: p.gutter,
@@ -555,6 +588,8 @@ export function DayGrid(
     onToggle: (ev: EventView) => void;
     onEmptyTap: (minutes: number) => void;
     onMove?: (ev: EventView, startMin: number) => void;
+    /** questo blocco si può trascinare? (una routine chiusa no) */
+    movable?: (ev: EventView) => boolean;
     onDragActive?: (active: boolean) => void;
     /** modalità anticipi/ritardi: gli eventi si scelgono toccandoli (uid → scelto) */
     onShiftPick?: (ev: EventView) => void;
@@ -563,11 +598,16 @@ export function DayGrid(
     tool?: { color: string; name: string; icon: string | null; fixed: number | null };
     /** il dito è stato alzato dopo un tocco lungo: da quando a quando (minuti dal giorno) */
     onPlace?: (startMin: number, endMin: number) => void;
+    /** la colonna delle ore a sinistra: con più giorni affiancati ce l'ha solo il primo (gli altri 0) */
+    gutter?: number;
+    /** l'aria a destra dei blocchi */
+    air?: number;
   },
 ) {
   const { pt, ppm } = p;
   // 48px di ore, poi la riga verticale e la colonna del giorno (come `--gutter-w` del sito)
-  const gutter = 58;
+  const gutter = p.gutter ?? 58;
+  const air = p.air ?? 8;
   const blocks = layoutDay(p.events);
   const slotMin = ZOOMS[p.zoom].slotMin;
   const every = majorEvery(p.zoom);
@@ -623,7 +663,7 @@ export function DayGrid(
           pointerEvents="none"
           style={{
             position: 'absolute',
-            left: gutter - 1,
+            left: Math.max(0, gutter - 1),
             top: 0,
             bottom: 0,
             width: 1,
@@ -665,10 +705,10 @@ export function DayGrid(
           ppm={ppm}
           gutter={gutter}
           snap={snapMinutes(p.zoom)}
-          width={p.width - gutter - 8}
+          width={p.width - gutter - air}
           onOpen={p.onOpen}
           onToggle={p.onToggle}
-          onMove={p.onMove}
+          onMove={p.movable?.(b.ev) === false ? undefined : p.onMove}
           onDragActive={p.onDragActive}
           onShiftPick={p.onShiftPick}
           shiftPicked={!!p.picks?.[b.ev.uid]}
@@ -684,7 +724,7 @@ export function DayGrid(
             top: ghost.start * ghostPpm,
             height: Math.max(18, (ghost.end - ghost.start) * ghostPpm - 1),
             left: gutter,
-            width: p.width - gutter - 11,
+            width: p.width - gutter - air - 3,
             borderRadius: 12,
             paddingVertical: 4,
             paddingHorizontal: 9,
@@ -739,8 +779,9 @@ export function AgendaList(
       style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 10, gap: 7, minHeight: 360 }}
     >
       {sorted.map((ev) => {
-        const color = eventColor(pt, ev, catOf(p, ev));
-        const cal = calColor(p, ev);
+        const color = eventColor(pt, ev, catOf(p, ev), calOf(p, ev));
+        const white = isAppointment(p, ev) ? calendarBlock(pt) : null;
+        const cal = white ? null : calColor(p, ev);
         const showBox = ev.type === 'task' || !!ev.habitUuid;
         const timed = !(ev.allDay || ev.multiday);
         return (
@@ -755,11 +796,13 @@ export function AgendaList(
               paddingHorizontal: 11,
               borderRadius: 12,
               overflow: 'hidden',
-              backgroundColor: blockBackground(pt, color, ev.importance),
+              backgroundColor: white?.bg ?? blockBackground(pt, color, ev.importance),
               borderWidth: cal ? 1.6 : 0.5,
-              borderColor: cal
-                ? mix(cal, blockBackground(pt, color, ev.importance), 0.45)
-                : mix(color, pt.card.startsWith('#') ? pt.card : '#FFFDFA', 0.55),
+              borderColor: white
+                ? white.ring
+                : cal
+                  ? mix(cal, blockBackground(pt, color, ev.importance), 0.45)
+                  : mix(color, pt.card.startsWith('#') ? pt.card : '#FFFDFA', 0.55),
             }}
           >
             <View
@@ -768,9 +811,12 @@ export function AgendaList(
                 left: 0,
                 top: 0,
                 bottom: 0,
-                width: 3,
-                backgroundColor:
-                  pt.style === 'standard' ? (cal ?? color) : mix(cal ?? color, '#FFFFFF', 0.82),
+                width: white ? 4 : 3,
+                backgroundColor: white
+                  ? color
+                  : pt.style === 'standard'
+                    ? (cal ?? color)
+                    : mix(cal ?? color, '#FFFFFF', 0.82),
               }}
             />
             <View style={{ flexDirection: 'row', gap: 6, alignItems: 'flex-start' }}>
@@ -786,8 +832,9 @@ export function AgendaList(
               <Text
                 numberOfLines={3}
                 style={{
-                  flex: 1,
-                  color: ev.done ? pt.ink2 : pt.ink,
+                  flexGrow: white ? 0 : 1,
+                  flexShrink: 1,
+                  color: white ? white.ink : ev.done ? pt.ink2 : pt.ink,
                   fontSize: 13,
                   lineHeight: 16,
                   fontFamily: pt.sans,
@@ -798,11 +845,14 @@ export function AgendaList(
               >
                 {ev.title}
               </Text>
+              {white ? (
+                <LineIcon name="calendar" color={mix(color, '#000000', 0.62)} size={14} />
+              ) : null}
             </View>
             {timed ? (
               <Text
                 style={{
-                  color: pt.ink2,
+                  color: white?.ink2 ?? pt.ink2,
                   fontSize: 10.5,
                   fontWeight: '500',
                   letterSpacing: 0.42,

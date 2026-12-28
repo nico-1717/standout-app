@@ -439,6 +439,7 @@ export function Calendar({
   screen,
   pages,
   onPages,
+  under,
 }: {
   root: string | null;
   /** where its part of the page starts */
@@ -448,6 +449,8 @@ export function Calendar({
   /** the windows open, one over the other; the page that hosts the calendar opens some of them too */
   pages: CalPage[];
   onPages: (next: CalPage[] | ((old: CalPage[]) => CalPage[])) => void;
+  /** inside another page (the planner): the height of the bar that stays over it. Then there is only the calendar, without «Today» */
+  under?: number;
 }) {
   const c = useCl();
   const { t } = useTranslation();
@@ -514,7 +517,10 @@ export function Calendar({
 
   const [top, setTop] = useState(0);
   /** where the name of the month is in the page */
-  const nameAt = head + top + (root ? 0 : TODAY_H);
+  const bare = under !== undefined;
+  /** what is over the name of the month when it stays at the top: the clock, or the bar of the page around */
+  const cap = under ?? insets.top;
+  const nameAt = head + top + (root || bare ? 0 : TODAY_H);
   const above = nameAt + TITLE_H;
   // the website's page is a little longer: there the bar of the pens has the menu in it
   const tall = screen + 26;
@@ -530,8 +536,8 @@ export function Calendar({
   const dated = useMemo(() => new Set(datedKey ? datedKey.split(',').map(Number) : []), [datedKey]);
   const roll = useMemo(() => layRoll(W, view, first, room, dated), [W, view, first, room, dated]);
   /** the page is here when the name of the month gets to the top, and stays there */
-  const stick = Math.max(0, nameAt - insets.top);
-  const roof = insets.top + TITLE_H + (view === 1 ? DAYS_H : 0);
+  const stick = Math.max(0, nameAt - cap);
+  const roof = cap + TITLE_H + (view === 1 ? DAYS_H : 0);
   const floor = screen - TRAY_H + low - (view === 1 ? INFO_H : -30);
   const place = useMemo(() => ({ stick, roof, floor, screen }), [stick, roof, floor, screen]);
 
@@ -1038,7 +1044,10 @@ export function Calendar({
   useFloatingTop(
     <>
       {/* under the clock the months are not seen */}
-      <View pointerEvents="none" style={{ height: insets.top, backgroundColor: c.bg }} />
+      <View
+        pointerEvents="none"
+        style={{ height: cap, backgroundColor: bare ? 'transparent' : c.bg }}
+      />
       <Animated.View
         testID="cal-top"
         pointerEvents={stuck ? 'auto' : 'none'}
@@ -1061,7 +1070,7 @@ export function Calendar({
         }}
         style={{ paddingHorizontal: EDGE, paddingBottom: TRAY_H - low + 10 }}
       >
-        {root ? null : <TodayLine api={api} />}
+        {root || bare ? null : <TodayLine api={api} />}
         <MonthBar {...bar} />
         {view === 1 ? <WeekDays words={words} /> : null}
         <CalBoard

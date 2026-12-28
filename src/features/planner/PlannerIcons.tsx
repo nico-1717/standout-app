@@ -19,7 +19,7 @@ type IconName =
   | 'lists'
   | 'routine'
   | 'tag'
-  | 'star'
+  | 'marker'
   | 'clock'
   | 'check'
   | 'book'
@@ -40,7 +40,7 @@ const STROKES: Partial<Record<IconName, number>> = {
   lists: 1.9,
   routine: 1.7,
   tag: 1.7,
-  star: 1.7,
+  marker: 1.7,
   clock: 1.7,
   check: 1.7,
   plus: 2.2,
@@ -111,11 +111,12 @@ export function LineIcon({
           <Circle cx={10} cy={8.5} r={1.2} {...line} />
         </>
       )}
-      {name === 'star' && (
-        <Path
-          d="M12 4.2l2.3 4.9 5.2.7-3.8 3.7 1 5.3-4.7-2.6-4.7 2.6 1-5.3-3.8-3.7 5.2-.7z"
-          {...line}
-        />
+      {name === 'marker' && (
+        <>
+          <Path d="M9.5 13.5L16 5.2a2 2 0 012.9-.3 2 2 0 01.2 2.9L12 15.6" {...line} />
+          <Path d="M9.5 13.5l2.5 2.1-1 2.4H7.2z" {...line} />
+          <Path d="M4.5 20.5h15" {...line} />
+        </>
       )}
       {name === 'clock' && (
         <>

@@ -14,7 +14,7 @@ export type Armed =
       name: string;
       color: string;
       icon: string | null;
-      /** i minuti scritti nell'abitudine; 0 = quelli dello scatto */
+      /** i minuti scritti nell'abitudine, o quelli che mancano al progetto quel giorno; 0 = quelli dello scatto */
       minutes: number;
     }
   | { kind: 'category'; uuid: string; name: string; color: string; icon: null; minutes: 0 };
@@ -37,6 +37,6 @@ export const armedFromCategory = (c: Category, color: string): Armed => ({
   minutes: 0,
 });
 
-/** `durataArmato`: l'abitudine ha la sua durata, il progetto prende quella dello scatto (come una categoria). */
+/** `durataArmato`: l'abitudine ha la sua durata, il progetto le ore che mancano quel giorno; senza, vale lo scatto. */
 export const armedMinutes = (a: Armed, slotMin: number): number =>
-  a.kind === 'habit' && a.minutes > 0 ? a.minutes : slotMin || 30;
+  a.kind !== 'category' && a.minutes > 0 ? a.minutes : slotMin || 30;

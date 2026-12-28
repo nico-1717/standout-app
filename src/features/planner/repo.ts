@@ -9,6 +9,7 @@ import type { WireRow, WireValue } from '@/core/sync/types';
 
 import { dropGuestsOf } from './book';
 import { eventsInRange, type EventRow, type EventView } from './events';
+import { isPlannerCalendar, isPlannerThing, plannerCalendarUuid } from './scope';
 import { inputOf, minutesOf, normalise, timeOf, type Context, type EventInput } from './model';
 
 export interface WeekRow {
@@ -120,6 +121,10 @@ export interface SearchHit {
   all_day: number;
   color: string | null;
   category_uuid: string | null;
+  calendar_uuid: string | null;
+  habit_uuid: string | null;
+  routine_group: string | null;
+  item_type: string;
 }
 
 export class PlannerRepo {
@@ -155,19 +160,95 @@ export class PlannerRepo {
    * La ricerca per titolo (come `search` del sito): almeno 2 lettere, i più vicini a oggi per primi, al massimo 60.
    * Gli eventi annullati di una serie non contano.
    */
-  search(q: string, today: string): SearchHit[] {
+  search(q: string, today: string, only?: 'calendar'): SearchHit[] {
     const text = q.trim();
     if (text.length < 2) return [];
     const like = '%' + text.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
-    return this.db.all<SearchHit>(
+    const own = this.plannerCalendars();
+    const hits = this.db.all<SearchHit>(
       `SELECT uuid, title, event_date AS date, start_time AS start, end_time AS end,
-              is_all_day AS all_day, color, category_uuid
+              is_all_day AS all_day, color, category_uuid, calendar_uuid, habit_uuid, routine_group, item_type
          FROM planner_events
         WHERE title LIKE ? ESCAPE '\\' AND is_cancelled = 0
         ORDER BY ABS(julianday(event_date) - julianday(?)), event_date, start_time
         LIMIT 60`,
       [like, today],
     );
+    if (only !== 'calendar') return hits;
+    return hits.filter(
+      (h) =>
+        !isPlannerThing(
+          {
+            calendarUuid: h.calendar_uuid,
+            habitUuid: h.habit_uuid,
+            routineGroup: h.routine_group,
+            type: h.item_type,
+          },
+          own,
+        ),
+    );
+  }
+
+  /* ---------------- calendario e planner (scope.ts) ---------------- */
+
+  /** I calendari che sono del planner: il suo, e quello dei blocchi di studio del sito. */
+  plannerCalendars(): Set<string> {
+    return new Set(
+      this.calendars()
+        .filter((c) => isPlannerCalendar(c, this.userId))
+        .map((c) => c.uuid),
+    );
+  }
+
+  /** I calendari fra cui si sceglie: quello del planner non è uno di loro. */
+  realCalendars(): Calendar[] {
+    return this.calendars().filter((c) => c.role === 'study' || !isPlannerCalendar(c, this.userId));
+  }
+
+  /** Il calendario delle cose del planner, se c'è già. */
+  plannerCalendar(): string | null {
+    const cals = this.calendars().filter(
+      (c) => c.role !== 'study' && isPlannerCalendar(c, this.userId),
+    );
+    return (cals.find((c) => c.role === 'planner') ?? cals[0])?.uuid ?? null;
+  }
+
+  isPlannerEvent(ev: EventView): boolean {
+    return isPlannerThing(ev, this.plannerCalendars());
+  }
+
+  /**
+   * La prima volta crea il calendario del planner e ci porta i blocchi dei progetti già in agenda (con un orario, che non si
+   * ripetono e non sono date importanti): le ore di un progetto sono sue senza dubbio. Quello che è scritto a mano resta
+   * nel calendario: solo chi l'ha scritto sa se «pranzo» è un appuntamento, e lo sposta dal foglio dell'evento.
+   * Si aspetta che la prima copia dal sito sia arrivata (c'è il calendario principale). Vero se ha cambiato qualcosa.
+   */
+  ensurePlannerCalendar(): boolean {
+    if (this.plannerCalendar()) return false;
+    if (!this.calendars().some((c) => c.is_default)) return false;
+    const uuid = plannerCalendarUuid(this.userId);
+    this.db.transaction(() => {
+      this.addCalendar('Planner', null, uuid);
+      const own = this.plannerCalendars();
+      const now = this.clock();
+      for (const r of this.rows()) {
+        if (!r.project_uuid || r.is_all_day || r.importance !== 'normal' || r.item_type !== 'event')
+          continue;
+        if (r.rrule || r.series_uuid || (r.calendar_uuid && own.has(r.calendar_uuid))) continue;
+        patchRow(this.db, 'planner_events', r.uuid, { calendar_uuid: uuid, updated_at: now });
+        enqueue(
+          this.db,
+          {
+            table: 'planner_events',
+            uuid: r.uuid,
+            op: 'upsert',
+            patch: { calendar_uuid: uuid },
+          },
+          now,
+        );
+      }
+    });
+    return true;
   }
 
   /** Cosa si vede nel periodo, come lo calcola il sito. */
@@ -179,10 +260,11 @@ export class PlannerRepo {
    * Come eventsInRange, ma senza gli eventi dei calendari spenti e delle categorie nascoste
    * (i filtri rapidi del planner). Un evento senza calendario o categoria si vede sempre.
    */
-  visibleEventsInRange(from: string, to: string): EventView[] {
+  visibleEventsInRange(from: string, to: string, only?: 'calendar'): EventView[] {
+    const own = this.plannerCalendars();
     const off = new Set(
       this.calendars()
-        .filter((c) => !c.is_visible)
+        .filter((c) => !c.is_visible && (c.role === 'study' || !own.has(c.uuid)))
         .map((c) => c.uuid),
     );
     const hidden = new Set(
@@ -190,11 +272,30 @@ export class PlannerRepo {
         .filter((c) => c.is_hidden)
         .map((c) => c.uuid),
     );
-    return this.eventsInRange(from, to).filter(
+    const list = this.eventsInRange(from, to).filter(
       (e) =>
         !(e.calendarUuid && off.has(e.calendarUuid)) &&
-        !(e.categoryUuid && hidden.has(e.categoryUuid)),
+        !(e.categoryUuid && hidden.has(e.categoryUuid)) &&
+        !(only === 'calendar' && isPlannerThing(e, own)),
     );
+    return this.withLinkColors(list);
+  }
+
+  /** Senza un colore suo né una categoria, un blocco ha il colore del progetto o dell'abitudine (`evColor` del sito). */
+  private withLinkColors(list: EventView[]): EventView[] {
+    const plain = (e: EventView) => !e.color && !e.categoryUuid && !!(e.projectUuid ?? e.habitUuid);
+    if (!list.some(plain)) return list;
+    const colors = new Map(
+      this.db
+        .all<{ uuid: string; color: string | null }>(
+          'SELECT uuid, color FROM habits UNION ALL SELECT uuid, color FROM projects',
+        )
+        .map((r) => [r.uuid, r.color]),
+    );
+    return list.map((e) => {
+      const color = plain(e) ? colors.get((e.projectUuid ?? e.habitUuid)!) : null;
+      return color ? { ...e, linkColor: color } : e;
+    });
   }
 
   private context(): Context {
@@ -481,8 +582,7 @@ export class PlannerRepo {
     );
   }
 
-  addCalendar(name: string, color: string | null): string {
-    const uuid = this.newId();
+  addCalendar(name: string, color: string | null, uuid = this.newId()): string {
     this.db.transaction(() => {
       const key = generateKeyBetween(this.lastKey('planner_calendars'), null);
       const now = this.clock();
@@ -537,7 +637,7 @@ export class PlannerRepo {
 
   removeCalendar(uuid: string): boolean {
     const cal = this.calendars().find((c) => c.uuid === uuid);
-    if (!cal || cal.is_default) return false;
+    if (!cal || cal.is_default || uuid === this.plannerCalendar()) return false;
     const def = this.calendars().find((c) => c.is_default)?.uuid ?? null;
     this.db.transaction(() => {
       // i suoi eventi non si perdono: passano al principale (il server fa lo stesso)
@@ -554,7 +654,7 @@ export class PlannerRepo {
   /** «Mostra solo questo» (uuid) oppure «mostra tutti» (null). */
   showOnly(uuid: string | null): void {
     this.db.transaction(() => {
-      for (const c of this.calendars()) {
+      for (const c of this.realCalendars()) {
         const want = uuid === null || c.uuid === uuid;
         if (!!c.is_visible !== want) this.updateCalendar(c.uuid, { is_visible: want });
       }
@@ -949,7 +1049,9 @@ export class PlannerRepo {
     const group = Array.from({ length: 32 }, () =>
       Math.floor(Math.random() * 16).toString(16),
     ).join('');
-    const calendar = this.calendars().find((c) => c.is_default)?.uuid ?? null;
+    // una routine è una cosa del planner, non un appuntamento
+    const calendar =
+      this.plannerCalendar() ?? this.calendars().find((c) => c.is_default)?.uuid ?? null;
     let cursor = minutesOf(start);
     let n = 0;
     this.db.transaction(() => {
@@ -986,7 +1088,7 @@ export class PlannerRepo {
 
   /**
    * Mette in agenda un'abitudine (un'attività) o un progetto preferito (un evento) a un'ora scelta, come
-   * l'attrezzo armato del sito (inserisciArmato): senza avviso, nel calendario predefinito. Ritorna l'uuid.
+   * l'attrezzo armato del sito (inserisciArmato): senza avviso, fra le cose del planner. Ritorna l'uuid.
    */
   placeLinked(
     link: { kind: 'habit' | 'project'; uuid: string; name: string; color: string | null },
@@ -997,7 +1099,8 @@ export class PlannerRepo {
     const uuid = this.newId();
     const from = minutesOf(start);
     const end = Math.min(1439, from + Math.max(5, minutes));
-    const calendar = this.calendars().find((c) => c.is_default)?.uuid ?? null;
+    const calendar =
+      this.plannerCalendar() ?? this.calendars().find((c) => c.is_default)?.uuid ?? null;
     this.db.transaction(() => {
       const row: EventRow = {
         ...this.blank(uuid, date),

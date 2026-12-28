@@ -80,7 +80,10 @@ export function DayPager(p: {
   /** `y` è l'altezza a cui era la pagina quando il dito si è posato: a quella deve restare */
   onStep: (delta: 1 | -1, y: number) => void;
   render: (day: string, current: boolean, startY: number) => ReactNode;
+  /** quanti giorni sta mostrando una pagina: accanto c'è quella dei giorni subito dopo (o prima) */
+  span?: number;
 }) {
+  const span = p.span ?? 1;
   const [armed, setArmed] = useState<number | null>(null);
   const latest = useRef(p);
   useEffect(() => {
@@ -89,16 +92,16 @@ export function DayPager(p: {
 
   const x = useSharedValue(0);
   const startX = useSharedValue(0);
-  const anchor = useSharedValue(dayIndex(p.date));
-  const dateIdx = useSharedValue(dayIndex(p.date));
+  const anchor = useSharedValue(dayIndex(p.date) / span);
+  const dateIdx = useSharedValue(dayIndex(p.date) / span);
   const live = useSharedValue(0);
   const pending = useSharedValue(0);
   const moving = useSharedValue(0);
   const width = useSharedValue(p.width);
   useEffect(() => {
-    put(dateIdx, dayIndex(p.date));
+    put(dateIdx, dayIndex(p.date) / span);
     put(width, p.width);
-  }, [p.date, p.width, dateIdx, width]);
+  }, [p.date, p.width, span, dateIdx, width]);
 
   const armedY = useRef(0);
   const arm = useCallback(() => {
@@ -188,13 +191,21 @@ export function DayPager(p: {
   });
 
   // una lista con le chiavi: la pagina vicina che diventa quella di adesso resta la stessa e non si ridisegna
-  const days = armed === null ? [p.date] : [addDaysIso(p.date, -1), p.date, addDaysIso(p.date, 1)];
+  const days =
+    armed === null ? [p.date] : [addDaysIso(p.date, -span), p.date, addDaysIso(p.date, span)];
   return (
     <View style={styles.box}>
       <GestureDetector gesture={pan}>
         <View style={styles.box}>
           {days.map((d) => (
-            <Pane key={d} idx={dayIndex(d)} width={p.width} x={x} anchor={anchor} live={live}>
+            <Pane
+              key={d}
+              idx={dayIndex(d) / span}
+              width={p.width}
+              x={x}
+              anchor={anchor}
+              live={live}
+            >
               {p.render(d, d === p.date, d === p.date ? 0 : (armed ?? 0))}
             </Pane>
           ))}

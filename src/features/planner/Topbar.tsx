@@ -18,7 +18,22 @@ import type { WxCtx } from './weather';
 import { WxTag } from './WeatherUi';
 import { monthGrid } from './Views';
 
-export type PlannerView = 'day' | 'week' | 'month';
+/** `days`: tre giorni affiancati (solo nel planner). */
+export type PlannerView = 'day' | 'days' | 'week' | 'month';
+/** Quanti giorni affiancati. */
+export const DAYS_SHOWN = 3;
+
+export const viewName = (
+  t: (k: string, o?: Record<string, unknown>) => string,
+  v: PlannerView,
+): string =>
+  v === 'month'
+    ? t('planner.mese')
+    : v === 'week'
+      ? t('planner.settimana_2')
+      : v === 'days'
+        ? t('planner.n_giorni_vista', { n: DAYS_SHOWN })
+        : t('planner.giorno');
 
 /** Sei settimane intere (il sito le disegna sempre tutte e sei, anche quando il mese ne usa cinque). */
 export function sixWeeks(date: string): string[][] {
@@ -354,22 +369,19 @@ export function MonthPopup(p: {
   );
 }
 
-/** Il menu delle viste (.pl-viewmenu): Mese, Settimana, Giorno. */
+/** Il menu delle viste (.pl-viewmenu): quelle della sezione in cui si è. */
 export function ViewMenu(p: {
   pt: PlannerTheme;
   left: number;
   top: number;
   view: PlannerView;
+  views: readonly PlannerView[];
   onPick: (v: PlannerView) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const { pt } = p;
-  const items: { id: PlannerView; label: string }[] = [
-    { id: 'month', label: t('planner.mese') },
-    { id: 'week', label: t('planner.settimana_2') },
-    { id: 'day', label: t('planner.giorno') },
-  ];
+  const items = p.views.map((id) => ({ id, label: viewName(t, id) }));
   return (
     <View
       testID="view-menu"
@@ -559,7 +571,7 @@ export function PlannerTopbar(p: {
         <Pressable
           testID="planner-view"
           accessibilityRole="button"
-          accessibilityLabel={t('planner.passa_alla_vista_mese')}
+          accessibilityLabel={t('planner.scegli_la_vista')}
           onLayout={(e) => setViewX(e.nativeEvent.layout.x)}
           onPress={() => p.onViewPress(viewX + 14)}
           style={({ pressed }) => ({
@@ -650,7 +662,46 @@ export function PlannerTopbar(p: {
               <LineIcon name="filter" color={pt.ink} size={16} />
             </ToolButton>
           </View>
-          {inMonth ? null : (
+          {p.view === 'days' ? (
+            <Pressable
+              testID="planner-day"
+              accessibilityRole="button"
+              onPress={p.onToday}
+              style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 5, paddingBottom: 3 }}
+            >
+              {[p.date, addDaysIso(p.date, DAYS_SHOWN - 1)].map((d, i) => (
+                <View key={d} style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 5 }}>
+                  {i ? (
+                    <Text style={{ color: pt.ink3, fontSize: 20, lineHeight: 28 }}>–</Text>
+                  ) : null}
+                  <Text
+                    testID={i ? 'day-title-to' : 'day-title'}
+                    style={{
+                      color: pt.ink,
+                      fontSize: 30,
+                      lineHeight: 34,
+                      fontWeight: standard ? '700' : '400',
+                      letterSpacing: -1.2,
+                      fontFamily: pt.serif,
+                    }}
+                  >
+                    {dayOfMonth(d)}
+                  </Text>
+                  <Text
+                    style={{
+                      color: pt.ink2,
+                      fontSize: 12,
+                      lineHeight: 22,
+                      fontWeight: '600',
+                      fontFamily: pt.sans,
+                    }}
+                  >
+                    {upper(t(`planner.gg_${weekdayOf(d)}`).slice(0, 3))}
+                  </Text>
+                </View>
+              ))}
+            </Pressable>
+          ) : inMonth ? null : (
             <Pressable
               testID="planner-day"
               accessibilityRole="button"

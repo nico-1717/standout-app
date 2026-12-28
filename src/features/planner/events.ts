@@ -27,6 +27,8 @@ export interface EventRow extends RepeatSource {
   project_uuid: string | null;
   importance: string;
   color: string | null;
+  /** il colore del progetto o dell'abitudine a cui è legato, se non ha un colore suo né una categoria */
+  linkColor?: string;
   item_type: string;
   is_completed: number;
   notify_type: string;

@@ -35,10 +35,12 @@ import {
   type Repeat,
   type Unit,
 } from './model';
-import { longHex, type PlannerTheme } from './plannerTheme';
+import { longHex, sheetTheme, type PlannerTheme } from './plannerTheme';
 import type { Calendar, Category, PlannerRepo } from './repo';
+import { isPlannerThing } from './scope';
 import {
   Field,
+  FieldLabel,
   fieldBox,
   IconBtn,
   RowSB,
@@ -114,15 +116,20 @@ export function EventSheet(p: {
   /** crea un progetto al volo dal selettore (restituisce il suo uuid) */
   onCreateProject?: (name: string, parent: string | null) => string | null;
   target: SheetTarget;
+  /** un evento nuovo nasce del planner (si è aperto da lì) e non del calendario; si cambia con l'interruttore in cima */
+  inPlanner?: boolean;
   onClose: () => void;
   /** dopo una modifica: la schermata rilegge */
   onChanged: () => void;
 }) {
-  const { pt, target } = p;
+  const { target, pt: page } = p;
   const { t } = useTranslation();
   const view = target.mode === 'edit' ? target.view : null;
   const fresh = target.mode === 'new' ? target : null;
   const projects = p.projects ?? [];
+  // i calendari del planner non si scelgono: dicono solo che l'evento è suo (scope.ts)
+  const own = useMemo(() => p.repo.plannerCalendars(), [p.repo]);
+  const plannerCal = useMemo(() => p.repo.plannerCalendar(), [p.repo]);
 
   const [f, setF] = useState(() => {
     if (view) {
@@ -159,7 +166,7 @@ export function EventSheet(p: {
       endDate: fresh?.date ?? '',
       start,
       end: fresh?.end ?? timeOf(Math.min(1439, minutesOf(start) + 60)),
-      calendar: null as string | null,
+      calendar: p.inPlanner ? plannerCal : null,
       category: (fresh?.category ?? null) as string | null,
       project: null as string | null,
       color: null as string | null,
@@ -258,13 +265,39 @@ export function EventSheet(p: {
   const inSeries = !!view && (view.isOccurrence || view.isException || view.repeat !== 'none');
 
   const project = f.project ? (projects.find((x) => x.uuid === f.project) ?? null) : null;
-  const projectColor = project?.color ? longHex(project.color, pt.neutralEv) : null;
+  const projectColor = project?.color ? longHex(project.color, page.neutralEv) : null;
   const category = f.category ? (p.categories.find((c) => c.uuid === f.category) ?? null) : null;
   const baseColor = category
-    ? longHex(category.color, pt.neutralEv)
-    : (projectColor ?? pt.neutralEv);
-  // il colore del foglio: quello scelto, della categoria, del progetto, o il neutro
-  const tint = f.color ? longHex(f.color, pt.neutralEv) : baseColor;
+    ? longHex(category.color, page.neutralEv)
+    : (projectColor ?? page.neutralEv);
+  // il colore del foglio: quello scelto, della categoria, del progetto; senza niente il foglio resta grigio
+  const tint = f.color ? longHex(f.color, page.neutralEv) : baseColor;
+  const pt = sheetTheme(page, tint === page.neutralEv ? null : tint);
+
+  // di chi è: del planner o del calendario. Un'abitudine, una routine e un blocco di studio sono del planner e basta
+  const inPlanner = isPlannerThing(
+    {
+      calendarUuid: f.calendar,
+      habitUuid: view?.habitUuid ?? null,
+      routineGroup: view?.routineGroup ?? null,
+      type: f.type,
+    },
+    own,
+  );
+  const canMove =
+    !!plannerCal &&
+    !view?.habitUuid &&
+    !view?.routineGroup &&
+    !p.calendars.some((c) => c.role === 'study' && c.uuid === f.calendar);
+  // il calendario di prima: chi va sul planner e ci ripensa torna dov'era
+  const [calBefore, setCalBefore] = useState(f.calendar && own.has(f.calendar) ? null : f.calendar);
+  const moveTo = (where: 'planner' | 'calendar') => {
+    if ((where === 'planner') === inPlanner) return;
+    if (where === 'planner') {
+      setCalBefore(f.calendar);
+      set('calendar', plannerCal);
+    } else edit((s) => ({ ...s, calendar: calBefore, type: 'event' })); // un task è solo del planner
+  };
 
   const input = (): EventInput => ({
     title: f.title,
@@ -444,6 +477,8 @@ export function EventSheet(p: {
     paddingHorizontal: 13,
     paddingVertical: 12,
   } as const;
+  /** calendario e categoria: due campi alti uguali */
+  const META_H = 42;
 
   const openMap = () => {
     const s = shownPlace;
@@ -482,7 +517,7 @@ export function EventSheet(p: {
   }
 
   const calChoices = p.calendars
-    .filter((c) => c.role !== 'study' || f.calendar === c.uuid)
+    .filter((c) => (c.role === 'study' ? f.calendar === c.uuid : !own.has(c.uuid)))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   const activeCal = f.calendar ?? p.calendars.find((c) => c.is_default)?.uuid ?? '';
 
@@ -490,7 +525,7 @@ export function EventSheet(p: {
     <>
       <SheetPanel
         pt={pt}
-        tint={tint}
+        bg={pt.sheet}
         onBackdrop={onBackdrop}
         onClose={p.onClose}
         head={
@@ -545,21 +580,51 @@ export function EventSheet(p: {
             keyboardShouldPersistTaps="handled"
             // scorrendo il foglio la tastiera si chiude da sé
             keyboardDismissMode="on-drag"
-            contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 40 }}
+            contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 40 }}
           >
-            {/* titolo + progetto, tipo e priorità */}
-            <Field pt={pt}>
+            {canMove ? (
+              <View style={{ marginBottom: 14 }}>
+                <Seg
+                  pt={pt}
+                  wide
+                  testID="sheet-where"
+                  value={inPlanner ? 'planner' : 'calendar'}
+                  onChange={moveTo}
+                  options={[
+                    {
+                      id: 'planner',
+                      label: t('planner.sez_planner'),
+                      icon: 'lines',
+                      testID: 'where-planner',
+                    },
+                    {
+                      id: 'calendar',
+                      label: t('planner.sez_calendario'),
+                      icon: 'calendar',
+                      testID: 'where-calendar',
+                    },
+                  ]}
+                />
+              </View>
+            ) : null}
+
+            {/* il titolo scritto sul foglio, con accanto il progetto; sotto, tipo e priorità */}
+            <Field pt={pt} gap={18}>
               <View
-                style={[
-                  fieldBox(pt),
-                  { flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 6 },
-                ]}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  marginHorizontal: 2,
+                  marginBottom: 11,
+                }}
               >
                 <TextInput
                   testID="sheet-title"
                   autoFocus={!view}
                   value={f.title}
                   maxLength={180}
+                  maxFontSizeMultiplier={1.3}
                   onChangeText={(v) => {
                     set('title', v);
                     // il luogo può arrivare da solo, se il titolo nomina un posto salvato (solo a luogo vuoto)
@@ -572,29 +637,35 @@ export function EventSheet(p: {
                   placeholderTextColor={pt.ink3}
                   style={{
                     flex: 1,
-                    paddingHorizontal: 13,
-                    paddingVertical: 12,
+                    minWidth: 0,
+                    paddingVertical: 4,
+                    paddingHorizontal: 0,
                     color: pt.ink,
-                    fontSize: 15,
+                    fontSize: 30,
+                    fontWeight: '700',
+                    letterSpacing: -1.1,
                     fontFamily: pt.sans,
                   }}
                 />
                 <IconBtn
                   pt={pt}
+                  size={38}
+                  flat
                   testID="sheet-project-btn"
                   label={t('todo.collega_progetto')}
                   onPress={() => setSubSheet('project')}
                 >
-                  <SheetGlyph name="folder" color={pt.ink2} />
+                  <SheetGlyph name="folder" color={pt.ink} size={18} />
                 </IconBtn>
               </View>
               {project ? (
                 <Text
                   testID="sheet-project-name"
                   style={{
-                    color: pt.ink3,
-                    fontSize: 11.5,
-                    marginTop: 6,
+                    color: pt.label,
+                    fontSize: 12.5,
+                    marginTop: -6,
+                    marginBottom: 11,
                     marginHorizontal: 2,
                     fontFamily: pt.sans,
                   }}
@@ -606,45 +677,53 @@ export function EventSheet(p: {
               <View
                 style={{
                   flexDirection: 'row',
+                  flexWrap: 'wrap',
                   alignItems: 'center',
+                  justifyContent: 'space-between',
                   gap: 8,
-                  marginTop: 8,
-                  marginHorizontal: 2,
                 }}
               >
-                <Seg
-                  pt={pt}
-                  small
-                  testID="sheet-type"
-                  value={f.type}
-                  onChange={(v) => set('type', v)}
-                  options={[
-                    { id: 'event', label: t('planner.evento'), testID: 'type-event' },
-                    { id: 'task', label: t('planner.task'), testID: 'type-task' },
-                  ]}
-                />
-                <View style={{ marginLeft: 'auto', flexShrink: 1 }}>
+                {inPlanner ? (
                   <Seg
                     pt={pt}
                     small
-                    tight
-                    testID="sheet-importance"
-                    value={f.importance}
-                    onChange={(v) => set('importance', v)}
+                    testID="sheet-type"
+                    value={f.type}
+                    onChange={(v) =>
+                      // resta del planner anche se era un vecchio task con un calendario qualunque
+                      edit((s) => ({
+                        ...s,
+                        type: v,
+                        calendar: s.calendar && own.has(s.calendar) ? s.calendar : plannerCal,
+                      }))
+                    }
                     options={[
-                      { id: 'normal', label: t('planner.normale'), testID: 'imp-normal' },
-                      { id: 'high', label: t('planner.importante'), testID: 'imp-high' },
-                      { id: 'highest', label: t('planner.importantissimo'), testID: 'imp-highest' },
+                      { id: 'event', label: t('planner.evento'), testID: 'type-event' },
+                      { id: 'task', label: t('planner.task'), testID: 'type-task' },
                     ]}
                   />
-                </View>
+                ) : null}
+                <Seg
+                  pt={pt}
+                  small
+                  tight
+                  testID="sheet-importance"
+                  value={f.importance}
+                  onChange={(v) => set('importance', v)}
+                  options={[
+                    { id: 'normal', label: t('planner.normale'), testID: 'imp-normal' },
+                    { id: 'high', label: t('planner.importante'), testID: 'imp-high' },
+                    { id: 'highest', label: t('planner.importantissimo'), testID: 'imp-highest' },
+                  ]}
+                />
               </View>
             </Field>
 
-            {/* quando: una linea dall'inizio alla fine, con la durata in mezzo */}
-            <Field pt={pt} label={t('planner.quando')}>
+            {/* quando: inizio → fine in grande, la durata sotto */}
+            <Field pt={pt} gap={17}>
               <WhenField
                 pt={pt}
+                label={pt.label}
                 date={f.date}
                 endDate={f.endDate}
                 start={f.start}
@@ -664,13 +743,12 @@ export function EventSheet(p: {
             </Field>
 
             {/* ripetizione e avviso: una riga sola con due scelte affiancate, senza titoli (come sul sito) */}
-            <Field pt={pt}>
+            <Field pt={pt} gap={17}>
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 <View style={{ flex: 1 }}>
                   <SelectField
                     pt={pt}
                     wide
-                    glass
                     icon="repeat"
                     testID="rep"
                     title={t('planner.ripeti')}
@@ -683,7 +761,6 @@ export function EventSheet(p: {
                   <SelectField
                     pt={pt}
                     wide
-                    glass
                     icon="bell"
                     testID="not"
                     title={t('planner.notifica')}
@@ -760,73 +837,97 @@ export function EventSheet(p: {
               ) : null}
             </Field>
 
-            {/* calendario */}
-            {calChoices.length > 1 ? (
-              <Field pt={pt} label={t('planner.calendario')}>
-                <SelectField
-                  pt={pt}
-                  wide
-                  testID="cal"
-                  title={t('planner.calendario')}
-                  value={activeCal}
-                  options={calChoices.map((c) => ({
-                    id: c.uuid,
-                    label: c.name,
-                    dot: c.color ?? pt.accent,
-                  }))}
-                  tintBorder
-                  onChange={(v) => set('calendar', v)}
-                />
-              </Field>
-            ) : null}
-
-            {/* categoria: un menu e, accanto, l'ultima usata e le suggerite dal titolo */}
-            <Field pt={pt} label={t('planner.categoria')}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                {/* il cerchio del colore: toccandolo si apre l'elenco dei colori con i loro nomi */}
-                <SelectField
-                  pt={pt}
-                  bigDots
-                  testID="color"
-                  title={t('planner.colore')}
-                  value={f.color ?? '__base'}
-                  options={[
-                    {
-                      id: '__base',
-                      label: `${t('planner.col_categoria')} · ${categoryOptions.find((o) => o.id === (f.category ?? (project ? '__project' : '__none')))?.label ?? ''}`,
-                      dot: baseColor,
-                    },
-                    ...EVENT_COLORS.map((c) => ({ id: c.hex, label: t(c.key), dot: c.hex })),
-                  ]}
-                  onChange={(v) => set('color', v === '__base' ? null : v)}
-                  trigger={(open) => (
-                    <Swatch pt={pt} testID="color-btn" color={tint} on size={22} onPress={open} />
-                  )}
-                />
-                <View style={{ flexBasis: '38%', maxWidth: 190, flexShrink: 0 }}>
-                  <SelectField
-                    pt={pt}
-                    wide
-                    compact
-                    testID="cat"
-                    title={t('planner.categoria')}
-                    value={f.category ?? (project ? '__project' : '__none')}
-                    options={categoryOptions}
-                    onChange={(v) =>
-                      edit((s) => ({
-                        ...s,
-                        category: v === '__none' || v === '__project' ? null : v,
-                        color: null,
-                      }))
-                    }
-                  />
+            {/* calendario e categoria affiancati (nel planner la categoria da sola); sotto, le proposte */}
+            <Field pt={pt} gap={17}>
+              <View style={{ flexDirection: 'row', gap: 9 }}>
+                {!inPlanner && calChoices.length > 1 ? (
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <FieldLabel pt={pt} color={pt.label}>
+                      {t('planner.calendario')}
+                    </FieldLabel>
+                    <SelectField
+                      pt={pt}
+                      wide
+                      height={META_H}
+                      testID="cal"
+                      title={t('planner.calendario')}
+                      value={activeCal}
+                      options={calChoices.map((c) => ({
+                        id: c.uuid,
+                        label: c.name,
+                        dot: c.color ?? pt.accent,
+                      }))}
+                      onChange={(v) => set('calendar', v)}
+                    />
+                  </View>
+                ) : null}
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <FieldLabel pt={pt} color={pt.label}>
+                    {t('planner.categoria')}
+                  </FieldLabel>
+                  <View
+                    style={[
+                      fieldBox(pt),
+                      { flexDirection: 'row', alignItems: 'center', paddingLeft: 14 },
+                    ]}
+                  >
+                    {/* il cerchio del colore: toccandolo si apre l'elenco dei colori con i loro nomi */}
+                    <SelectField
+                      pt={pt}
+                      bigDots
+                      testID="color"
+                      title={t('planner.colore')}
+                      value={f.color ?? '__base'}
+                      options={[
+                        {
+                          id: '__base',
+                          label: `${t('planner.col_categoria')} · ${categoryOptions.find((o) => o.id === (f.category ?? (project ? '__project' : '__none')))?.label ?? ''}`,
+                          dot: baseColor,
+                        },
+                        ...EVENT_COLORS.map((c) => ({ id: c.hex, label: t(c.key), dot: c.hex })),
+                      ]}
+                      onChange={(v) => set('color', v === '__base' ? null : v)}
+                      trigger={(open) => (
+                        <Swatch
+                          pt={{ ...pt, card: pt.sheet }}
+                          testID="color-btn"
+                          color={tint}
+                          on
+                          size={15}
+                          hit={12}
+                          onPress={open}
+                        />
+                      )}
+                    />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <SelectField
+                        pt={pt}
+                        wide
+                        bare
+                        height={META_H - 1}
+                        testID="cat"
+                        title={t('planner.categoria')}
+                        value={f.category ?? (project ? '__project' : '__none')}
+                        options={categoryOptions}
+                        onChange={(v) =>
+                          edit((s) => ({
+                            ...s,
+                            category: v === '__none' || v === '__project' ? null : v,
+                            color: null,
+                          }))
+                        }
+                      />
+                    </View>
+                  </View>
                 </View>
+              </View>
+              {picks.length ? (
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
                   keyboardShouldPersistTaps="handled"
-                  style={{ flex: 1 }}
-                  contentContainerStyle={{ gap: 6, alignItems: 'center', paddingVertical: 2 }}
+                  style={{ marginTop: 9, marginHorizontal: -16 }}
+                  contentContainerStyle={{ gap: 6, alignItems: 'center', paddingHorizontal: 16 }}
                 >
                   {picks.map((c) => (
                     <Tag
@@ -836,6 +937,7 @@ export function EventSheet(p: {
                       label={c.name}
                       color={longHex(c.color, pt.accent)}
                       on={f.category === c.uuid}
+                      onFill={pt.fillOn}
                       onPress={() =>
                         edit((s) => ({
                           ...s,
@@ -846,18 +948,19 @@ export function EventSheet(p: {
                       trailing={
                         <SheetGlyph
                           name={c.why === 'last' ? 'clock' : 'spark'}
-                          color={pt.ink3}
-                          size={11}
+                          color={pt.ink2}
+                          size={12}
+                          stroke={2}
                         />
                       }
                     />
                   ))}
                 </ScrollView>
-              </View>
+              ) : null}
             </Field>
 
             {/* luogo */}
-            <Field pt={pt} label={t('planner.luogo')}>
+            <Field pt={pt} gap={17} label={t('planner.luogo')} labelColor={pt.label}>
               <View
                 style={[
                   fieldBox(pt),
@@ -944,7 +1047,7 @@ export function EventSheet(p: {
 
             {/* invitati */}
             {book ? (
-              <Field pt={pt} label={t('planner.invitati')}>
+              <Field pt={pt} gap={17} label={t('planner.invitati')} labelColor={pt.label}>
                 <GuestsField
                   pt={pt}
                   guests={guests}
@@ -961,7 +1064,7 @@ export function EventSheet(p: {
             ) : null}
 
             {/* note */}
-            <Field pt={pt} label={t('planner.note')}>
+            <Field pt={pt} gap={17} label={t('planner.note')} labelColor={pt.label}>
               <TextInput
                 testID="sheet-notes"
                 value={f.notes}
@@ -970,7 +1073,7 @@ export function EventSheet(p: {
                 maxLength={4000}
                 placeholder={t('planner.qualcosa_da_ricordare')}
                 placeholderTextColor={pt.ink3}
-                style={[fieldInput, { minHeight: 200, lineHeight: 23, textAlignVertical: 'top' }]}
+                style={[fieldInput, { minHeight: 160, lineHeight: 23, textAlignVertical: 'top' }]}
               />
             </Field>
 
@@ -1017,7 +1120,7 @@ export function EventSheet(p: {
         ) : null}
         {subSheet === 'places' && book ? (
           <SavedPlacesSheet
-            pt={pt}
+            pt={page}
             book={book}
             places={places}
             onPlaces={setPlaces}
@@ -1036,7 +1139,7 @@ export function EventSheet(p: {
         ) : null}
         {subSheet === 'contacts' && book ? (
           <ContactsSheet
-            pt={pt}
+            pt={page}
             book={book}
             contacts={contacts}
             onContacts={setContacts}

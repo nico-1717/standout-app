@@ -1,5 +1,5 @@
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
-import { Platform, Pressable, View } from 'react-native';
+import { Platform, Pressable, View, type TextStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Text } from '@/ui/CappedText';
@@ -36,6 +36,17 @@ export const shortDate = (
   return `${day}${d} ${month(m ?? 1).slice(0, 3)} ${String(y).slice(2)}`;
 };
 
+/** «Lun 28 Dic»: la data sotto le ore grandi del foglio; l'anno si scrive solo se non è quello in corso. */
+export const dayUnder = (
+  iso: string,
+  month: (n: number) => string,
+  weekday: (n: number) => string,
+  thisYear = new Date().getFullYear(),
+) => {
+  const full = shortDate(iso, month, weekday).replace(',', '');
+  return Number(iso.slice(0, 4)) === thisYear ? full.replace(/ \d+$/, '') : full;
+};
+
 /** `.pl-pick`: data o ora. Su iPhone il selettore compatto di sistema; altrove un tocco apre quello del telefono. */
 export function Pick({
   pt,
@@ -49,6 +60,7 @@ export function Pick({
   width,
   short,
   bare,
+  plain,
 }: {
   pt: PlannerTheme;
   kind: 'date' | 'time';
@@ -64,6 +76,8 @@ export function Pick({
   short?: boolean;
   /** senza il riquadro: sta dentro un riquadro più grande (data e ora unite); su iPhone anche l'ora è testo con il selettore sopra */
   bare?: boolean;
+  /** scritta sul foglio, senza riquadro e con questa scrittura (le ore grandi e la data sotto) */
+  plain?: TextStyle;
 }) {
   const { t } = useTranslation();
   const isDate = kind === 'date';
@@ -71,15 +85,82 @@ export function Pick({
   const from = (d: Date) => (isDate ? isoOf(d) : hhmmOf(d));
   const native = current && Platform.OS === 'ios';
   const label =
-    isDate && short && value
-      ? shortDate(
+    isDate && (short || plain) && value
+      ? (plain ? dayUnder : shortDate)(
           value,
           (n) => t(`planner.mese_${n}`),
           (n) => t(`planner.gg_${n}`),
         )
       : value;
+  const openSystem = () => {
+    const base = current ?? new Date();
+    if (Platform.OS === 'ios') return onChange(from(base));
+    DateTimePickerAndroid.open({
+      value: base,
+      mode: kind,
+      is24Hour: true,
+      onValueChange: (_, d) => d && onChange(from(d)),
+    });
+  };
   // iOS, data breve (o ora dentro un riquadro unito): il selettore di sistema sta sopra al testo, trasparente, e prende lui il tocco
   const overlay = native && (isDate ? short : bare);
+  if (plain) {
+    const text = (
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        maxFontSizeMultiplier={1.2}
+        style={[
+          { color: pt.ink, fontFamily: pt.sans, fontVariant: ['tabular-nums'] },
+          plain,
+          dim ? { opacity: 0.7 } : null,
+        ]}
+      >
+        {label || '—'}
+      </Text>
+    );
+    if (!native)
+      return (
+        <Pressable
+          testID={testID}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          hitSlop={{ top: 2, bottom: 2, right: 12 }}
+          onPress={openSystem}
+        >
+          {text}
+        </Pressable>
+      );
+    // il selettore compatto di iOS è più piccolo della scritta: si ingrandisce quanto basta a coprirla tutta
+    const grow = Math.max(1, ((plain.lineHeight ?? 34) * 1.02) / 34);
+    return (
+      <View style={{ alignSelf: 'flex-start', overflow: 'hidden' }}>
+        {text}
+        <View
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: 0.011,
+          }}
+        >
+          <DateTimePicker
+            testID={testID}
+            value={current}
+            mode={kind}
+            display="compact"
+            themeVariant={pt.dark ? 'dark' : 'light'}
+            style={{ transform: [{ scale: grow }] }}
+            onValueChange={(_, d) => d && onChange(from(d))}
+          />
+        </View>
+      </View>
+    );
+  }
   return (
     <View
       style={[
@@ -142,16 +223,7 @@ export function Pick({
         <Pressable
           testID={testID}
           accessibilityRole="button"
-          onPress={() => {
-            const base = current ?? new Date();
-            if (Platform.OS === 'ios') return onChange(from(base));
-            DateTimePickerAndroid.open({
-              value: base,
-              mode: kind,
-              is24Hour: true,
-              onValueChange: (_, d) => d && onChange(from(d)),
-            });
-          }}
+          onPress={openSystem}
           style={{ paddingVertical: 8, justifyContent: 'center', flexGrow: 1 }}
         >
           <Text

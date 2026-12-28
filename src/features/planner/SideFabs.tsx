@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import Animated, {
   Easing,
   FadeIn,
@@ -20,10 +20,11 @@ import { Pick } from './Pick';
 import { LineIcon } from './PlannerIcons';
 import type { PlannerTheme } from './plannerTheme';
 import type { Armed } from './armed';
+import { armedFromDayProject, hoursText, projectRows, type DayProject } from './dayProjects';
 
 const FAB_MS = 340;
 
-type Glyph = 'routine' | 'tag' | 'star' | 'clock' | 'chevUp' | 'chevDown';
+type Glyph = 'routine' | 'tag' | 'marker' | 'clock' | 'chevUp' | 'chevDown';
 
 /** Il tondo di vetro dei tastini sul bordo destro (.pl-fab): 36px, filo sottile, ombra morbida. */
 function Fab(p: {
@@ -132,7 +133,7 @@ function HabitRing(p: { pt: PlannerTheme; progress: number; label: string; onPre
       <View
         style={{
           width: 26,
-          height: 26,
+          height: PILL_H,
           borderRadius: 13,
           alignItems: 'center',
           justifyContent: 'center',
@@ -189,16 +190,83 @@ function ArmedChip(p: { pt: PlannerTheme; armed: Armed; onPress: () => void }) {
   );
 }
 
+const PILL_H = 33;
+
+/** Un progetto con quanto ne resta da mettere: si tocca, poi si tocca l'ora. */
+function ProjectPill(p: { pt: PlannerTheme; it: DayProject; onPress: () => void }) {
+  const { t } = useTranslation();
+  const { pt, it } = p;
+  const placed = it.goal > 0 && it.left <= 0;
+  const note = !it.goal
+    ? null
+    : placed
+      ? t('planner.gia_messo')
+      : it.left < it.goal
+        ? t('planner.resta_di', { resta: hoursText(it.left, t), tot: hoursText(it.goal, t) })
+        : hoursText(it.goal, t);
+  return (
+    <Animated.View entering={FadeIn.duration(140)}>
+      <Pressable
+        testID={`day-project-${it.uuid}`}
+        accessibilityRole="button"
+        accessibilityLabel={note ? `${it.name}, ${note}` : it.name}
+        onPress={p.onPress}
+        style={({ pressed }) => ({
+          height: PILL_H,
+          maxWidth: 290,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 8,
+          paddingLeft: 12,
+          paddingRight: 14,
+          borderRadius: PILL_H / 2,
+          backgroundColor: pt.pill,
+          borderWidth: 0.5,
+          borderColor: pt.fieldRing,
+          boxShadow: pt.dark ? '0 8px 20px rgba(0,0,0,.6)' : '0 6px 18px -8px rgba(0,0,0,.3)',
+          transform: [{ scale: pressed ? 0.95 : 1 }],
+        })}
+      >
+        {placed ? (
+          <LineIcon name="check" color={pt.dark ? '#5FDC7E' : '#1F8A3B'} size={14} />
+        ) : (
+          <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: it.color }} />
+        )}
+        <Text
+          numberOfLines={1}
+          style={{
+            flexShrink: 1,
+            color: placed ? pt.ink3 : pt.ink,
+            fontSize: 14,
+            fontWeight: '500',
+            fontFamily: pt.sans,
+          }}
+        >
+          {it.name}
+        </Text>
+        {note ? (
+          <Text style={{ color: pt.ink3, fontSize: 12.5, fontFamily: pt.sans }}>{note}</Text>
+        ) : null}
+      </Pressable>
+    </Animated.View>
+  );
+}
+
 /**
- * La colonna di tastini sul bordo destro (#plFabs): in cima l'anello delle abitudini, poi routine, categoria, preferiti
- * (solo se ce ne sono) e anticipi/ritardi; l'ultima freccetta chiude e riapre la colonna.
+ * La colonna di tastini sul bordo destro (#plFabs): in cima l'anello delle abitudini, poi routine, categoria, i progetti
+ * del giorno e anticipi/ritardi; l'ultima freccetta chiude e riapre la colonna.
  */
 export function SideFabs(p: {
   pt: PlannerTheme;
   top: number;
   open: boolean;
   progress: number;
-  hasFavorites: boolean;
+  /** i progetti del giorno: quanti hanno ancora ore da mettere, e l'elenco quando è aperto */
+  projectsLeft: number;
+  projects: DayProject[] | null;
+  /** l'altezza che può prendere l'elenco dei progetti: oltre, scorre */
+  room?: number;
+  onPickProject: (a: Armed) => void;
   shiftOn: boolean;
   /** cosa è armato adesso (si posa toccando la griglia) */
   armed: Armed | null;
@@ -207,7 +275,7 @@ export function SideFabs(p: {
   onRing: () => void;
   onRoutine: () => void;
   onCategory: () => void;
-  onFavorites: () => void;
+  onProjects: () => void;
   onShift: () => void;
 }) {
   const { t: tr } = useTranslation();
@@ -224,8 +292,13 @@ export function SideFabs(p: {
     setMoving(true);
     if (p.open) setShow(true);
   }
-  const count = 3 + (p.hasFavorites ? 1 : 0);
-  const groupH = count * 36 + (count - 1) * 6;
+  const rows = p.projects ? projectRows(p.projects) : [];
+  // con l'elenco aperto i due tastini sotto lasciano il posto alle pillole (che altrimenti finiscono sotto il «+»)
+  const listing = rows.length > 0;
+  const count = listing ? 3 : 4;
+  const fullH = listing ? rows.length * (PILL_H + 6) - 6 : 0;
+  const listH = Math.min(fullH, Math.max(3.5 * (PILL_H + 6), p.room ?? fullH));
+  const groupH = count * 36 + (count - 1) * 6 + (listing ? listH + 6 : 0);
   useEffect(() => {
     const run = {
       duration: FAB_MS,
@@ -282,35 +355,110 @@ export function SideFabs(p: {
               on={p.armed?.kind === 'category'}
               onPress={p.onCategory}
             />
-            {p.hasFavorites ? (
+            <View>
               <Fab
                 pt={pt}
-                testID="fab-favorites"
-                label={tr('planner.progetti_preferiti')}
-                icon="star"
-                on={p.armed?.kind === 'project'}
-                onPress={p.onFavorites}
+                testID="fab-projects"
+                label={tr('planner.progetti_del_giorno')}
+                icon="marker"
+                on={p.armed?.kind === 'project' || p.projects !== null}
+                onPress={p.onProjects}
               />
-            ) : null}
-            <Fab
-              pt={pt}
-              testID="fab-shift"
-              label={tr('planner.anticipa_o_ritarda')}
-              icon="clock"
-              on={p.shiftOn}
-              onPress={p.onShift}
-            />
+              {p.projectsLeft > 0 && p.armed?.kind !== 'project' ? (
+                <View
+                  testID="fab-projects-left"
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute',
+                    right: -4,
+                    top: -4,
+                    minWidth: 16,
+                    height: 16,
+                    paddingHorizontal: 4,
+                    borderRadius: 8,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: pt.accent,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: pt.onAccent,
+                      fontSize: 10,
+                      lineHeight: 12,
+                      fontWeight: '800',
+                      fontFamily: pt.sans,
+                    }}
+                  >
+                    {p.projectsLeft}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+            {listing ? (
+              <ScrollView
+                testID="day-projects"
+                scrollEnabled={listH < fullH}
+                showsVerticalScrollIndicator={false}
+                style={[
+                  { flexGrow: 0, height: listH },
+                  // ritagliata solo se scorre: le ombre delle pillole escono dai bordi
+                  listH < fullH ? null : { overflow: 'visible' },
+                ]}
+                contentContainerStyle={{ alignItems: 'flex-end', gap: 6 }}
+              >
+                {rows.map((r) =>
+                  r.kind === 'project' ? (
+                    <ProjectPill
+                      key={r.it.uuid}
+                      pt={pt}
+                      it={r.it}
+                      onPress={() => p.onPickProject(armedFromDayProject(r.it))}
+                    />
+                  ) : (
+                    <View
+                      key={r.kind}
+                      style={{
+                        // sotto ci può essere un appuntamento bianco: la scritta ha un fondo suo
+                        height: 26,
+                        justifyContent: 'center',
+                        paddingHorizontal: 12,
+                        borderRadius: PILL_H / 2,
+                        backgroundColor: pt.pill,
+                      }}
+                    >
+                      <Text style={{ color: pt.ink3, fontSize: 12, fontFamily: pt.sans }}>
+                        {tr(
+                          r.kind === 'none' ? 'planner.nessun_progetto_oggi' : 'planner.preferiti',
+                        )}
+                      </Text>
+                    </View>
+                  ),
+                )}
+              </ScrollView>
+            ) : (
+              <Fab
+                pt={pt}
+                testID="fab-shift"
+                label={tr('planner.anticipa_o_ritarda')}
+                icon="clock"
+                on={p.shiftOn}
+                onPress={p.onShift}
+              />
+            )}
           </View>
         </Animated.View>
       ) : null}
-      <Fab
-        pt={pt}
-        testID="fab-toggle"
-        label={tr('planner.mostra_o_nascondi_i_tastini')}
-        icon="chevDown"
-        turn={t}
-        onPress={p.onToggle}
-      />
+      {listing && p.open ? null : (
+        <Fab
+          pt={pt}
+          testID="fab-toggle"
+          label={tr('planner.mostra_o_nascondi_i_tastini')}
+          icon="chevDown"
+          turn={t}
+          onPress={p.onToggle}
+        />
+      )}
     </View>
   );
 }

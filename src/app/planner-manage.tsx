@@ -39,7 +39,7 @@ export default function PlannerManage() {
     void version;
     return repo
       ? {
-          cals: repo.calendars(),
+          cals: repo.realCalendars(),
           cats: repo.categories(),
           kws: repo.keywords(),
           contacts: book?.contacts() ?? [],

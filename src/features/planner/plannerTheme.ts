@@ -157,18 +157,80 @@ export function plannerTheme(
   };
 }
 
-/** Il colore di un evento: il suo, quello della categoria, o il neutro. */
+/** Il colore di un evento: il suo, quello della categoria, del progetto o dell'abitudine, o il neutro. */
 export function eventColor(
   pt: PlannerTheme,
-  ev: { color: string | null },
+  ev: { color: string | null; linkColor?: string },
   category: { color: string } | null | undefined,
+  /** nel calendario, senza un colore suo né una categoria, vale quello del suo calendario (come `evColor` del sito) */
+  calendar?: { color: string | null } | null,
 ): string {
-  return longHex(ev.color ?? category?.color, pt.neutralEv);
+  return longHex(ev.color ?? category?.color ?? ev.linkColor ?? calendar?.color, pt.neutralEv);
 }
+
+/** Un appuntamento del calendario visto nel planner: bianco, con il testo scuro in tutti e due i temi. */
+export const calendarBlock = (pt: PlannerTheme) => ({
+  bg: pt.dark ? '#F5F5F7' : '#FFFFFF',
+  ink: '#111113',
+  ink2: '#4A4A50',
+  ring: pt.dark ? 'transparent' : 'rgba(17,17,19,.16)',
+});
 
 /** Lo sfondo di un blocco: il colore mescolato alla carta, più forte per gli importanti. */
 export function blockBackground(pt: PlannerTheme, ev: string, importance: string): string {
   const base = pt.style === 'standard' ? 0.26 : 0.3;
   const share = importance === 'highest' ? 0.68 : importance === 'high' ? 0.52 : base;
   return mix(ev, pt.card.startsWith('#') ? pt.card : '#FFFDFA', share);
+}
+
+/**
+ * Il foglio di un evento prende il suo colore: fondo, campi e scelta accesa sono tre gradi della stessa tinta
+ * (`planner_evento.css` del sito). `tint` null = nessuna categoria né progetto né colore: il foglio resta grigio.
+ * Restituisce un tema che i pezzi del foglio usano al posto di quello della pagina, e in più `sheet` (il fondo).
+ */
+export function sheetTheme(
+  pt: PlannerTheme,
+  tint: string | null,
+): PlannerTheme & { sheet: string; label: string } {
+  if (pt.dark) {
+    const base = pt.card;
+    const lines = {
+      hair: 'rgba(255,255,255,.17)',
+      hair2: 'rgba(255,255,255,.24)',
+      ink2: 'rgba(255,255,255,.86)',
+      ink3: 'rgba(255,255,255,.62)',
+    };
+    if (!tint)
+      return {
+        ...pt,
+        ...lines,
+        sheet: mix(pt.ink, base, 0.11),
+        fill: mix(pt.ink, base, 0.2),
+        fillOn: mix(pt.ink, base, 0.36),
+        label: pt.style === 'paper' ? pt.ink2 : '#C4C4CA',
+      };
+    return {
+      ...pt,
+      ...lines,
+      sheet: mix(tint, base, 0.27),
+      fill: mix(tint, base, 0.42),
+      fillOn: mix(tint, base, 0.66),
+      label: mix(tint, '#FFFFFF', 0.35),
+    };
+  }
+  if (!tint)
+    return {
+      ...pt,
+      sheet: pt.page,
+      fill: pt.card,
+      fillOn: mix(pt.ink, pt.card, 0.11),
+      label: pt.ink2,
+    };
+  return {
+    ...pt,
+    sheet: mix(tint, pt.card, 0.2),
+    fill: mix(tint, '#FFFFFF', 0.16),
+    fillOn: mix(tint, '#FFFFFF', 0.46),
+    label: mix(tint, '#3C3C43', 0.34),
+  };
 }

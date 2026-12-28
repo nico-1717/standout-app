@@ -27,28 +27,46 @@ export const fieldBox = (pt: PlannerTheme): ViewStyle => ({
 export function Field({
   pt,
   label,
+  labelColor,
+  gap = 13,
   children,
 }: {
   pt: PlannerTheme;
   label?: string;
+  /** il colore dell'etichetta (sul foglio di un evento prende la sua tinta) */
+  labelColor?: string;
+  gap?: number;
   children: ReactNode;
 }) {
   return (
-    <View style={{ marginBottom: 13 }}>
-      {label ? <FieldLabel pt={pt}>{label}</FieldLabel> : null}
+    <View style={{ marginBottom: gap }}>
+      {label ? (
+        <FieldLabel pt={pt} color={labelColor}>
+          {label}
+        </FieldLabel>
+      ) : null}
       {children}
     </View>
   );
 }
 
 /** `.pl-label`: 9,5 px, interlettera ampio, maiuscolo. */
-export function FieldLabel({ pt, children }: { pt: PlannerTheme; children: ReactNode }) {
+export function FieldLabel({
+  pt,
+  color,
+  children,
+}: {
+  pt: PlannerTheme;
+  color?: string;
+  children: ReactNode;
+}) {
   return (
     <Text
+      numberOfLines={1}
       style={{
         marginHorizontal: 2,
-        marginBottom: 5,
-        color: pt.ink3,
+        marginBottom: color ? 8 : 5,
+        color: color ?? pt.ink3,
         fontSize: 10,
         fontWeight: '500',
         letterSpacing: 1.8,
@@ -122,15 +140,18 @@ export function Seg<T extends string>({
   onChange,
   small,
   tight,
+  wide,
   testID,
 }: {
   pt: PlannerTheme;
-  options: { id: T; label: string; testID?: string }[];
+  options: { id: T; label: string; testID?: string; icon?: SheetIcon }[];
   value: T;
   onChange: (v: T) => void;
   small?: boolean;
   /** ancora più stretta (la priorità, che deve stare a destra sulla riga del tipo) */
   tight?: boolean;
+  /** larga quanto il foglio, le voci in parti uguali (Planner / Calendario) */
+  wide?: boolean;
   testID?: string;
 }) {
   return (
@@ -155,18 +176,27 @@ export function Seg<T extends string>({
             accessibilityState={{ selected: on }}
             onPress={() => onChange(o.id)}
             style={{
-              paddingVertical: small ? 5 : 8,
-              paddingHorizontal: tight ? 7 : small ? 11 : 6,
+              flex: wide ? 1 : undefined,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 7,
+              paddingVertical: small ? 5 : wide ? 6 : 8,
+              paddingHorizontal: tight ? 8 : small ? 11 : 6,
               borderRadius: 999,
               backgroundColor: on ? pt.fillOn : 'transparent',
               boxShadow: on ? '0 1px 2px rgba(0,0,0,.08)' : undefined,
             }}
           >
+            {o.icon ? (
+              <SheetGlyph name={o.icon} color={on ? pt.ink : pt.ink2} size={15} stroke={2} />
+            ) : null}
             <Text
+              numberOfLines={1}
               style={{
                 color: on ? pt.ink : pt.ink2,
-                fontSize: tight ? 11.5 : 12.5,
-                fontWeight: on ? '500' : '400',
+                fontSize: wide ? 14 : tight ? 12 : 12.5,
+                fontWeight: on ? (wide ? '600' : '500') : '400',
                 fontFamily: pt.sans,
               }}
             >
@@ -234,9 +264,12 @@ export function Tag({
   testID,
   dot = true,
   trailing,
+  onFill,
 }: {
   pt: PlannerTheme;
   label: string;
+  /** il fondo da accesa, quando sta su un foglio già del suo colore */
+  onFill?: string;
   color?: string;
   on: boolean;
   onPress: () => void;
@@ -258,9 +291,9 @@ export function Tag({
         paddingVertical: 7,
         paddingHorizontal: 12,
         borderRadius: 999,
-        backgroundColor: on ? mix(ev, pt.card, 0.3) : pt.fill,
+        backgroundColor: on ? (onFill ?? mix(ev, pt.card, 0.3)) : pt.fill,
         borderWidth: on ? 1 : 0.5,
-        borderColor: on ? mix(ev, pt.card, 0.6) : pt.hair,
+        borderColor: on ? (onFill ? pt.hair2 : mix(ev, pt.card, 0.6)) : pt.hair,
         transform: [{ scale: pressed ? 0.95 : 1 }],
       })}
     >
@@ -284,6 +317,7 @@ export function Swatch({
   onPress,
   testID,
   size = 34,
+  hit = 8,
 }: {
   pt: PlannerTheme;
   color: string;
@@ -291,6 +325,8 @@ export function Swatch({
   onPress: () => void;
   testID: string;
   size?: number;
+  /** quanto si allarga il posto dove si tocca */
+  hit?: number;
 }) {
   return (
     <Pressable
@@ -298,7 +334,7 @@ export function Swatch({
       accessibilityRole="radio"
       accessibilityState={{ selected: on }}
       onPress={onPress}
-      hitSlop={8}
+      hitSlop={hit}
       style={{
         width: size,
         height: size,
@@ -319,12 +355,17 @@ export function IconBtn({
   testID,
   label,
   onPress,
+  size = 32,
+  flat,
   children,
 }: {
   pt: PlannerTheme;
   testID: string;
   label: string;
   onPress: () => void;
+  size?: number;
+  /** del colore dei campi: sta sul foglio, non dentro un campo */
+  flat?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -334,12 +375,12 @@ export function IconBtn({
       accessibilityLabel={label}
       onPress={onPress}
       style={{
-        width: 32,
-        height: 32,
-        borderRadius: 16,
+        width: size,
+        height: size,
+        borderRadius: size / 2,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: pt.fillOn,
+        backgroundColor: flat ? pt.fill : pt.fillOn,
         borderWidth: 0.5,
         borderColor: pt.hair,
       }}
@@ -361,6 +402,9 @@ const ICONS = {
   spark: 'M12 3l1.8 6.2L20 11l-6.2 1.8L12 19l-1.8-6.2L4 11l6.2-1.8z',
   close: 'M6 6l12 12M18 6L6 18',
   repeat: 'M17 2l4 4-4 4M3 11V9a3 3 0 013-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 01-3 3H3',
+  lines: 'M4 6h16M4 12h10M4 18h13',
+  calendar:
+    'M6.4 5h11.2A2.4 2.4 0 0120 7.4v10.2a2.4 2.4 0 01-2.4 2.4H6.4A2.4 2.4 0 014 17.6V7.4A2.4 2.4 0 016.4 5zM4 10h16M9 5V3M15 5V3',
   bell: 'M6 8a6 6 0 0112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0',
 } as const;
 export type SheetIcon = keyof typeof ICONS;
@@ -470,7 +514,8 @@ export function SelectField<T extends string>({
   trigger,
   bigDots,
   glass,
-  tintBorder,
+  height,
+  bare,
 }: {
   pt: PlannerTheme;
   /** un disegno davanti al valore (quando la scelta non ha un titolo sopra) */
@@ -481,8 +526,10 @@ export function SelectField<T extends string>({
   bigDots?: boolean;
   /** campo secondario: più basso e quasi trasparente (ripetizione, avviso) */
   glass?: boolean;
-  /** il bordo prende il colore della voce scelta (i calendari) */
-  tintBorder?: boolean;
+  /** l'altezza del campo (38 di suo) */
+  height?: number;
+  /** senza riquadro: sta dentro un campo che ha anche altro (il cerchio del colore) */
+  bare?: boolean;
   /** `dot`: il pallino colorato davanti (le categorie) */
   options: { id: T; label: string; dot?: string }[];
   value: T;
@@ -515,19 +562,19 @@ export function SelectField<T extends string>({
               justifyContent: 'space-between',
               gap: 8,
               paddingHorizontal: glass ? 11 : 12,
-              minHeight: glass ? 30 : 38,
+              minHeight: height ?? (glass ? 30 : 38),
               minWidth: wide || compact ? 0 : 120,
             },
             glass ? { backgroundColor: pt.glass, borderColor: pt.glassEdge } : null,
-            tintBorder && currentOpt?.dot
-              ? { borderColor: currentOpt.dot, borderWidth: 1.5 }
+            bare
+              ? { backgroundColor: 'transparent', borderWidth: 0, paddingLeft: 12, flexGrow: 1 }
               : null,
             wide ? { alignSelf: 'stretch' } : null,
           ]}
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 }}>
             {icon ? <SheetGlyph name={icon} color={pt.ink3} size={glass ? 14 : 16} /> : null}
-            {currentOpt?.dot ? (
+            {currentOpt?.dot && !bare ? (
               <View
                 style={{ width: 11, height: 11, borderRadius: 6, backgroundColor: currentOpt.dot }}
               />
@@ -628,11 +675,11 @@ export function SelectField<T extends string>({
 
 /**
  * Il foglio vero e proprio (`.pl-ov` + `.pl-sheet`): lo sfondo scurito, il pannello in basso con gli angoli alti
- * arrotondati, la maniglia e la testata. `tint` lo colora leggermente (`pl-sheet-tinted`); `tall` lo alza (88 %).
+ * arrotondati, la maniglia e la testata. `bg` gli dà un colore suo (il foglio di un evento); `tall` lo alza (88 %).
  */
 export function SheetPanel({
   pt,
-  tint,
+  bg,
   tall,
   head,
   onBackdrop,
@@ -640,7 +687,8 @@ export function SheetPanel({
   children,
 }: {
   pt: PlannerTheme;
-  tint?: string;
+  /** il fondo del foglio, se non è quello delle carte */
+  bg?: string;
   tall?: boolean;
   head: ReactNode;
   onBackdrop: () => void;
@@ -669,7 +717,7 @@ export function SheetPanel({
             maxWidth: 620,
             alignSelf: 'center',
             height: tall ? '88%' : '78%',
-            backgroundColor: tint ? mix(tint, pt.card, 0.12) : pt.card,
+            backgroundColor: bg ?? pt.card,
             borderTopLeftRadius: R_XL,
             borderTopRightRadius: R_XL,
             overflow: 'hidden',

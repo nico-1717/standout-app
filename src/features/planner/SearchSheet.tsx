@@ -14,6 +14,7 @@ import type { Category, PlannerRepo } from './repo';
 export function SearchSheet({
   visible,
   repo,
+  only,
   pt,
   today,
   categories,
@@ -22,6 +23,8 @@ export function SearchSheet({
 }: {
   visible: boolean;
   repo: PlannerRepo | null;
+  /** nel calendario si cercano solo gli eventi, non le abitudini e le routine */
+  only?: 'calendar';
   pt: PlannerTheme;
   today: string;
   categories: Category[];
@@ -32,7 +35,7 @@ export function SearchSheet({
   const app = useTheme();
   const { t } = useTranslation();
   const [q, setQ] = useState('');
-  const hits = useMemo(() => (repo ? repo.search(q, today) : []), [repo, q, today]);
+  const hits = useMemo(() => (repo ? repo.search(q, today, only) : []), [repo, q, today, only]);
   const ht = useMemo(() => habitsTheme(app.scheme, undefined, app.style), [app.scheme, app.style]);
   const typed = q.trim().length >= 2;
   return (

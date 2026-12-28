@@ -3,7 +3,6 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import '@/core/i18n';
 import { ThemeProvider, useTheme } from '@/core/theme/ThemeProvider';
 import type { Habit } from '@/features/habits/logic';
-import type { Project } from '@/features/projects/logic';
 
 import { ArmSheet, type ArmMode } from '../ArmSheet';
 import type { Armed } from '../armed';
@@ -28,18 +27,15 @@ const habit = {
   planner_minutes: 45,
   is_archived: 0,
 } as unknown as Habit;
-const proj = { uuid: 'p1', name: 'Thesis', color: '#aa5500', is_favorite: 1 } as unknown as Project;
 const cat = { uuid: 'c1', name: 'Health', color: '#C77D7D' } as unknown as Category;
 
 function Host({
   mode,
   habits = [habit],
-  projects = [proj],
   onArm,
 }: {
   mode: ArmMode;
   habits?: Habit[];
-  projects?: Project[];
   onArm: (a: Armed) => void;
 }) {
   const th = useTheme();
@@ -50,7 +46,6 @@ function Host({
       date="2026-11-04"
       habits={habits}
       logs={[]}
-      projects={projects}
       categories={[cat]}
       onClose={() => {}}
       onArm={onArm}
@@ -65,10 +60,10 @@ const show = (mode: ArmMode, props: Partial<Parameters<typeof Host>[0]> = {}, on
   );
 
 describe('Arm sheet', () => {
-  test('habits mode lists the habits of the day, not the projects', async () => {
+  test('habits mode lists the habits of the day, not the categories', async () => {
     await show('habits');
     expect(screen.getByTestId('quick-habit-h1')).toBeOnTheScreen();
-    expect(screen.queryByTestId('quick-project-p1')).toBeNull();
+    expect(screen.queryByTestId('arm-cat-c1')).toBeNull();
   });
 
   test('picking a habit arms it with its own length', async () => {
@@ -80,13 +75,6 @@ describe('Arm sheet', () => {
     );
   });
 
-  test('projects mode arms a favourite project', async () => {
-    const onArm = jest.fn();
-    await show('projects', {}, onArm);
-    await fireEvent.press(screen.getByTestId('quick-project-p1'));
-    expect(onArm).toHaveBeenCalledWith(expect.objectContaining({ kind: 'project', uuid: 'p1' }));
-  });
-
   test('categories mode arms a category', async () => {
     const onArm = jest.fn();
     await show('categories', {}, onArm);
@@ -95,7 +83,7 @@ describe('Arm sheet', () => {
   });
 
   test('says so when there is nothing to add', async () => {
-    await show('projects', { projects: [] });
+    await show('habits', { habits: [] });
     expect(screen.getAllByText(/Nessun|No /).length).toBeGreaterThan(0);
   });
 });

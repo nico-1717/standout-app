@@ -6,7 +6,6 @@ import { useTheme } from '@/core/theme/ThemeProvider';
 import type { Habit, HabitLog } from '@/features/habits/logic';
 import { habitsTheme } from '@/features/habits/habitsTheme';
 import { Sheet } from '@/features/habits/Sheet';
-import type { Project } from '@/features/projects/logic';
 import { haptic } from '@/ui/motion';
 
 import { armedFromCategory, armedFromItem, type Armed } from './armed';
@@ -14,10 +13,10 @@ import { longHex, type PlannerTheme } from './plannerTheme';
 import { quickLists, type QuickItem } from './quickAdd';
 import type { Category } from './repo';
 
-export type ArmMode = 'habits' | 'projects' | 'categories';
+export type ArmMode = 'habits' | 'categories';
 
 /**
- * Cosa mettere in agenda: le abitudini previste nel giorno (o i progetti preferiti, o le categorie), a seconda del
+ * Cosa mettere in agenda: le abitudini previste nel giorno (o le categorie; i progetti hanno le loro pastiglie), a seconda del
  * tastino toccato. Scegliere una voce la «arma»: poi si tocca la griglia nel punto voluto (come sul sito, dove la voce
  * scelta resta sul tastino finché non la si posa).
  */
@@ -27,7 +26,6 @@ export function ArmSheet({
   date,
   habits,
   logs,
-  projects,
   categories,
   onClose,
   onArm,
@@ -41,7 +39,6 @@ export function ArmSheet({
   date: string;
   habits: Habit[];
   logs: HabitLog[];
-  projects: Project[];
   categories: Category[];
   onClose: () => void;
   onArm: (armed: Armed) => void;
@@ -50,8 +47,8 @@ export function ArmSheet({
   const { t } = useTranslation();
   const ht = useMemo(() => habitsTheme(app.scheme, undefined, app.style), [app.scheme, app.style]);
   const lists = useMemo(
-    () => quickLists({ habits, logs, projects, date }),
-    [habits, logs, projects, date],
+    () => quickLists({ habits, logs, projects: [], date }),
+    [habits, logs, date],
   );
 
   const chip = (
@@ -125,12 +122,7 @@ export function ArmSheet({
     );
   };
 
-  const title =
-    mode === 'projects'
-      ? t('planner.progetti_preferiti')
-      : mode === 'categories'
-        ? t('planner.categoria_predefinita')
-        : t('planner.abitudini');
+  const title = mode === 'categories' ? t('planner.categoria_predefinita') : t('planner.abitudini');
   const sorted = [...categories].sort((a, b) =>
     a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
   );
@@ -162,9 +154,6 @@ export function ArmSheet({
             {items(t('planner.questa_settimana'), lists.weekly, null)}
           </>
         ) : null}
-        {mode === 'projects'
-          ? items(null, lists.projects, t('planner.app_nessun_preferito'))
-          : null}
         {mode === 'categories' ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {sorted.map((c) =>

@@ -4,6 +4,7 @@ import { Alert } from 'react-native';
 import { memoryDb } from '@/core/db/__tests__/testDb';
 import { migrate } from '@/core/db/migrations';
 import '@/core/i18n';
+import { setState } from '@/core/sync/engine';
 import { upsertRow } from '@/core/sync/rows';
 import { ThemeProvider } from '@/core/theme/ThemeProvider';
 import { BookRepo } from '@/features/planner/book';
@@ -47,6 +48,7 @@ function setup() {
   mockChanged.mockClear();
   const db = memoryDb();
   migrate(db);
+  setState(db, 'planner_section', 'planner');
   const planner = new PlannerRepo(db);
   const book = new BookRepo(db);
   upsertRow(db, 'planner_calendars', {

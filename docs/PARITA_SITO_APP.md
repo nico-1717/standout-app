@@ -80,6 +80,23 @@ portata nel protocollo di sincronizzazione**; `da fare` = serve tutto; `solo onl
 | P19 | Ricerca eventi (`search`) | locale (SQLite LIKE, come il sito) | Cerca | P2 | fatto: lente nell'intestazione, almeno 2 lettere, i più vicini a oggi per primi (max 60), tocco = vai al giorno e all'ora; con test | |
 | P20 | Ambienti/sfondi (`planner_ambient.json`) | file nell'app | Planner | P4 | fatto 09/11 — cielo del mese, albero che dondola, animale del mese (cammina/vola/sta fermo come sul sito), petali/neve/pulviscolo/stelle, insetti e uccelli che attraversano; fermo con «Riduci movimento»; solo nello stile Carta (come l'interruttore). Manca il cielo del meteo (P16). Da guardare sul telefono | |
 
+### Calendario | Planner | Progetti (28/12/2026): **prima nell'app, poi sul sito**
+
+Nico ha chiesto di fare questa parte prima solo nell'app: il sito resta com'era e fa da scorta. Finché non arriva anche lì,
+queste differenze sono **volute**:
+
+| Cosa | App | Sito (per ora) |
+|---|---|---|
+| Sezioni in cima alla pagina (`SectionWords.tsx`) | Calendario (mese, settimana, giorno: solo eventi) · Planner (un giorno o tre) · Progetti (il calendario dei progetti) | una pagina sola, tutto insieme |
+| Di chi è un evento (`scope.ts`) | dal calendario in cui sta: le cose del planner in un calendario «Planner» (uuid fisso per utente) che non si sceglie | il calendario «Planner» si vede come un altro |
+| Settimana (`EventWeek.tsx`) | sette colonne con i soli eventi uno sotto l'altro, senza ore | con le ore |
+| Foglio dell'evento | interruttore Planner / Calendario, titolo e ore grandi, foglio del colore dell'evento | com'era |
+| Progetti del giorno (`dayProjects.ts`) | tastino al posto dei preferiti: ogni progetto con le ore che restano da mettere | preferiti |
+
+La versione del sito è già scritta nel ramo `calendar-planner-split` del repository del sito. Quando si porta: i testi di
+`src/core/i18n/appFirst.ts` passano nei `lang/*.json` del sito e il file si toglie. Le ore libere dei progetti contano ancora
+anche le cose del planner, come sul sito: si cambiano nei due posti insieme.
+
 ## 4. To do / To buy / Pastiglie (`planner/todo.php`: schede `todo`, `buy`, `pills`)
 
 | # | Funzione | Area API | Schermata app | Fase | Stato | Firma |

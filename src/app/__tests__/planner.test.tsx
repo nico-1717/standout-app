@@ -5,6 +5,7 @@ import { memoryDb } from '@/core/db/__tests__/testDb';
 import type { SqlDb } from '@/core/db/sqldb';
 import { migrate } from '@/core/db/migrations';
 import i18n from '@/core/i18n';
+import { setState } from '@/core/sync/engine';
 import { upsertRow } from '@/core/sync/rows';
 import { ThemeProvider } from '@/core/theme/ThemeProvider';
 import { addDaysIso, addMonths, mondayOf } from '@/features/planner/dates';
@@ -72,9 +73,11 @@ const habit = {
 };
 const project = { uuid: 'p1', name: 'Thesis', color: '#aa5500', is_favorite: 1 };
 
-function setup() {
+/** la sezione da cui si parte: di suo il planner, che è la giornata */
+function setup(section: 'calendar' | 'planner' | 'projects' = 'planner') {
   const db = memoryDb();
   migrate(db);
+  setState(db, 'planner_section', section);
   const repo = new PlannerRepo(db);
   upsertRow(db, 'planner_calendars', {
     uuid: 'cal-main',
@@ -98,7 +101,7 @@ function setup() {
   };
   return repo;
 }
-const pickView = async (v: 'day' | 'week' | 'month') => {
+const pickView = async (v: 'day' | 'days' | 'week' | 'month') => {
   await fireEvent.press(screen.getByTestId('planner-view'));
   await fireEvent.press(screen.getByTestId(`mode-${v}`));
 };
@@ -272,7 +275,7 @@ describe.each(['standard', 'paper'] as const)('Planner day screen (%s)', (style)
     expect(screen.getByTestId('day-title')).toHaveTextContent(String(Number(TODAY.slice(8))));
   });
   test('week and month views list the events and open the day on tap', async () => {
-    const repo = setup();
+    const repo = setup('calendar');
     repo.create({ title: 'Dentist', date: TODAY, start: '15:00', end: '16:00' });
     await renderIt();
     await pickView('week');
@@ -285,8 +288,8 @@ describe.each(['standard', 'paper'] as const)('Planner day screen (%s)', (style)
     expect(screen.getByTestId('day-scroll')).toBeTruthy();
   });
 
-  test('week grid: tapping a day header opens that day, tapping a column opens a new event at that hour', async () => {
-    setup();
+  test('week: tapping a day header opens that day, tapping a column opens a new event', async () => {
+    setup('calendar');
     await renderIt();
     await pickView('week');
     const tomorrow = addDaysIso(TODAY, 1);
@@ -299,7 +302,7 @@ describe.each(['standard', 'paper'] as const)('Planner day screen (%s)', (style)
   });
 
   test('month: the pull handle lists the next events, a day name goes to that day, the chips jump to a month', async () => {
-    const repo = setup();
+    const repo = setup('calendar');
     const later = addDaysIso(TODAY, 2);
     repo.create({ title: 'Dentist', date: later, start: '15:00', end: '16:00' });
     await renderIt();
@@ -321,7 +324,7 @@ describe.each(['standard', 'paper'] as const)('Planner day screen (%s)', (style)
   });
 
   test('picking a day of another week in week view shows that week', async () => {
-    setup();
+    setup('calendar');
     await renderIt();
     await pickView('week');
     const week = Array.from({ length: 7 }, (_, i) => addDaysIso(mondayOf(TODAY), i));
@@ -331,7 +334,7 @@ describe.each(['standard', 'paper'] as const)('Planner day screen (%s)', (style)
       .find((c) => !week.includes(String(c.props.testID).slice(5)))!;
     await fireEvent.press(cell);
     expect(screen.getByTestId('week-view')).toBeTruthy();
-    expect(screen.queryByTestId(`week-day-${TODAY}`)).toBeNull();
+    expect(screen.queryByTestId(`week-head-${TODAY}`)).toBeNull();
   });
 
   test('priorities: add one, tick it, and it stays after a refresh', async () => {
@@ -385,19 +388,40 @@ describe.each(['standard', 'paper'] as const)('Planner day screen (%s)', (style)
     expect(screen.queryByTestId('event-sheet')).toBeNull();
   });
 
-  test('arming a project from the favourites button; tapping the chip disarms it', async () => {
+  test('the projects button lists the favourites; tapping the chip disarms, tapping the grid places it', async () => {
     const repo = setup();
     await renderIt();
-    await fireEvent.press(screen.getByTestId('fab-favorites'));
-    await fireEvent.press(screen.getByTestId('quick-project-p1'));
+    await fireEvent.press(screen.getByTestId('fab-projects'));
+    await fireEvent.press(screen.getByTestId('day-project-p1'));
+    expect(screen.queryByTestId('day-project-p1')).toBeNull();
     await fireEvent.press(screen.getByTestId('armed-chip'));
     expect(screen.queryByTestId('armed-chip')).toBeNull();
-    await fireEvent.press(screen.getByTestId('fab-favorites'));
-    await fireEvent.press(screen.getByTestId('quick-project-p1'));
+    await fireEvent.press(screen.getByTestId('fab-projects'));
+    await fireEvent.press(screen.getByTestId('day-project-p1'));
     await fireEvent.press(screen.getByTestId('grid-empty'), { nativeEvent: { locationY: 600 } });
-    expect(repo.eventsInRange(TODAY, TODAY).find((e) => e.title === 'Thesis')).toMatchObject({
-      projectUuid: 'p1',
-    });
+    const placed = repo.eventsInRange(TODAY, TODAY).find((e) => e.title === 'Thesis')!;
+    expect(placed.projectUuid).toBe('p1');
+    // è del planner: nel calendario non si vede
+    expect(repo.isPlannerEvent(placed)).toBe(true);
+    expect(repo.visibleEventsInRange(TODAY, TODAY, 'calendar')).toEqual([]);
+  });
+
+  test('a project with hours today asks only for what is left, and the block is that long', async () => {
+    const repo = setup();
+    (mockServices as { plan: unknown }).plan = {
+      toDo: () => [{ project: 'p1', goal: 150, done: 0 }],
+    };
+    repo.create({ title: 'Thesis', date: TODAY, start: '08:00', end: '09:00', projectUuid: 'p1' });
+    await renderIt();
+    expect(screen.getByTestId('fab-projects-left')).toHaveTextContent('1');
+    await fireEvent.press(screen.getByTestId('fab-projects'));
+    expect(screen.getByTestId('day-project-p1')).toHaveTextContent(/1 h 30 left of 2 h 30/);
+    await fireEvent.press(screen.getByTestId('day-project-p1'));
+    await fireEvent.press(screen.getByTestId('grid-empty'), { nativeEvent: { locationY: 1800 } });
+    const all = repo.eventsInRange(TODAY, TODAY).filter((e) => e.projectUuid === 'p1');
+    expect(all.map((e) => minutesBetween(e.start!, e.end!)).sort((a, b) => a - b)).toEqual([
+      60, 90,
+    ]);
   });
 
   test('arming a category: the next tap opens a new event with that category, and it stays armed', async () => {
@@ -641,5 +665,129 @@ describe.each(['standard', 'paper'] as const)('Planner day screen (%s)', (style)
     mockZoom = 'agenda';
     await renderIt();
     expect(screen.getByTestId('agenda-empty')).toBeTruthy();
+  });
+});
+
+describe('Calendar, Planner and Projects: three sections in one page', () => {
+  beforeEach(() => {
+    mockStyle = 'standard';
+    mockVersion = 0;
+    mockZoom = 'm30';
+    mockRouteParams = {};
+    mockUpdateSettings.mockClear();
+  });
+  const go = (s: string) => fireEvent.press(screen.getByTestId(`section-${s}`));
+
+  test('the first time it opens on the month of the calendar; the last section is remembered', async () => {
+    setup();
+    const { db } = mockServices as { db: SqlDb };
+    db.run("DELETE FROM sync_state WHERE k = 'planner_section'");
+    const { unmount } = await renderIt();
+    expect(screen.getByTestId('month-view')).toBeTruthy();
+    await go('planner');
+    expect(screen.getByTestId('day-scroll')).toBeTruthy();
+    await unmount();
+    await renderIt();
+    expect(screen.getByTestId('day-scroll')).toBeTruthy();
+    expect(screen.queryByTestId('month-view')).toBeNull();
+  });
+
+  test('the calendar shows only events; the planner shows them too, in white with the calendar icon', async () => {
+    const repo = setup('calendar');
+    repo.ensurePlannerCalendar();
+    const lunch = repo.create({
+      title: 'Lunch',
+      date: TODAY,
+      start: '13:00',
+      end: '14:00',
+      calendarUuid: repo.plannerCalendar(),
+    });
+    const visit = repo.create({ title: 'Dentist', date: TODAY, start: '15:00', end: '16:00' });
+    await renderIt();
+    await pickView('day');
+    expect(screen.getByTestId(`ev-${visit}@${TODAY}`)).toBeTruthy();
+    expect(screen.queryByTestId(`ev-${lunch}@${TODAY}`)).toBeNull();
+    // niente abitudini, priorità e tastini nel calendario
+    for (const id of ['side-fabs', 'priority-add', 'planner-ring'])
+      expect(screen.queryByTestId(id)).toBeNull();
+    await go('planner');
+    expect(screen.getByTestId(`ev-${lunch}@${TODAY}`)).toBeTruthy();
+    expect(screen.getByTestId(`ev-cal-${visit}@${TODAY}`)).toBeTruthy();
+    expect(screen.queryByTestId(`ev-cal-${lunch}@${TODAY}`)).toBeNull();
+    expect(screen.getByTestId('side-fabs')).toBeTruthy();
+  });
+
+  test('a new event belongs to the section it is opened from, and the switch on top moves it', async () => {
+    const repo = setup('planner');
+    await renderIt();
+    const add = async (title: string, before?: () => Promise<unknown>) => {
+      await fireEvent.press(screen.getByTestId('planner-add'));
+      await fireEvent.changeText(screen.getByTestId('sheet-title'), title);
+      await before?.();
+      await fireEvent.press(screen.getByTestId('sheet-save'));
+      return repo.eventsInRange(TODAY, addDaysIso(TODAY, 1)).find((e) => e.title === title)!;
+    };
+    expect(repo.isPlannerEvent(await add('Tidy up'))).toBe(true);
+    const dinner = await add('Dinner', () => fireEvent.press(screen.getByTestId('where-calendar')));
+    expect(repo.isPlannerEvent(dinner)).toBe(false);
+    expect(dinner.calendarUuid).toBe('cal-main');
+    await go('calendar');
+    expect(repo.isPlannerEvent(await add('Cinema'))).toBe(false);
+  });
+
+  test('a task is only of the planner: on the calendar side there is no Event / Task', async () => {
+    const repo = setup('planner');
+    await renderIt();
+    await fireEvent.press(screen.getByTestId('planner-add'));
+    await fireEvent.changeText(screen.getByTestId('sheet-title'), 'Call the bank');
+    await fireEvent.press(screen.getByTestId('type-task'));
+    await fireEvent.press(screen.getByTestId('where-calendar'));
+    expect(screen.queryByTestId('type-task')).toBeNull();
+    await fireEvent.press(screen.getByTestId('sheet-save'));
+    expect(repo.rows()[0]).toMatchObject({ item_type: 'event', calendar_uuid: 'cal-main' });
+  });
+
+  test('three days side by side: the days, their events, and the choice is remembered', async () => {
+    const repo = setup('planner');
+    const next = addDaysIso(TODAY, 1);
+    const a = repo.create({ title: 'Dentist', date: TODAY, start: '15:00', end: '16:00' });
+    const b = repo.create({ title: 'Haircut', date: next, start: '10:00', end: '11:00' });
+    const { unmount } = await renderIt();
+    await pickView('days');
+    for (const d of [TODAY, next, addDaysIso(TODAY, 2)])
+      expect(screen.getByTestId(`days-col-${d}`)).toBeTruthy();
+    expect(
+      within(screen.getByTestId(`days-col-${TODAY}`)).getByTestId(`ev-${a}@${TODAY}`),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByTestId(`days-col-${next}`)).getByTestId(`ev-${b}@${next}`),
+    ).toBeTruthy();
+    await unmount();
+    await renderIt();
+    expect(screen.getByTestId('days-scroll')).toBeTruthy();
+  });
+
+  test('three days have no list form: the zoom goes to the hours', async () => {
+    setup('planner');
+    mockZoom = 'agenda';
+    await renderIt();
+    await pickView('days');
+    expect(mockUpdateSettings).toHaveBeenCalledWith({ zoom: 'h1' });
+  });
+
+  test('week: an event of several days is one strip, the others are stacked in their column', async () => {
+    const repo = setup('calendar');
+    const monday = mondayOf(TODAY);
+    const trip = repo.create({
+      title: 'Trip',
+      date: addDaysIso(monday, 1),
+      endDate: addDaysIso(monday, 3),
+      allDay: true,
+    });
+    const visit = repo.create({ title: 'Dentist', date: monday, start: '15:00', end: '16:00' });
+    await renderIt();
+    await pickView('week');
+    expect(screen.getAllByTestId(new RegExp(`^week-bar-${trip}`))).toHaveLength(1);
+    expect(screen.getByTestId(`week-ev-${visit}@${monday}`)).toHaveTextContent('15:00Dentist');
   });
 });

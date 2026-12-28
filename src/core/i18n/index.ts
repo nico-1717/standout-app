@@ -4,6 +4,7 @@ import { initReactI18next } from 'react-i18next';
 
 import en from './lang/en.json';
 import it from './lang/it.json';
+import { APP_FIRST } from './appFirst';
 
 /**
  * Le traduzioni sono quelle del SITO (lang/it.json, lang/en.json), copiate con
@@ -30,5 +31,9 @@ void i18n.use(initReactI18next).init({
   parseMissingKeyHandler: (key: string) => `<<${key}>>`,
   returnNull: false,
 });
+
+// le chiavi del sito, se ci sono, vincono: `overwrite` è falso
+for (const lng of SUPPORTED_LANGUAGES)
+  i18n.addResourceBundle(lng, 'translation', APP_FIRST[lng], true, false);
 
 export default i18n;

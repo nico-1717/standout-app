@@ -9,7 +9,16 @@ import { useTranslation } from 'react-i18next';
 import { useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
 import { localToday } from '@/features/tasks/groups';
-import { addDaysIso, addMonths, mondayOf, monthOf, yearOf } from '@/features/planner/dates';
+import {
+  addDaysIso,
+  addMonths,
+  dayOfMonth,
+  mondayOf,
+  monthOf,
+  weekdayOf,
+  yearOf,
+} from '@/features/planner/dates';
+import { getState, setState } from '@/core/sync/engine';
 import type { EventView } from '@/features/planner/events';
 import type { Priority, Routine } from '@/features/planner/repo';
 import { SmartBar, SmartReport, type SmartNote } from '@/features/planner/SmartBar';
@@ -17,7 +26,19 @@ import { PriorityStrip, PrioritySheet } from '@/features/planner/DayBar';
 import { ShiftBar, SideFabs } from '@/features/planner/SideFabs';
 import { DayPager } from '@/features/planner/DayPager';
 import { useDaySwipe } from '@/features/planner/useDaySwipe';
-import { MonthPopup, PlannerTopbar, ViewMenu } from '@/features/planner/Topbar';
+import {
+  DAYS_SHOWN,
+  MonthPopup,
+  PlannerTopbar,
+  ViewMenu,
+  viewName,
+  type PlannerView,
+} from '@/features/planner/Topbar';
+import { EventWeek } from '@/features/planner/EventWeek';
+import { SectionWords, WORDS_H } from '@/features/planner/SectionWords';
+import { ProjectsSection } from '@/features/planner/ProjectsSection';
+import { SECTIONS, type Section } from '@/features/planner/scope';
+import { dayProjects } from '@/features/planner/dayProjects';
 import { smartEvent, smartParse, type SmartParsed } from '@/features/planner/smart';
 import {
   smartAsk,
@@ -36,7 +57,6 @@ import { SearchSheet } from '@/features/planner/SearchSheet';
 import { ArmSheet, type ArmMode } from '@/features/planner/ArmSheet';
 import { armedMinutes, type Armed } from '@/features/planner/armed';
 import type { Habit, HabitLog } from '@/features/habits/logic';
-import type { Project } from '@/features/projects/logic';
 import { PillNotices } from '@/features/planner/PillNotices';
 import { EventSheet, type SheetTarget } from '@/features/planner/EventSheet';
 import {
@@ -53,16 +73,29 @@ import { WeatherScene } from '@/features/planner/ambient/WeatherScene';
 import { wxSceneInput } from '@/features/planner/ambient/wxScene';
 import { ambientOpacity } from '@/features/planner/ambient/scene';
 import { plannerTheme } from '@/features/planner/plannerTheme';
-import { MonthAgenda, MonthView, WeekGrid, monthGrid } from '@/features/planner/Views';
+import { MonthAgenda, MonthView, monthGrid } from '@/features/planner/Views';
 import { ZOOMS, isBand, windowHalfSpan } from '@/features/planner/layout';
 import { haptic } from '@/ui/motion';
 import { useZoomEngine } from '@/features/planner/zoomEngine';
-import { WxPopup } from '@/features/planner/WeatherUi';
+import { WxIcon, WxPopup } from '@/features/planner/WeatherUi';
 import { useWeather } from '@/features/planner/useWeather';
-import type { WxCtx } from '@/features/planner/weather';
+import { wxIconName, type WxCtx } from '@/features/planner/weather';
 import { ZoomDial } from '@/features/planner/ZoomDial';
 
-/** Il planner: vista giorno (con le ore), settimana (un elenco per giorno) e mese (una griglia). */
+/** Le viste di ogni sezione; la prima è quella da cui parte. */
+const VIEWS: Record<Section, readonly PlannerView[]> = {
+  calendar: ['month', 'week', 'day'],
+  planner: ['day', 'days'],
+  projects: [],
+};
+const SECTION_KEY = 'planner_section';
+const DAYS_KEY = 'planner_days';
+
+/**
+ * Una pagina, tre sezioni (`SectionWords`): il Calendario mostra solo gli eventi (mese, settimana, giorno); il Planner è la
+ * giornata con abitudini, routine e progetti, un giorno o tre affiancati, e ci si vedono anche gli eventi del calendario, in
+ * bianco; Progetti è il calendario dei progetti. Di chi è un evento lo dice scope.ts.
+ */
 export default function PlannerScreen() {
   const th = useTheme();
   const { t, i18n } = useTranslation();
@@ -91,7 +124,24 @@ export default function PlannerScreen() {
     void loadWeather();
   }, [loadWeather]);
   const [date, setDate] = useState(today);
-  const [mode, setMode] = useState<'day' | 'week' | 'month'>('day');
+  // l'ultima sezione aperta la ricorda il telefono; la prima volta è il calendario, dal mese
+  const state = services?.db ?? null;
+  const [section, setSection] = useState<Section>('calendar');
+  const [mode, setModeRaw] = useState<PlannerView>('month');
+  const [read, setRead] = useState(false);
+  if (state && !read) {
+    setRead(true);
+    const kept = getState(state, SECTION_KEY);
+    const s = SECTIONS.find((x) => x === kept) ?? 'calendar';
+    setSection(s);
+    setModeRaw(
+      s === 'planner' && getState(state, DAYS_KEY) === '1' ? 'days' : (VIEWS[s][0] ?? 'day'),
+    );
+  }
+  const setMode = (v: PlannerView) => {
+    setModeRaw(v);
+    if (state && section === 'planner') setState(state, DAYS_KEY, v === 'days' ? '1' : '0');
+  };
   // opened from the calendar widget's + (type) or microphone (speak): today, day view, the smart bar ready
   const { smart: smartParam, new: newParam } = useLocalSearchParams<{
     smart?: string;
@@ -102,7 +152,9 @@ export default function PlannerScreen() {
   if (smartParam !== seenSmart) {
     setSeenSmart(smartParam);
     if (smartParam === 'type' || smartParam === 'mic') {
-      setMode('day');
+      // dal widget si scrive un evento: nel calendario, a meno di essere già nel planner
+      if (section === 'projects') setSection('calendar');
+      setModeRaw('day');
       setDate(localToday());
       setWake(smartParam);
     }
@@ -148,8 +200,9 @@ export default function PlannerScreen() {
     mode: ArmMode;
     habits: Habit[];
     logs: HabitLog[];
-    projects: Project[];
   } | null>(null);
+  // l'elenco dei progetti del giorno, aperto sotto il suo tastino
+  const [projectsOpen, setProjectsOpen] = useState(false);
   const [armed, setArmed] = useState<Armed | null>(null);
   // dopo una scelta il foglio sparisce subito (senza la discesa), alla riapertura torna a salire
   const [armPicked, setArmPicked] = useState(false);
@@ -186,6 +239,16 @@ export default function PlannerScreen() {
     return Array.from({ length: 7 }, (_, i) => addDaysIso(m, i));
   }, [date]);
 
+  // nel calendario si vedono solo gli eventi; nel planner tutto
+  const only = section === 'calendar' ? ('calendar' as const) : undefined;
+  // il calendario delle cose del planner nasce la prima volta che la pagina si apre con i dati arrivati dal sito
+  useEffect(() => {
+    if (repo?.ensurePlannerCalendar()) changed();
+  }, [repo, version, changed]);
+  const own = useMemo(() => {
+    void version;
+    return section === 'planner' ? repo?.plannerCalendars() : undefined;
+  }, [repo, version, section]);
   const { events, calendars, categories, span, priorities, routines, weekNo } = useMemo(() => {
     void version;
     if (!repo) {
@@ -202,10 +265,10 @@ export default function PlannerScreen() {
     const grid = monthGrid(date);
     const inSpan =
       mode === 'month'
-        ? repo.visibleEventsInRange(grid[0]![0]!, grid[grid.length - 1]![6]!)
+        ? repo.visibleEventsInRange(grid[0]![0]!, grid[grid.length - 1]![6]!, only)
         : ([] as EventView[]);
     return {
-      events: mode === 'day' ? repo.visibleEventsInRange(date, date) : [],
+      events: mode === 'day' ? repo.visibleEventsInRange(date, date, only) : [],
       calendars: repo.calendars(),
       categories: repo.categories(),
       span: inSpan,
@@ -213,12 +276,12 @@ export default function PlannerScreen() {
       routines: repo.routines(),
       weekNo: repo.weekNumber(week[0]!, plannerSettings),
     };
-  }, [repo, version, date, week, mode, plannerSettings]);
+  }, [repo, version, date, week, mode, plannerSettings, only]);
 
   // la settimana e l'elenco del mese chiedono da sé gli eventi che servono
   const load = useCallback(
-    (from: string, to: string) => (repo ? repo.visibleEventsInRange(from, to) : []),
-    [repo],
+    (from: string, to: string) => (repo ? repo.visibleEventsInRange(from, to, only) : []),
+    [repo, only],
   );
   // i giorni del mese che hanno qualcosa scritto nel diario (il segnalibro nella casella)
   const diaryDays = useMemo(() => {
@@ -239,19 +302,23 @@ export default function PlannerScreen() {
     return pillsRepo ? pillsRepo.due() : [];
   }, [pillsRepo, version]);
 
-  // l'anello delle abitudini di oggi e i progetti preferiti (i due tastini sul bordo destro)
-  const { ringProgress, hasFavorites } = useMemo(() => {
+  // l'anello delle abitudini di oggi e i progetti del giorno (i due tastini sul bordo destro)
+  const { ringProgress, projectsOfDay } = useMemo(() => {
     void version;
-    if (!services) return { ringProgress: 0, hasFavorites: false };
+    if (!services || section !== 'planner') return { ringProgress: 0, projectsOfDay: [] };
     const habits = services.habits?.list() ?? [];
     const logs = new Map<string, HabitLog>();
     for (const l of services.habits?.logsBetween(date, date) ?? [])
       logs.set(`${l.habit_uuid}|${l.log_date}`, l);
     return {
       ringProgress: dayProgress(habits, date, logs, today).pct,
-      hasFavorites: (services.projects?.all() ?? []).some((x) => x.is_favorite),
+      projectsOfDay: dayProjects({
+        toDo: services.plan?.toDo(date) ?? [],
+        projects: services.projects?.all() ?? [],
+        events: repo?.eventsInRange(date, date) ?? [],
+      }),
     };
-  }, [services, version, date, today]);
+  }, [services, repo, version, date, today, section]);
 
   // un cambio di giorno fatto strisciando tiene la pagina all'altezza a cui era (come sul sito)
   const keepScroll = useRef(false);
@@ -281,8 +348,11 @@ export default function PlannerScreen() {
       setBarH(s.bar);
     }
     for (const k of Object.keys(sizes.current))
-      if (Math.abs(Date.parse(k) - Date.parse(date)) > 2 * 86_400_000) delete sizes.current[k];
+      if (Math.abs(Date.parse(k) - Date.parse(date)) > (DAYS_SHOWN + 1) * 86_400_000)
+        delete sizes.current[k];
   }, [date]);
+  // la griglia delle ore è in pagina: nasce passando dal mese, dalla settimana o dai progetti al giorno
+  const hours = section !== 'projects' && (mode === 'day' || mode === 'days') ? mode : null;
   useEffect(() => {
     if (keepScroll.current) {
       keepScroll.current = false;
@@ -295,19 +365,25 @@ export default function PlannerScreen() {
         ? Math.max(0, d.getHours() * 60 + d.getMinutes() - 60)
         : plannerSettings.day_start_hour * 60;
     scroller.current?.scrollTo({ y: startMin * zoomer.getPpm(), animated: false });
-    // solo quando cambia il giorno mostrato
+    // solo quando cambia il giorno mostrato, o quando la griglia compare
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date]);
+  }, [date, hours]);
+  // tre giorni affiancati non hanno la forma a lista: si parte dalle ore
+  const chooseZoom = zoomer.choose;
+  useEffect(() => {
+    if (hours === 'days' && agendaView && !pinching) chooseZoom('h1');
+  }, [hours, agendaView, pinching, chooseZoom]);
 
-  const swipeHandlers = useDaySwipe((delta) =>
-    setDate((d) => (mode === 'day' ? addDaysIso(d, delta) : addMonths(d, delta))),
-  );
+  const swipeHandlers = useDaySwipe((delta) => setDate((d) => addMonths(d, delta)));
   const now = useNowMinutes(true);
   const open = useCallback(
     (ev: EventView) => setSheet({ key: Date.now(), target: { mode: 'edit', view: ev } }),
-    [],
+    [setSheet],
   );
-  const openNew = useCallback((target: SheetTarget) => setSheet({ key: Date.now(), target }), []);
+  const openNew = useCallback(
+    (target: SheetTarget) => setSheet({ key: Date.now(), target }),
+    [setSheet],
+  );
   const newDone = useRef<string | undefined>(undefined);
   useEffect(() => {
     // the widget's + opens the new event popup for today, once
@@ -318,11 +394,33 @@ export default function PlannerScreen() {
     if (newDone.current === newParam) return;
     newDone.current = newParam;
     const day = localToday();
-    setMode('day');
+    setSection((s) => (s === 'projects' ? 'calendar' : s));
+    setModeRaw('day');
     setDate(day);
     openNew({ mode: 'new', date: day });
     router.setParams({ new: undefined });
   }, [newParam, openNew, router]);
+  const toDay = (d: string) => {
+    setDate(d);
+    setModeRaw('day');
+  };
+  /** Cambia sezione: ognuna si apre dalla sua prima vista, il giorno resta quello che si guardava. */
+  const goSection = (s: Section) => {
+    setSection(s);
+    if (state) setState(state, SECTION_KEY, s);
+    if (s !== 'projects')
+      setModeRaw(
+        s === 'planner' && state && getState(state, DAYS_KEY) === '1' ? 'days' : VIEWS[s][0]!,
+      );
+    setViewMenu(null);
+    setMonthOpen(false);
+    setMonthsOpen(false);
+    setAgendaFrom(null);
+    setProjectsOpen(false);
+    setArmed(null);
+    setShiftOpen(false);
+    setShiftPicked({});
+  };
   const moveEvent = useCallback(
     (ev: EventView, startMin: number) => {
       if (repo?.moveTo(ev, startMin)) changed();
@@ -342,14 +440,17 @@ export default function PlannerScreen() {
   const smartCreate = (parsed: SmartParsed) => {
     const book = services?.book ?? null;
     const input = smartEvent(parsed, repo.eventsInRange(parsed.date, parsed.date));
-    const uuid = repo.create(input);
+    // quello che si scrive nel planner resta nel planner
+    const uuid = repo.create(
+      section === 'planner' ? { ...input, calendarUuid: repo.plannerCalendar() } : input,
+    );
     if (book && parsed.guests.length)
       book.setGuests(
         uuid,
         parsed.guests.map((g) => ({ email: g.email, name: g.name })),
       );
     changed();
-    setMode('day');
+    // dal mese e dalla settimana si resta lì, sul periodo dell'evento
     setDate(parsed.date);
     setNote({
       key: (noteSeq.current += 1),
@@ -432,7 +533,6 @@ export default function PlannerScreen() {
       mode: armMode,
       habits: services.habits.list(),
       logs: services.habits.logsBetween(monday, addDays(monday, 6)),
-      projects: services.projects.all(),
     });
   };
   // un tastino già armato si ritocca per posarlo; altrimenti apre l'elenco da cui scegliere
@@ -442,6 +542,7 @@ export default function PlannerScreen() {
   };
   // si disarma uscendo dalla vista giorno (o entrando nella lista): non c'è più una griglia dove appoggiarlo
   if (armed && (mode !== 'day' || agendaView)) setArmed(null);
+  if (projectsOpen && mode !== 'day') setProjectsOpen(false);
   /** il tocco su un punto libero della griglia: con un attrezzo armato si posa lì, altrimenti si apre il foglio */
   const tapGrid = (d: string, minutes: number) => {
     const h = String(Math.floor(minutes / 60)).padStart(2, '0');
@@ -508,9 +609,7 @@ export default function PlannerScreen() {
   const picksByUid: Record<string, true> = Object.fromEntries(
     Object.keys(shiftPicked).map((k) => [k, true as const]),
   );
-  const viewLabel = t(
-    mode === 'day' ? 'planner.giorno' : mode === 'week' ? 'planner.settimana_2' : 'planner.mese',
-  );
+  const viewLabel = viewName(t, mode);
   const wxCtx: WxCtx | undefined =
     weather.wx?.enabled === true
       ? {
@@ -521,12 +620,14 @@ export default function PlannerScreen() {
       : undefined;
   // la scena racconta il tempo di *un* giorno: vale dove se ne guarda uno (non nel mese)
   const barTop = topH + barH;
+  const inPlanner = section === 'planner';
+  const wordsH = insets.top + WORDS_H;
   const agendaH = Math.round(screenH * 0.58);
 
   // gli eventi di un giorno, divisi come per quello scelto (la pagina vicina, durante lo scorrimento, ne disegna uno suo)
   const partsOf = (d: string) => {
-    if (d === date) return { events, blocks, shown, bands, grid };
-    const ev = repo.visibleEventsInRange(d, d);
+    if (d === date && mode === 'day') return { events, blocks, shown, bands, grid };
+    const ev = repo.visibleEventsInRange(d, d, only);
     const bl = routineBlocks(ev, routines);
     const shut = new Set(bl.filter((b) => b.collapsed).map((b) => b.group));
     const sh = ev.filter((e) => !(e.routineGroup && shut.has(e.routineGroup)));
@@ -545,7 +646,8 @@ export default function PlannerScreen() {
     return (
       <PlannerTopbar
         pt={pt}
-        inset={insets.top}
+        // l'orologio del telefono sta già sopra le tre parole
+        inset={-2}
         date={d}
         today={today}
         weekNo={d === date ? weekNo : repo.weekNumber(wk[0]!, plannerSettings)}
@@ -554,7 +656,7 @@ export default function PlannerScreen() {
         viewLabel={viewLabel}
         letter={(userName || '?').slice(0, 1).toUpperCase()}
         affirmation={
-          plannerSettings.show_affirmations
+          plannerSettings.show_affirmations && inPlanner
             ? t(`planner.fr_${weekPhraseId('affirmations', mondayOf(d), userId)}`)
             : null
         }
@@ -613,21 +715,197 @@ export default function PlannerScreen() {
           {t('planner.non_ho_capito_cosa_scrivere')}
         </Text>
       ) : null}
-      <PriorityStrip
-        pt={pt}
-        items={d === date ? priorities : repo.priorities(d)}
-        onToggle={(pos, text, done) => {
-          repo.setPriority(d, pos, text, done);
-          changed();
-        }}
-        onOpen={() => setPrioOpen(true)}
-        onLists={() => router.push({ pathname: '/planner-week', params: { date: d } })}
-      />
+      {inPlanner && mode === 'day' ? (
+        <PriorityStrip
+          pt={pt}
+          items={d === date ? priorities : repo.priorities(d)}
+          onToggle={(pos, text, done) => {
+            repo.setPriority(d, pos, text, done);
+            changed();
+          }}
+          onOpen={() => setPrioOpen(true)}
+          onLists={() => router.push({ pathname: '/planner-week', params: { date: d } })}
+        />
+      ) : null}
     </View>
   );
   // le righe delle ore si disegnano solo attorno alla parte visibile (in minuti: la densità cambia sotto le dita)
   const half = windowHalfSpan(step === 'agenda' ? 'h3' : step, 900);
   const rowWindow = { from: zoomer.center - half, to: zoomer.center + half };
+  /** la colonna di un giorno quando se ne vedono tre: la routine chiusa è un blocco solo, come sul sito */
+  const columnOf = (d: string) => {
+    const dp = partsOf(d);
+    const folded = dp.blocks
+      .filter((b) => b.collapsed)
+      .map((b): EventView => {
+        const one = dp.events.find((e) => e.routineGroup === b.group)!;
+        return {
+          ...one,
+          uid: `routine-${b.group}`,
+          title: b.name,
+          start: b.start,
+          end: b.end,
+          // è la routine intera, non il suo primo passaggio: niente casella
+          habitUuid: null,
+          type: 'event',
+        };
+      });
+    return { bands: dp.bands, grid: [...dp.grid, ...folded] };
+  };
+  const openIn = (d: string) => (ev: EventView) =>
+    ev.uid.startsWith('routine-') ? toDay(d) : open(ev);
+  const renderDays = (first: string, cur: boolean, startY: number) => {
+    const list = Array.from({ length: DAYS_SHOWN }, (_, i) => addDaysIso(first, i));
+    const gutter = 50;
+    const colW = (width - gutter) / DAYS_SHOWN;
+    const zoomStep = step === 'agenda' ? 'h1' : step;
+    return (
+      <View
+        style={{ flex: 1 }}
+        pointerEvents={cur ? 'auto' : 'none'}
+        importantForAccessibility={cur ? 'auto' : 'no-hide-descendants'}
+        accessibilityElementsHidden={!cur}
+      >
+        {topbarOf(first, cur)}
+        {dayBarOf(first, cur)}
+        <View
+          style={{
+            flexDirection: 'row',
+            paddingLeft: gutter,
+            borderBottomWidth: 0.5,
+            borderBottomColor: pt.hair2,
+          }}
+        >
+          {list.map((d) => {
+            const wx = weather.wx?.enabled ? weather.wx.giorni[d] : undefined;
+            const isToday = d === today;
+            return (
+              <View
+                key={d}
+                style={{
+                  width: colW,
+                  borderLeftWidth: 0.5,
+                  borderLeftColor: pt.hair,
+                  paddingHorizontal: 3,
+                  paddingBottom: 4,
+                  gap: 3,
+                }}
+              >
+                <Pressable
+                  testID={cur ? `days-head-${d}` : undefined}
+                  accessibilityRole="button"
+                  onPress={() => toDay(d)}
+                  style={{
+                    height: 32,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 5,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: isToday ? pt.accentInk : pt.ink,
+                      fontSize: 19,
+                      fontWeight: '700',
+                      fontFamily: pt.serif,
+                    }}
+                  >
+                    {dayOfMonth(d)}
+                  </Text>
+                  <Text
+                    style={{
+                      color: isToday ? pt.accentInk : pt.ink3,
+                      fontSize: 11,
+                      fontWeight: '600',
+                      textTransform: 'uppercase',
+                      fontFamily: pt.sans,
+                    }}
+                  >
+                    {t(`planner.gg_${weekdayOf(d)}`).slice(0, 3)}
+                  </Text>
+                  {wx ? (
+                    <WxIcon
+                      name={wxIconName(wx.icon, wx, isToday, new Date(), wx.tmax)}
+                      size={13}
+                      dark={pt.dark}
+                    />
+                  ) : null}
+                </Pressable>
+                {columnOf(d).bands.map((e) => (
+                  <BandEvent
+                    key={e.uid}
+                    pt={pt}
+                    categories={categories}
+                    calendars={calendars}
+                    own={own}
+                    ev={e}
+                    day={d}
+                    onOpen={open}
+                    onToggle={toggle}
+                  />
+                ))}
+              </View>
+            );
+          })}
+        </View>
+        <GestureDetector gesture={cur ? zoomer.gesture : zoomer.idle}>
+          <Animated.ScrollView
+            ref={cur ? scroller : undefined}
+            testID={cur ? 'days-scroll' : undefined}
+            scrollEnabled={cur && !dragging && !zoomer.pinching}
+            contentOffset={cur ? undefined : { x: 0, y: startY }}
+            scrollEventThrottle={16}
+            onScroll={cur ? zoomer.onScroll : undefined}
+            onLayout={
+              cur
+                ? (e) => {
+                    viewH.current = e.nativeEvent.layout.height;
+                    zoomer.setLayout(e.nativeEvent.layout.height, 0);
+                  }
+                : undefined
+            }
+            contentContainerStyle={{ paddingBottom: 120, flexDirection: 'row' }}
+          >
+            {list.map((d, i) => (
+              <View
+                key={d}
+                testID={cur ? `days-col-${d}` : undefined}
+                style={{
+                  borderLeftWidth: i ? 0.5 : 0,
+                  borderLeftColor: pt.hair2,
+                }}
+              >
+                <DayGrid
+                  gutter={i ? 0 : gutter}
+                  air={1}
+                  rows={rowWindow}
+                  pinching={pinching}
+                  ppm={zoomer.ppm}
+                  pt={pt}
+                  categories={categories}
+                  calendars={calendars}
+                  own={own}
+                  day={d}
+                  events={columnOf(d).grid}
+                  zoom={zoomStep}
+                  width={i ? colW : colW + gutter}
+                  now={d === today ? now : null}
+                  onOpen={openIn(d)}
+                  onToggle={toggle}
+                  onMove={moveEvent}
+                  movable={(ev) => !ev.uid.startsWith('routine-')}
+                  onDragActive={setDragging}
+                  onEmptyTap={(minutes) => tapGrid(d, minutes)}
+                  onPlace={(start, end) => placeGrid(d, start, end)}
+                />
+              </View>
+            ))}
+          </Animated.ScrollView>
+        </GestureDetector>
+      </View>
+    );
+  };
   const renderDay = (d: string, cur: boolean, startY: number) => {
     const dp = partsOf(d);
     return (
@@ -657,7 +935,7 @@ export default function PlannerScreen() {
             }
             contentContainerStyle={{ paddingBottom: 120 }}
           >
-            {dp.blocks.length ? (
+            {inPlanner && dp.blocks.length ? (
               <View style={{ gap: 4, paddingHorizontal: 10, paddingTop: 8 }}>
                 {dp.blocks.map((b) => (
                   <RoutineBar
@@ -697,6 +975,7 @@ export default function PlannerScreen() {
                     pt={pt}
                     categories={categories}
                     calendars={calendars}
+                    own={own}
                     ev={e}
                     day={d}
                     onOpen={open}
@@ -710,6 +989,7 @@ export default function PlannerScreen() {
                 pt={pt}
                 categories={categories}
                 calendars={calendars}
+                own={own}
                 day={d}
                 events={dp.shown}
                 onOpen={open}
@@ -728,6 +1008,7 @@ export default function PlannerScreen() {
                   pt={pt}
                   categories={categories}
                   calendars={calendars}
+                  own={own}
                   day={d}
                   events={dp.grid}
                   weather={mode === 'day' ? wxCtx : undefined}
@@ -780,365 +1061,392 @@ export default function PlannerScreen() {
     );
   };
 
+  const words = (
+    <SectionWords
+      pt={pt}
+      inset={insets.top}
+      value={section}
+      onChange={goSection}
+      onAgain={() => {
+        if (agendaFrom) setAgendaFrom(null);
+        else if (section === 'calendar') setModeRaw('month');
+        else if (inPlanner) setDate(today);
+      }}
+    />
+  );
+  if (section === 'projects')
+    return (
+      <View style={{ flex: 1, backgroundColor: pt.page }}>
+        <ProjectsSection under={wordsH} />
+        <View style={{ position: 'absolute', left: 0, right: 0, top: 0 }}>{words}</View>
+      </View>
+    );
   return (
     <View style={{ flex: 1, backgroundColor: pt.page }}>
-      {mode === 'day' ? (
-        <DayPager
-          date={date}
-          width={width}
-          enabled={!dragging && !pinching && !agendaFrom}
-          scrollY={zoomer.getScrollY}
-          onStep={(delta, y) => {
-            keepScroll.current = true;
-            swipeY.current = y;
-            setDate((d) => addDaysIso(d, delta));
-          }}
-          render={renderDay}
-        />
-      ) : (
-        <>
-          <View style={{ display: agendaFrom ? 'none' : 'flex' }}>{topbarOf(date, true)}</View>
-          <View
-            style={{
-              flex: 1,
-              marginBottom: agendaFrom ? agendaH : 0,
-              paddingTop: agendaFrom ? insets.top + 6 : 0,
+      {words}
+      <View style={{ flex: 1 }}>
+        {mode === 'day' || mode === 'days' ? (
+          <DayPager
+            key={mode}
+            date={date}
+            width={width}
+            span={mode === 'days' ? DAYS_SHOWN : 1}
+            enabled={!dragging && !pinching && !agendaFrom}
+            scrollY={zoomer.getScrollY}
+            onStep={(delta, y) => {
+              keepScroll.current = true;
+              swipeY.current = y;
+              setDate((d) => addDaysIso(d, mode === 'days' ? delta * DAYS_SHOWN : delta));
             }}
-            {...(mode === 'month' ? swipeHandlers : {})}
+            render={mode === 'days' ? renderDays : renderDay}
+          />
+        ) : (
+          <>
+            <View style={{ display: agendaFrom ? 'none' : 'flex' }}>
+              {topbarOf(date, true)}
+              {dayBarOf(date, true)}
+            </View>
+            <View
+              style={{
+                flex: 1,
+                marginBottom: agendaFrom ? agendaH : 0,
+                paddingTop: agendaFrom ? 6 : 0,
+              }}
+              {...(mode === 'month' ? swipeHandlers : {})}
+            >
+              {mode === 'week' ? (
+                <EventWeek
+                  pt={pt}
+                  categories={categories}
+                  calendars={calendars}
+                  date={date}
+                  today={today}
+                  version={version}
+                  load={load}
+                  bottomPad={90}
+                  weather={wxCtx}
+                  onStep={(w) => setDate((d) => addDaysIso(d, 7 * w))}
+                  onPickDay={toDay}
+                  onOpen={open}
+                  onCreate={(d) => openNew({ mode: 'new', date: d, start: '09:00' })}
+                />
+              ) : (
+                <MonthView
+                  pt={pt}
+                  categories={categories}
+                  calendars={calendars}
+                  month={date}
+                  events={span}
+                  today={today}
+                  diary={diaryDays}
+                  bottomPad={agendaFrom ? 6 : 96}
+                  pullHidden={!!agendaFrom}
+                  onPickDay={(d) => {
+                    if (agendaFrom) {
+                      setAgendaFrom(null);
+                      return;
+                    }
+                    toDay(d);
+                  }}
+                  onOpenDiary={(d) => router.push({ pathname: '/diary', params: { data: d } })}
+                  onPull={() => {
+                    const first = `${date.slice(0, 7)}-01`;
+                    setAgendaFrom(today.slice(0, 7) === date.slice(0, 7) ? today : first);
+                  }}
+                />
+              )}
+            </View>
+          </>
+        )}
+
+        {plannerSettings.show_motivational && inPlanner ? (
+          <Text
+            testID="week-quote"
+            numberOfLines={3}
+            style={{
+              color: pt.ink2,
+              fontSize: 14,
+              lineHeight: 19,
+              fontStyle: pt.style === 'standard' ? 'normal' : 'italic',
+              fontFamily: pt.serif,
+              textAlign: 'center',
+              paddingHorizontal: 20,
+              paddingVertical: 10,
+              borderTopWidth: 0.5,
+              borderTopColor: pt.hair,
+              backgroundColor: pt.page,
+            }}
           >
-            {mode === 'week' ? (
-              <WeekGrid
-                pt={pt}
-                categories={categories}
-                calendars={calendars}
-                date={date}
-                today={today}
-                version={version}
-                now={now}
-                load={load}
-                bottomPad={60}
-                weather={wxCtx}
-                onFocus={setDate}
-                onPickDay={(d) => {
-                  setDate(d);
-                  setMode('day');
-                }}
-                onOpen={open}
-                onCreate={(d, startMin) => {
-                  const h = String(Math.floor(startMin / 60)).padStart(2, '0');
-                  const m = String(startMin % 60).padStart(2, '0');
-                  setSheet({
-                    key: Date.now(),
-                    target: { mode: 'new', date: d, start: `${h}:${m}` },
-                  });
-                }}
-              />
-            ) : mode === 'month' ? (
-              <MonthView
-                pt={pt}
-                categories={categories}
-                calendars={calendars}
-                month={date}
-                events={span}
-                today={today}
-                diary={diaryDays}
-                bottomPad={agendaFrom ? 6 : 96}
-                pullHidden={!!agendaFrom}
-                onPickDay={(d) => {
-                  if (agendaFrom) {
-                    setAgendaFrom(null);
-                    return;
-                  }
-                  setDate(d);
-                  setMode('day');
-                }}
-                onOpenDiary={(d) => router.push({ pathname: '/diary', params: { data: d } })}
-                onPull={() => {
-                  const first = `${date.slice(0, 7)}-01`;
-                  setAgendaFrom(today.slice(0, 7) === date.slice(0, 7) ? today : first);
-                }}
-              />
-            ) : null}
-          </View>
-        </>
-      )}
+            {quote}
+          </Text>
+        ) : null}
 
-      {plannerSettings.show_motivational && mode !== 'month' ? (
-        <Text
-          testID="week-quote"
-          numberOfLines={3}
-          style={{
-            color: pt.ink2,
-            fontSize: 14,
-            lineHeight: 19,
-            fontStyle: pt.style === 'standard' ? 'normal' : 'italic',
-            fontFamily: pt.serif,
-            textAlign: 'center',
-            paddingHorizontal: 20,
-            paddingVertical: 10,
-            borderTopWidth: 0.5,
-            borderTopColor: pt.hair,
-            backgroundColor: pt.page,
+        {(mode === 'day' || mode === 'days') && (pinching || (agendaView && mode === 'day')) ? (
+          <ZoomDial
+            pt={pt}
+            step={step}
+            top={barTop + 6}
+            right={inPlanner && mode === 'day' ? 56 : 12}
+            onPick={(z) => zoomer.choose(z)}
+          />
+        ) : null}
+
+        {inPlanner && mode === 'day' ? (
+          <SideFabs
+            pt={pt}
+            top={barTop + 6}
+            open={plannerSettings.fabs_open}
+            progress={ringProgress}
+            projectsLeft={projectsOfDay.filter((x) => x.left > 0).length}
+            projects={projectsOpen ? projectsOfDay : null}
+            // dalla barra al «+», meno l'anello e i tre tastini sopra l'elenco e la barra delle schede
+            room={screenH - wordsH - barTop - 84 - 190 - 116}
+            onPickProject={(a) => {
+              haptic.tap();
+              setProjectsOpen(false);
+              setArmed(a);
+            }}
+            shiftOn={shiftOpen}
+            onToggle={() => updatePlannerSettings?.({ fabs_open: !plannerSettings.fabs_open })}
+            armed={armed}
+            onDisarm={() => setArmed(null)}
+            onRing={() => armTap('habit', 'habits')}
+            onRoutine={() => router.push({ pathname: '/planner-routines', params: { date } })}
+            onCategory={() => armTap('category', 'categories')}
+            onProjects={() => {
+              if (armed?.kind === 'project') setArmed(null);
+              else setProjectsOpen((v) => !v);
+            }}
+            onShift={() => (shiftOpen ? closeShift() : setShiftOpen(true))}
+          />
+        ) : null}
+
+        <Pressable
+          testID="planner-add"
+          accessibilityRole="button"
+          accessibilityLabel={t('planner.nuovo_evento')}
+          onPress={() => {
+            const d = new Date();
+            const start =
+              date === today
+                ? `${String(Math.min(23, d.getHours() + (d.getMinutes() > 30 ? 1 : 0))).padStart(2, '0')}:${d.getMinutes() > 0 && d.getMinutes() <= 30 ? '30' : '00'}`
+                : '09:00';
+            setSheet({ key: Date.now(), target: { mode: 'new', date, start } });
           }}
+          style={({ pressed }) => ({
+            position: 'absolute',
+            right: 14,
+            bottom: inPlanner ? 54 : 14,
+            width: 54,
+            height: 54,
+            borderRadius: 27,
+            backgroundColor: pt.accent,
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow:
+              pt.style === 'paper'
+                ? '0 6px 18px rgba(76,70,63,.22)'
+                : `0 6px 20px ${pt.dark ? 'rgba(10,132,255,.45)' : 'rgba(0,122,255,.38)'}`,
+            transform: [{ scale: pressed ? 0.94 : 1 }],
+          })}
         >
-          {quote}
-        </Text>
-      ) : null}
+          <LineIcon name="plus" color={pt.onAccent} size={26} />
+        </Pressable>
 
-      {mode === 'day' && (pinching || agendaView) ? (
-        <ZoomDial
+        {inPlanner && mode === 'day' ? (
+          <PillNotices
+            doses={dueDoses}
+            today={today}
+            pt={pt}
+            bottom={18}
+            onAnswer={(uuid, status) => {
+              pillsRepo?.setStatus(uuid, status);
+              changed();
+            }}
+            onAnswerAll={(uuids) => {
+              pillsRepo?.markAll(uuids, 'on_time');
+              changed();
+            }}
+            onReview={() => router.navigate('/pills')}
+          />
+        ) : null}
+
+        {mode === 'month' && agendaFrom ? (
+          <MonthAgenda
+            pt={pt}
+            categories={categories}
+            calendars={calendars}
+            from={agendaFrom}
+            today={today}
+            version={version}
+            height={agendaH}
+            load={load}
+            onOpen={open}
+            onGoDay={(d) => {
+              setAgendaFrom(null);
+              toDay(d);
+            }}
+            onClose={() => setAgendaFrom(null)}
+          />
+        ) : null}
+
+        <SmartReport pt={pt} note={note} onHide={() => setNote(null)} />
+        {asking && askNow ? (
+          <SmartAskSheet
+            pt={pt}
+            phrase={asking.text}
+            ask={askNow}
+            labels={{
+              date: t('planner.smart_come_data', { giorno: dayTitle(t, askNow.dateIso) }),
+              time: t('planner.smart_come_ora', {
+                ora: `${String(askNow.n).padStart(2, '0')}:00`,
+                giorno:
+                  asking.focusDate === today
+                    ? t('comune.oggi').toLowerCase()
+                    : dayTitle(t, asking.focusDate),
+              }),
+            }}
+            onChoose={answerAsk}
+            onLater={() => setLaterAt(pendingTick)}
+          />
+        ) : null}
+
+        {viewMenu !== null ? (
+          <ViewMenu
+            pt={pt}
+            left={viewMenu}
+            top={45}
+            view={mode}
+            views={VIEWS[section]}
+            onPick={(v) => {
+              setMode(v);
+              setViewMenu(null);
+              setMonthsOpen(false);
+              setAgendaFrom(null);
+            }}
+            onClose={() => setViewMenu(null)}
+          />
+        ) : null}
+        {monthOpen ? (
+          <MonthPopup
+            pt={pt}
+            top={topH + 6}
+            date={date}
+            today={today}
+            onPick={(d) => {
+              setDate(d);
+              setMonthOpen(false);
+            }}
+            onMonth={(delta) => setDate(addMonths(date, delta))}
+            onClose={() => setMonthOpen(false)}
+          />
+        ) : null}
+        {prioOpen ? (
+          <PrioritySheet
+            pt={pt}
+            date={date}
+            items={priorities}
+            onSave={(pos, text, done) => {
+              repo.setPriority(date, pos, text, done);
+              changed();
+            }}
+            onClose={() => setPrioOpen(false)}
+          />
+        ) : null}
+        {shiftOpen ? (
+          <ShiftBar
+            pt={pt}
+            bottom={12}
+            dir={shiftDir}
+            time={shiftTime}
+            picked={Object.keys(shiftPicked).length}
+            onDir={setShiftDir}
+            onTime={setShiftTime}
+            onApply={shiftChosen}
+            onClose={closeShift}
+          />
+        ) : null}
+
+        <ArmSheet
+          mode={arming?.mode ?? null}
           pt={pt}
-          step={step}
-          top={barTop + 6}
-          right={56}
-          onPick={(z) => zoomer.choose(z)}
-        />
-      ) : null}
-
-      {mode === 'day' ? (
-        <SideFabs
-          pt={pt}
-          top={barTop + 6}
-          open={plannerSettings.fabs_open}
-          progress={ringProgress}
-          hasFavorites={hasFavorites}
-          shiftOn={shiftOpen}
-          onToggle={() => updatePlannerSettings?.({ fabs_open: !plannerSettings.fabs_open })}
-          armed={armed}
-          onDisarm={() => setArmed(null)}
-          onRing={() => armTap('habit', 'habits')}
-          onRoutine={() => router.push({ pathname: '/planner-routines', params: { date } })}
-          onCategory={() => armTap('category', 'categories')}
-          onFavorites={() => armTap('project', 'projects')}
-          onShift={() => (shiftOpen ? closeShift() : setShiftOpen(true))}
-        />
-      ) : null}
-
-      <Pressable
-        testID="planner-add"
-        accessibilityRole="button"
-        accessibilityLabel={t('planner.nuovo_evento')}
-        onPress={() => {
-          const d = new Date();
-          const start =
-            date === today
-              ? `${String(Math.min(23, d.getHours() + (d.getMinutes() > 30 ? 1 : 0))).padStart(2, '0')}:${d.getMinutes() > 0 && d.getMinutes() <= 30 ? '30' : '00'}`
-              : '09:00';
-          setSheet({ key: Date.now(), target: { mode: 'new', date, start } });
-        }}
-        style={({ pressed }) => ({
-          position: 'absolute',
-          right: 14,
-          bottom: mode === 'month' ? 14 : 54,
-          width: 54,
-          height: 54,
-          borderRadius: 27,
-          backgroundColor: pt.accent,
-          alignItems: 'center',
-          justifyContent: 'center',
-          boxShadow:
-            pt.style === 'paper'
-              ? '0 6px 18px rgba(76,70,63,.22)'
-              : `0 6px 20px ${pt.dark ? 'rgba(10,132,255,.45)' : 'rgba(0,122,255,.38)'}`,
-          transform: [{ scale: pressed ? 0.94 : 1 }],
-        })}
-      >
-        <LineIcon name="plus" color={pt.onAccent} size={26} />
-      </Pressable>
-
-      {mode === 'day' ? (
-        <PillNotices
-          doses={dueDoses}
-          today={today}
-          pt={pt}
-          bottom={18}
-          onAnswer={(uuid, status) => {
-            pillsRepo?.setStatus(uuid, status);
-            changed();
-          }}
-          onAnswerAll={(uuids) => {
-            pillsRepo?.markAll(uuids, 'on_time');
-            changed();
-          }}
-          onReview={() => router.navigate('/pills')}
-        />
-      ) : null}
-
-      {mode === 'month' && agendaFrom ? (
-        <MonthAgenda
-          pt={pt}
+          date={date}
+          habits={arming?.habits ?? []}
+          logs={arming?.logs ?? []}
           categories={categories}
-          calendars={calendars}
-          from={agendaFrom}
-          today={today}
-          version={version}
-          height={agendaH}
-          load={load}
-          onOpen={open}
-          onGoDay={(d) => {
-            setAgendaFrom(null);
-            setDate(d);
-            setMode('day');
+          onClose={() => setArming(null)}
+          instantClose={armPicked}
+          onArm={(a) => {
+            setArmPicked(true);
+            setArmed(a);
+            setArming(null);
           }}
-          onClose={() => setAgendaFrom(null)}
         />
-      ) : null}
 
-      <SmartReport pt={pt} note={note} onHide={() => setNote(null)} />
-      {asking && askNow ? (
-        <SmartAskSheet
-          pt={pt}
-          phrase={asking.text}
-          ask={askNow}
-          labels={{
-            date: t('planner.smart_come_data', { giorno: dayTitle(t, askNow.dateIso) }),
-            time: t('planner.smart_come_ora', {
-              ora: `${String(askNow.n).padStart(2, '0')}:00`,
-              giorno:
-                asking.focusDate === today
-                  ? t('comune.oggi').toLowerCase()
-                  : dayTitle(t, asking.focusDate),
-            }),
-          }}
-          onChoose={answerAsk}
-          onLater={() => setLaterAt(pendingTick)}
-        />
-      ) : null}
+        {wxDate && weather.wx?.enabled ? (
+          <WxPopup
+            pt={pt}
+            wx={weather.wx}
+            date={wxDate}
+            today={today}
+            title={(d) => dayTitle(t, d)}
+            onDate={setWxDate}
+            places={weather.places}
+            onPreview={(pl) => weather.preview(pl.lat, pl.lon, pl.nome)}
+            onOff={() => {
+              setWxDate(null);
+              void weather.disable();
+            }}
+            onClose={() => setWxDate(null)}
+          />
+        ) : null}
 
-      {viewMenu !== null ? (
-        <ViewMenu
-          pt={pt}
-          left={viewMenu}
-          top={insets.top + 47}
-          view={mode}
-          onPick={(v) => {
-            setMode(v);
-            setViewMenu(null);
-            setMonthsOpen(false);
-            setAgendaFrom(null);
-          }}
-          onClose={() => setViewMenu(null)}
-        />
-      ) : null}
-      {monthOpen ? (
-        <MonthPopup
-          pt={pt}
-          top={topH + 6}
-          date={date}
-          today={today}
-          onPick={(d) => {
-            setDate(d);
-            setMonthOpen(false);
-          }}
-          onMonth={(delta) => setDate(addMonths(date, delta))}
-          onClose={() => setMonthOpen(false)}
-        />
-      ) : null}
-      {prioOpen ? (
-        <PrioritySheet
-          pt={pt}
-          date={date}
-          items={priorities}
-          onSave={(pos, text, done) => {
-            repo.setPriority(date, pos, text, done);
-            changed();
-          }}
-          onClose={() => setPrioOpen(false)}
-        />
-      ) : null}
-      {shiftOpen ? (
-        <ShiftBar
-          pt={pt}
-          bottom={12}
-          dir={shiftDir}
-          time={shiftTime}
-          picked={Object.keys(shiftPicked).length}
-          onDir={setShiftDir}
-          onTime={setShiftTime}
-          onApply={shiftChosen}
-          onClose={closeShift}
-        />
-      ) : null}
-
-      <ArmSheet
-        mode={arming?.mode ?? null}
-        pt={pt}
-        date={date}
-        habits={arming?.habits ?? []}
-        logs={arming?.logs ?? []}
-        projects={arming?.projects ?? []}
-        categories={categories}
-        onClose={() => setArming(null)}
-        instantClose={armPicked}
-        onArm={(a) => {
-          setArmPicked(true);
-          setArmed(a);
-          setArming(null);
-        }}
-      />
-
-      {wxDate && weather.wx?.enabled ? (
-        <WxPopup
-          pt={pt}
-          wx={weather.wx}
-          date={wxDate}
-          today={today}
-          title={(d) => dayTitle(t, d)}
-          onDate={setWxDate}
-          places={weather.places}
-          onPreview={(pl) => weather.preview(pl.lat, pl.lon, pl.nome)}
-          onOff={() => {
-            setWxDate(null);
-            void weather.disable();
-          }}
-          onClose={() => setWxDate(null)}
-        />
-      ) : null}
-
-      <SearchSheet
-        visible={searching}
-        repo={repo}
-        pt={pt}
-        today={today}
-        categories={categories}
-        onClose={() => setSearching(false)}
-        onPick={(d, start) => {
-          setSearching(false);
-          setMode('day');
-          setDate(d);
-          // se l'evento ha un'ora, la griglia scorre fin lì (un'ora prima, come sul sito)
-          if (start) {
-            const [hh, mm] = start.split(':').map(Number);
-            const startMin = Math.max(0, hh! * 60 + mm! - 60);
-            setTimeout(
-              () => scroller.current?.scrollTo({ y: startMin * zoomer.getPpm(), animated: true }),
-              320,
-            );
-          }
-        }}
-      />
-      {sheet ? (
-        <EventSheet
-          key={sheet.key}
-          pt={pt}
+        <SearchSheet
+          visible={searching}
           repo={repo}
-          book={services?.book}
-          places={account}
-          lang={i18n.language}
-          defaultNotify={plannerSettings.default_notify}
-          calendars={calendars}
+          only={only}
+          pt={pt}
+          today={today}
           categories={categories}
-          projects={sheetProjects}
-          onCreateProject={(name, parent) => {
-            const id = services?.projects.create({ name, parent }) ?? null;
-            if (id) changed();
-            return id;
+          onClose={() => setSearching(false)}
+          onPick={(d, start) => {
+            setSearching(false);
+            toDay(d);
+            // se l'evento ha un'ora, la griglia scorre fin lì (un'ora prima, come sul sito)
+            if (start) {
+              const [hh, mm] = start.split(':').map(Number);
+              const startMin = Math.max(0, hh! * 60 + mm! - 60);
+              setTimeout(
+                () => scroller.current?.scrollTo({ y: startMin * zoomer.getPpm(), animated: true }),
+                320,
+              );
+            }
           }}
-          target={sheet.target}
-          onClose={() => setSheet(null)}
-          onChanged={changed}
         />
-      ) : null}
+        {sheet ? (
+          <EventSheet
+            key={sheet.key}
+            pt={pt}
+            repo={repo}
+            book={services?.book}
+            places={account}
+            lang={i18n.language}
+            defaultNotify={plannerSettings.default_notify}
+            calendars={calendars}
+            categories={categories}
+            projects={sheetProjects}
+            onCreateProject={(name, parent) => {
+              const id = services?.projects.create({ name, parent }) ?? null;
+              if (id) changed();
+              return id;
+            }}
+            target={sheet.target}
+            inPlanner={inPlanner}
+            onClose={() => setSheet(null)}
+            onChanged={changed}
+          />
+        ) : null}
+      </View>
     </View>
   );
 }
