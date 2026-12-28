@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Pressable, TextInput, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import Svg, { Path } from 'react-native-svg';
 
 import { clock, elapsedSeconds, remainingSeconds, type Session } from '@/features/pomodoro/logic';
 import { useTicker } from '@/features/pomodoro/useTicker';
@@ -69,8 +68,6 @@ export function ProjectHead(p: {
   onTasks: () => void;
   onNote: () => void;
   /** the two windows of the calendar that open from the line of the tabs */
-  onOverview?: () => void;
-  onTimeline?: () => void;
 }) {
   const c = usePj();
   const { t, i18n } = useTranslation();
@@ -261,43 +258,6 @@ export function ProjectHead(p: {
             </Pressable>
           );
         })}
-        {tab === 'cal' && p.onOverview && p.onTimeline ? (
-          <View style={{ flexDirection: 'row', gap: 8, marginLeft: 'auto' }}>
-            {(
-              [
-                [
-                  'overview',
-                  t('cal.panoramica'),
-                  'M5 19v-6M10 19V5M15 19v-9M20 19v-4',
-                  p.onOverview,
-                ],
-                ['timeline', t('cal.linea'), 'M4 6h9M8 12h11M5 18h7', p.onTimeline],
-              ] as const
-            ).map(([id, label, d, open]) => (
-              <Pressable
-                key={id}
-                testID={`proj-cal-${id}`}
-                accessibilityRole="button"
-                accessibilityLabel={label}
-                hitSlop={4}
-                onPress={open}
-                style={({ pressed }) => ({
-                  width: 38,
-                  height: 38,
-                  borderRadius: 19,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: 'rgba(120,120,128,.2)',
-                  transform: [{ scale: pressed ? 0.94 : 1 }],
-                })}
-              >
-                <Svg width={18} height={18} viewBox="0 0 24 24">
-                  <Path d={d} stroke={c.t} strokeWidth={2.6} strokeLinecap="round" fill="none" />
-                </Svg>
-              </Pressable>
-            ))}
-          </View>
-        ) : null}
       </View>
     </View>
   );

@@ -4,6 +4,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { Animated, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useReducedMotion } from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -41,22 +42,16 @@ import {
 } from '../calModel';
 import { CalContext, useCalActions, type CalApi, type CalPage } from './api';
 import { CalBoard } from './CalBoard';
-import {
-  DateWindow,
-  DayWindow,
-  DeadlineWindow,
-  PickWindow,
-  PriorityWindow,
-  TodayWindow,
-  UntilWindow,
-} from './DayWindows';
+import { DateWindow, DeadlineWindow } from './DateWindow';
+import { DayWindow, PriorityWindow, TodayWindow, UntilWindow } from './DayWindows';
 import { ForMeWindow } from './ForMe';
 import { Bottle, InkClock } from './Ink';
 import { InkWindow } from './InkWindow';
 import { useCl } from './look';
 import { OverviewWindow } from './Overview';
-import { Arrow, Go, Ic } from './parts';
+import { Go, Ic } from './parts';
 import { Pens, TRAY_H } from './Pens';
+import { PickWindow } from './PickWindow';
 import { strokeOf, type StrokeDraft } from './strokeOf';
 import { TimelineWindow } from './Timeline';
 import { TimeWindow } from './TimeWindow';
@@ -90,9 +85,9 @@ function Window({ page, top }: { page: CalPage; top: boolean }) {
     case 'day':
       return <DayWindow day={page.day} />;
     case 'pick':
-      return <PickWindow none={page.none} onPick={page.onPick} />;
+      return <PickWindow {...page} />;
     case 'date':
-      return <DateWindow day={page.day} project={page.project} event={page.event} />;
+      return <DateWindow {...page} />;
     case 'ink':
       return <InkWindow of={page.of} />;
     case 'until':
@@ -143,7 +138,7 @@ function TodayLine({ api }: { api: CalApi }) {
               numberOfLines={1}
               style={{
                 flexShrink: 1,
-                color: wordColor(next.pen.color, c.dark),
+                color: wordColor(next.pen.own, c.dark),
                 fontSize: 15,
                 fontWeight: '600',
               }}
@@ -152,7 +147,7 @@ function TodayLine({ api }: { api: CalApi }) {
             </Text>
             <Go
               testID="cal-recap-go"
-              color={next.pen.color}
+              color={next.pen.own}
               label={t('cal.avvia', { n: next.pen.name })}
               onPress={() => api.start(next.project, next.left)}
             />
@@ -170,14 +165,14 @@ function TodayLine({ api }: { api: CalApi }) {
                 height: 6,
                 borderRadius: 3,
                 overflow: 'hidden',
-                backgroundColor: mix(x.pen.color, c.bg, 0.36),
+                backgroundColor: mix(x.pen.own, c.bg, 0.36),
               }}
             >
               <View
                 style={{
                   width: `${x.left ? (x.done / x.goal) * 100 : 100}%`,
                   height: 6,
-                  backgroundColor: mix(x.pen.color, c.dark ? '#ffffff' : '#000000', 0.92),
+                  backgroundColor: mix(x.pen.own, c.dark ? '#ffffff' : '#000000', 0.92),
                 }}
               />
             </View>
@@ -223,6 +218,13 @@ function pencilText(
       bad: true,
       sub: t('cal.ore_corto', { h: hoursText(pen.short) }),
     };
+  // what repeats has its hours already: how much, not «give it some hours»
+  const again =
+    !left && pen.week
+      ? pen.week.every((m) => m === pen.week![0])
+        ? t('cal.ogni_giorno', { h: hm(pen.week[0]!) })
+        : t('cal.a_settimana', { h: hm(pen.week.reduce((a, b) => a + b, 0)) })
+      : null;
   const sub = left
     ? !days
       ? t('cal.evidenzia')
@@ -234,17 +236,17 @@ function pencilText(
       : days === 1
         ? t('cal.uno_giorno')
         : t('cal.n_giorni', { n: days });
-  return { title: pen.name, hours, sub };
+  return { title: pen.name, hours, sub: again ?? sub };
 }
 
-/** The name of the month, how many are seen, the arrows. It is there twice: in the page, and still at the top while the page scrolls. */
+/** The name of the month, how many are seen, the overview and the timeline. It is there twice: in the page, and still at the top while the page scrolls. */
 function MonthBar({
   name,
   year,
   view,
   still,
   onView,
-  onGo,
+  onOpen,
 }: {
   name: string;
   /** null = there is no room for it */
@@ -252,7 +254,7 @@ function MonthBar({
   view: MonthsSeen;
   still?: boolean;
   onView: (v: MonthsSeen) => void;
-  onGo: (by: 1 | -1) => void;
+  onOpen: (page: 'overview' | 'timeline') => void;
 }) {
   const c = useCl();
   const { t } = useTranslation();
@@ -262,7 +264,7 @@ function MonthBar({
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 4,
+        gap: 7,
         height: TITLE_H,
         paddingTop: 4,
       }}
@@ -320,8 +322,34 @@ function MonthBar({
           );
         })}
       </View>
-      <Arrow testID={id('before')} to="left" onPress={() => onGo(-1)} />
-      <Arrow testID={id('after')} to="right" onPress={() => onGo(1)} />
+      {(
+        [
+          ['overview', t('cal.panoramica'), 'M5 19v-6M10 19V5M15 19v-9M20 19v-4'],
+          ['timeline', t('cal.linea'), 'M4 6h9M8 12h11M5 18h7'],
+        ] as const
+      ).map(([page, label, d]) => (
+        <Pressable
+          key={page}
+          testID={id(`open-${page}`)}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          hitSlop={{ top: 5, bottom: 5, left: 3, right: 3 }}
+          onPress={() => onOpen(page)}
+          style={({ pressed }) => ({
+            width: 36,
+            height: 36,
+            borderRadius: 18,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: c.soft,
+            transform: [{ scale: pressed ? 0.94 : 1 }],
+          })}
+        >
+          <Svg width={17} height={17} viewBox="0 0 24 24">
+            <Path d={d} stroke={c.t} strokeWidth={2.6} strokeLinecap="round" fill="none" />
+          </Svg>
+        </Pressable>
+      ))}
     </View>
   );
 }
@@ -495,11 +523,6 @@ export function Calendar({
     goal.current = y;
     setJump((j) => ({ to: y ? y - stick : -stick, n: j.n + 1 }));
   };
-  const go = (by: number) => {
-    haptic.select();
-    const now = going.current?.month ?? month;
-    goTo(view === 12 ? now - (now % 12) + by * 12 : now + by * view, view, true);
-  };
   const seeMonths = (v: MonthsSeen, which?: number) => {
     setState(db, VIEW_KEY, String(v));
     if (v === 12 && view !== 12) setBefore(month);
@@ -628,7 +651,7 @@ export function Calendar({
         : view === 4
           ? t('cal.da_a', { a: words.month(month, true), b: words.month(last, true) })
           : String(year);
-  const nameRoom = W - 128 - 68 - 12;
+  const nameRoom = W - 128 - 72 - 21;
   const said = pencilText(model, pen, (k, v) => String(t(k as 'cal.oggi', v as never)));
   const spare = model.spare();
   const all = model.allTime();
@@ -638,7 +661,10 @@ export function Calendar({
     year: view === 1 && name.length * 15 + 46 <= nameRoom ? year : null,
     view,
     onView: (v: MonthsSeen) => seeMonths(v),
-    onGo: go,
+    onOpen: (kind: 'overview' | 'timeline') => {
+      haptic.tap();
+      api.open({ kind });
+    },
   };
   /** the line over the pens */
   const info =
@@ -863,18 +889,24 @@ export function Calendar({
                   key={`${i}-${p.kind}-${p.kind === 'ink' ? p.of : ''}`}
                   style={over ? { flexShrink: 1 } : { display: 'none' }}
                 >
-                  <ScrollView
-                    showsVerticalScrollIndicator={false}
-                    keyboardShouldPersistTaps="handled"
-                    automaticallyAdjustKeyboardInsets={false}
-                    contentContainerStyle={{
-                      paddingTop: 14,
-                      paddingHorizontal: EDGE,
-                      paddingBottom: 24,
-                    }}
-                  >
-                    <Window page={p} top={over} />
-                  </ScrollView>
+                  {p.kind === 'pick' ? (
+                    <View style={{ height: screen * 0.78, paddingTop: 4, paddingHorizontal: EDGE }}>
+                      <Window page={p} top={over} />
+                    </View>
+                  ) : (
+                    <ScrollView
+                      showsVerticalScrollIndicator={false}
+                      keyboardShouldPersistTaps="handled"
+                      automaticallyAdjustKeyboardInsets={false}
+                      contentContainerStyle={{
+                        paddingTop: 14,
+                        paddingHorizontal: EDGE,
+                        paddingBottom: 24,
+                      }}
+                    >
+                      <Window page={p} top={over} />
+                    </ScrollView>
+                  )}
                 </View>
               );
             })}

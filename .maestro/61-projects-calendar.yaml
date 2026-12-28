@@ -102,7 +102,7 @@ name: The calendar of the projects, a pen over the days, the ink and the windows
 - waitForAnimationToEnd
 - takeScreenshot: 92-scrolled
 - tapOn:
-    id: cal-top-after
+    id: cal-top-open-overview
 - waitForAnimationToEnd
 - takeScreenshot: 93-next-month
 # a pen in hand and the finger down to the edge: the page goes on by itself

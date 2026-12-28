@@ -80,6 +80,35 @@ export function turnHue(h: string, degrees: number): string {
   );
 }
 
+/* ---------------- the names ---------------- */
+
+const EMPTY = /^(exam|exams|esame|esami|del|della|di|the|of|per|for)$/;
+const wordsOf = (x: string) =>
+  x
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 1 && !EMPTY.test(w));
+
+/** The projects whose name is said in a text, the nearest first: «Comunicazioni's EXAM» → Comunicazioni (`simili` on the website). */
+export function soundsLike(
+  text: string,
+  projects: Iterable<{ id: string; name: string }>,
+): string[] {
+  const here = new Set(wordsOf(text));
+  return [...projects]
+    .map(({ id, name }) => {
+      const w = wordsOf(name);
+      const said = w.reduce((n, x) => n + (here.has(x) ? x.length : 0), 0);
+      return { id, k: w.length ? said / Math.sqrt(w.length) : 0, long: name.length };
+    })
+    .filter((x) => x.k >= 2)
+    .sort((a, b) => b.k - a.k || a.long - b.long)
+    .slice(0, 3)
+    .map((x) => x.id);
+}
+
 /* ---------------- the model ---------------- */
 
 export interface Pen {
@@ -88,6 +117,8 @@ export interface Pen {
   name: string;
   /** the colour of the pen (turned a little when it is the same of the one above) */
   color: string;
+  /** the colour of the project, as everywhere else */
+  own: string;
   hours: number;
   done: number;
   short: number;
@@ -134,6 +165,7 @@ export class CalModel {
     for (const n of data.nodes)
       this.pens.set(n.id, {
         ...n,
+        own: n.color,
         end: day(n.end),
         due: day(n.due),
         target: day(n.target),
@@ -145,12 +177,12 @@ export class CalModel {
       if (l) l.push(p.id);
       else this.kids.set(p.parent, [p.id]);
     }
-    const own = new Map([...this.pens.values()].map((p) => [p.id, p.color]));
     const turn = (parent: string | null) => {
       let i = 0;
       for (const id of this.children(parent)) {
         const p = this.pens.get(id)!;
-        if (parent && own.get(id) === own.get(parent))
+        // the project that is open keeps its own: its name is over the calendar, in that colour
+        if (parent && id !== root && p.own === this.pens.get(parent)!.own)
           p.color = turnHue(this.pens.get(parent)!.color, TURNS[i++ % TURNS.length]!);
         turn(id);
       }
@@ -375,6 +407,24 @@ export class CalModel {
       for (let d = from; d <= N(e.to) && d < from + 60; d++) put(d, e.high ? 2 : 1);
     }
     return out;
+  }
+  /** The days from today on with a date that is not of a project yet: its flag is empty. */
+  alone(): ReadonlySet<number> {
+    const out = new Set<number>();
+    for (const e of this.data.events) {
+      if (e.project && this.pens.has(e.project)) continue;
+      const from = N(e.from);
+      for (let d = Math.max(from, this.today); d <= N(e.to) && d < from + 60; d++) out.add(d);
+    }
+    return out;
+  }
+  /** What is left of a project before a day, and how much it makes a day (rest days apart; 0 = no days). Null = nothing is left. */
+  dailyFor(id: string, d: number): { all: number; day: number } | null {
+    const all = this.left(id);
+    if (!all) return null;
+    let n = 0;
+    for (let x = this.today; x < d && n < 3000; x++) if (!this.rest.has(x)) n++;
+    return { all, day: n ? Math.max(5, Math.round(all / n / 5) * 5) : 0 };
   }
   eventsOn(d: number): CalEvent[] {
     const x = I(d);

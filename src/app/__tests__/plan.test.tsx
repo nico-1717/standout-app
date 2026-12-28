@@ -190,6 +190,9 @@ describe('the calendar of the projects', () => {
     await stroke(12);
     expect(screen.getByText(/^Podcast repeats/)).toBeTruthy();
     expect(plan.repeats()).toHaveLength(1);
+    // it has its time already: how much, not «give it some hours»
+    await press(`cal-pen-${p}`);
+    expect(screen.getByText('20m every day')).toBeTruthy();
   });
 
   test('with nothing in hand a tap opens the day: its minutes, a day off, another project', async () => {
@@ -212,7 +215,8 @@ describe('the calendar of the projects', () => {
     expect(total(plan, p) + chosen).toBe(240);
 
     await press('cal-day-add');
-    await press(`cal-pick-${q}`);
+    // the same selector as everywhere
+    await press(`project-pick-${q}`);
     expect(plan.painted(day(1)).get(q)).toEqual(new Set([day(5)]));
 
     await fireEvent(screen.getByTestId('cal-day-off'), 'valueChange', true);
@@ -221,7 +225,7 @@ describe('the calendar of the projects', () => {
     expect(plan.settings().overrides).toEqual({});
   });
 
-  test('the months scroll: the name at the top follows them, the arrows go to one', async () => {
+  test('the months scroll: the name at the top follows them, with the overview and the timeline', async () => {
     const { projects } = setup();
     projects.create({ name: 'Fisica' });
     mockParams = { view: 'cal' };
@@ -247,11 +251,9 @@ describe('the calendar of the projects', () => {
     expect(screen.getByTestId('cal-top-month')).toHaveTextContent(/^April/);
     expect(names()).toContain('August');
     expect(names()).not.toContain('December');
-    // the arrow says at once where it goes, and stays on it while the page is on its way
-    await press('cal-top-after');
-    expect(screen.getByTestId('cal-top-month')).toHaveTextContent(/^May/);
-    await scroll(700);
-    expect(screen.getByTestId('cal-top-month')).toHaveTextContent(/^May/);
+    // always at hand, also at the top
+    await press('cal-top-open-overview');
+    expect(screen.getByTestId('cal-overview')).toBeTruthy();
   });
 
   test('two fingers scroll: what the first had highlighted is as before', async () => {
@@ -334,8 +336,49 @@ describe('the calendar of the projects', () => {
     const [e] = planner.eventsInRange(day(20), day(20));
     expect(e).toMatchObject({ title: 'Exam', importance: 'highest' });
     // it is on the timeline too
-    await press('proj-all-tab-timeline');
+    await press('cal-open-timeline');
     expect(screen.getByText('Exam')).toBeTruthy();
+  });
+
+  test('a day that has dates shows them under the date pen; one is linked with the selector, and stays linked', async () => {
+    const { planner, projects } = setup();
+    const p = projects.create({ name: 'Comunicazioni', color: '#0A84FF' })!;
+    const other = projects.create({ name: 'Fisica' })!;
+    projects.update(other, { due_date: day(20) });
+    const id = planner.create({
+      title: "Comunicazioni's EXAM",
+      date: day(20),
+      allDay: true,
+      importance: 'highest',
+    });
+    const stored = () => planner.eventsInRange(day(20), day(20)).map((e) => e.title);
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    // not of a project yet: the flag on the calendar is empty
+    expect(screen.getAllByTestId('cal-flag-alone')).toHaveLength(1);
+    await press('cal-pen-*date');
+    await tapDay(20);
+    expect(screen.getByText("Comunicazioni's EXAM")).toBeTruthy();
+    expect(screen.getByText('Link a project')).toBeTruthy();
+    expect(screen.getByTestId(`cal-event-due-${other}`)).toBeTruthy();
+    expect(screen.queryByTestId('cal-date-project')).toBeNull();
+
+    await press(`cal-event-${id}`);
+    expect(screen.getByTestId('cal-date-project')).toHaveTextContent(/^No project yet/);
+    await press('cal-date-project');
+    // the one its name says comes first
+    expect(screen.getByText('It sounds like')).toBeTruthy();
+    await fireEvent.press(screen.getAllByText('Comunicazioni')[0]!);
+    expect(screen.getByTestId('cal-date-project')).toHaveTextContent(/^Comunicazioni/);
+    await press('cal-sheet-done');
+    // back on the day, with the date in its place and a new one to write
+    expect(screen.queryByText('Link a project')).toBeNull();
+    await fireEvent.changeText(screen.getByTestId('cal-date-title'), 'Hand in the lab');
+    await press('cal-sheet-done');
+    expect(screen.queryByTestId('cal-flag-alone')).toBeTruthy();
+    expect(stored().sort()).toEqual(["Comunicazioni's EXAM", 'Hand in the lab']);
+    const linked = planner.eventsInRange(day(20), day(20)).find((e) => e.uuid === id);
+    expect(linked).toMatchObject({ projectUuid: p, importance: 'highest' });
   });
 
   test('more months at once, and from the year back to the month one was looking at', async () => {
@@ -344,16 +387,15 @@ describe('the calendar of the projects', () => {
     plan.mark([{ id: p, add: [day(5)], remove: [] }]);
     mockParams = { view: 'cal' };
     const view = await render(tree(<ProjectsScreen />));
-    await press('cal-after');
-    expect(screen.getByTestId('cal-month')).toHaveTextContent(/^April/);
+    expect(screen.getByTestId('cal-month')).toHaveTextContent(/^March/);
     await press('cal-months-2');
-    expect(screen.getByTestId('cal-month')).toHaveTextContent('Apr, May');
+    expect(screen.getByTestId('cal-month')).toHaveTextContent('Mar, Apr');
     await press('cal-months-4');
-    expect(screen.getByTestId('cal-month')).toHaveTextContent('Apr to Jul');
+    expect(screen.getByTestId('cal-month')).toHaveTextContent('Mar to Jun');
     await press('cal-months-12');
     expect(screen.getByTestId('cal-month')).toHaveTextContent('2030');
     await press('cal-months-1');
-    expect(screen.getByTestId('cal-month')).toHaveTextContent(/^April/);
+    expect(screen.getByTestId('cal-month')).toHaveTextContent(/^March/);
     await press('cal-months-12');
     // a tap on a month opens it: the second of the first line
     await fireEvent.press(screen.getByTestId('cal-grid'), {
@@ -456,7 +498,7 @@ describe('the calendar of the projects', () => {
     expect(screen.queryByTestId(`cal-pen-${other}`)).toBeNull();
     expect(screen.queryByTestId('cal-recap')).toBeNull();
     expect(screen.getByTestId('cal-said')).toHaveTextContent(/Polimi\s+10h/);
-    await press('proj-cal-overview');
+    await press('cal-open-overview');
     expect(screen.getByTestId(`cal-overview-${a}`)).toBeTruthy();
     expect(screen.queryByTestId(`cal-overview-${other}`)).toBeNull();
   });

@@ -145,6 +145,7 @@ export function useCalActions(repos: CalRepos, model: CalModel, changed: () => v
               {
                 title: v.title,
                 importance: v.high ? 'highest' : 'high',
+                projectUuid: v.project,
                 // one that repeats keeps its day; one of many days moves whole
                 ...(e.repeats || v.day === e.from
                   ? {}
@@ -192,8 +193,17 @@ export function useCalActions(repos: CalRepos, model: CalModel, changed: () => v
 export type CalPage =
   | { kind: 'today' }
   | { kind: 'day'; day: number }
-  | { kind: 'pick'; none?: boolean; onPick: (id: string | null) => void }
-  | { kind: 'date'; day: number; project: string | null; event?: CalEvent }
+  | {
+      kind: 'pick';
+      /** «No project» is an answer too */
+      none?: boolean;
+      value?: string | null;
+      /** the text it has to sound like: the projects with that name come first */
+      like?: string;
+      onPick: (id: string | null) => void;
+    }
+  /** `event` = the one to change; without it a new one, under the ones that day has already (not with `only`) */
+  | { kind: 'date'; day: number; project: string | null; event?: CalEvent; only?: boolean }
   | { kind: 'ink'; of: string | null }
   | { kind: 'until' }
   | { kind: 'time' }

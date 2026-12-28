@@ -414,22 +414,6 @@ export default function ProjectsScreen() {
                       { id: 'list', label: t('cal.elenco') },
                       { id: 'cal', label: t('cal.calendario') },
                     ]}
-                    links={
-                      allTab === 'cal'
-                        ? [
-                            {
-                              id: 'overview',
-                              label: t('cal.panoramica'),
-                              onPress: () => setCalPages([{ kind: 'overview' }]),
-                            },
-                            {
-                              id: 'timeline',
-                              label: t('cal.linea'),
-                              onPress: () => setCalPages([{ kind: 'timeline' }]),
-                            },
-                          ]
-                        : undefined
-                    }
                   />
                   {allTab === 'list' ? (
                     <FirstPage
@@ -481,8 +465,6 @@ export default function ProjectsScreen() {
                     onDate={(which) => setMenu(which)}
                     onTasks={() => openNote('tasks')}
                     onNote={() => openNote('note')}
-                    onOverview={() => setCalPages([{ kind: 'overview' }])}
-                    onTimeline={() => setCalPages([{ kind: 'timeline' }])}
                   />
                   {projectTab === 'cal' ? (
                     <Calendar

@@ -149,7 +149,7 @@ export function TimelineWindow() {
             testID="cal-timeline-new"
             icon="plus"
             label={t('cal.nuova_data')}
-            onPress={() => open({ kind: 'date', day: model.today, project: sel })}
+            onPress={() => open({ kind: 'date', day: model.today, project: sel, only: true })}
           />
         ) : (
           <>

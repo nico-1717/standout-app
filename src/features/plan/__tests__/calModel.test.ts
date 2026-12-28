@@ -19,7 +19,18 @@ import {
   strokePath,
 } from '../calGrid';
 import { strokeOf } from '../cal/strokeOf';
-import { CalModel, firstOf, hm, hoursText, I, monthOf, N, nextStep, turnHue } from '../calModel';
+import {
+  CalModel,
+  firstOf,
+  hm,
+  hoursText,
+  I,
+  monthOf,
+  N,
+  nextStep,
+  soundsLike,
+  turnHue,
+} from '../calModel';
 import { PlanRepo } from '../repo';
 import { NO_TIMES } from '../time';
 
@@ -58,6 +69,34 @@ describe('the days', () => {
     for (let i = 0; i < 8; i++) m = nextStep(m, 1);
     for (let i = 0; i < 8; i++) m = nextStep(m, -1);
     expect(m).toBe(0);
+  });
+});
+
+describe('an important date', () => {
+  it('finds the project its name says', () => {
+    const l = ['Comunicazioni', 'Fisica 2', 'API', 'Exam', 'Fisica', '2 anno'].map((name) => ({
+      id: name,
+      name,
+    }));
+    expect(soundsLike("Comunicazioni's EXAM", l)).toEqual(['Comunicazioni']);
+    expect(soundsLike('Orale di fisica', l)).toEqual(['Fisica', 'Fisica 2']);
+    expect(soundsLike('API EXAM 2', l)).toEqual(['API']);
+    expect(soundsLike('Dentist', l)).toEqual([]);
+  });
+  it('says how much a day is left before it, without the rest days', () => {
+    const { plan, english, model } = setup();
+    expect(model().dailyFor(english, D(10))).toBeNull();
+    plan.ink([{ id: english, minutes: 600 }]);
+    expect(model().dailyFor(english, D(9))).toEqual({ all: 600, day: 120 });
+    expect(model().dailyFor(english, D(4))).toEqual({ all: 600, day: 0 });
+  });
+  it('the project that is open keeps its colour, the ones inside are turned', () => {
+    const { polimi, reti, basi, model } = setup();
+    const all = model();
+    expect(all.pen(reti).color).not.toBe(all.pen(polimi).color);
+    const inside = model(reti);
+    expect(inside.pen(reti).color).toBe(inside.pen(reti).own);
+    expect(inside.pen(basi).color).not.toBe(inside.pen(polimi).color);
   });
 });
 

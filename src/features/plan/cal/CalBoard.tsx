@@ -24,13 +24,15 @@ import {
   type Tool,
 } from '../calGrid';
 import { dow, firstOf, lengthOf, type CalModel } from '../calModel';
-import { RED, useCl, type Cl } from './look';
+import { Flag, useCl, type Cl } from './look';
 import { strokeOf, type StrokeDraft } from './strokeOf';
 import type { CalWords } from './words';
 
 /** How big the numbers are, and the flags. */
 const NUMBER: Record<MonthsSeen, number> = { 1: 16, 2: 14.5, 4: 11.5, 12: 7.5 };
 const FLAG: Record<MonthsSeen, number> = { 1: 19, 2: 16, 4: 9, 12: 6 };
+
+const NOBODY: ReadonlySet<number> = new Set();
 
 /** One number: it is drawn again only when it lights up. */
 const DayNumber = memo(function DayNumber(p: {
@@ -85,35 +87,6 @@ const DayNumber = memo(function DayNumber(p: {
   );
 });
 
-function Flag({ kind, size, bg }: { kind: 1 | 2; size: number; bg: string }) {
-  return (
-    <View
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size / 2,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: kind === 2 ? RED : '#C98F00',
-        boxShadow: `0 0 0 2px ${bg}`,
-      }}
-    >
-      {size > 12 ? (
-        <Svg width={size - 7} height={size - 7} viewBox="0 0 24 24">
-          <Path
-            d="M6 21V4.5M6 5c4-2 7 2 12 0v8.5c-5 2-8-2-12 0"
-            stroke="#fff"
-            strokeWidth={2.8}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            fill="none"
-          />
-        </Svg>
-      ) : null}
-    </View>
-  );
-}
-
 /** The months drawn: the strokes under, the numbers over. `extra` = the days not saved yet of each project. */
 export function MonthsDrawn({
   model,
@@ -159,6 +132,7 @@ export function MonthsDrawn({
     return drawLayers(model, quads, sel, days, { dark: c.dark, bg: c.bg });
   }, [model, quads, sel, stroke, draft?.add, rest, extra, a, b, c.dark, c.bg]);
   const flags = useMemo(() => model.flags(sel), [model, sel]);
+  const alone = useMemo(() => (sel ? NOBODY : model.alone()), [model, sel]);
   const rests = useMemo(() => restStrokes(quads, view, rest, flags), [quads, view, rest, flags]);
   const cut = useId();
   const height = boardHeight(quads);
@@ -297,9 +271,14 @@ export function MonthsDrawn({
               const f = i >= 0 ? flags.get(first + i) : undefined;
               if (!f) return null;
               const p = at(i);
+              const lost = alone.has(first + i);
+              const size = lost && view < 4 ? z + 3 : z;
               return (
-                <View key={i} style={{ position: 'absolute', left: p.x + q.w - z, top: p.y - 3 }}>
-                  <Flag kind={f} size={z} bg={c.bg} />
+                <View
+                  key={i}
+                  style={{ position: 'absolute', left: p.x + q.w - size, top: p.y - 3 }}
+                >
+                  <Flag high={f === 2} alone={lost} size={size} bg={c.bg} />
                 </View>
               );
             })}
