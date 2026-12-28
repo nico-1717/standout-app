@@ -11,6 +11,7 @@ import { useCal } from './api';
 import { Bottle, FullPen, InkClock, Stripes } from './Ink';
 import { useCl, type Cl } from './look';
 import { Choice, Head, Link } from './parts';
+import { UndoHere } from './UndoHere';
 
 /** the hours go one by one */
 const HOUR = 60;
@@ -252,10 +253,22 @@ export function InkWindow({ of }: { of: string | null }) {
     act.ink(d);
   };
 
+  /** only what was just changed in here */
+  const undo = (
+    <UndoHere kind="ink" testID="cal-ink-undo" top={of ? 0 : -3} onUndo={() => setMoving(null)} />
+  );
+
   return (
     <InkClock>
       <View testID="cal-ink">
-        <Head title={title} sub={sub} button={t('cal.fatto')} onButton={back} />
+        <Head
+          title={title}
+          sub={sub}
+          button={t('cal.fatto')}
+          onButton={back}
+          // inside a project the title is long: the button is at the bottom, between the links
+          beside={of ? null : undo}
+        />
         {of ? null : <Repeating model={model} c={c} />}
         {of ? null : (
           <Link
@@ -385,10 +398,11 @@ export function InkWindow({ of }: { of: string | null }) {
           <View
             style={{
               flexDirection: 'row',
+              alignItems: 'center',
               justifyContent: 'space-between',
               gap: 12,
               marginTop: 4,
-              paddingTop: 4,
+              paddingTop: 8,
               borderTopWidth: 1,
               borderTopColor: c.line,
             }}
@@ -400,6 +414,7 @@ export function InkWindow({ of }: { of: string | null }) {
               weight="600"
               onPress={() => swap({ kind: 'ink', of: model.parent(of) })}
             />
+            {undo}
             {list.length > 1 ? (
               <Link
                 testID="cal-ink-even"

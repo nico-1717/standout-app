@@ -156,7 +156,7 @@ export function WeekWindow({ month }: { month: number }) {
       if (l) m[key] = l;
       else delete m[key];
       return { ...x, m };
-    });
+    }, 'time');
   const drag = (i: number, m: number) => {
     if (now[i] === m) return;
     haptic.select();

@@ -24,6 +24,7 @@ import {
 import { useCal } from './api';
 import { Flag, useCl, waterOf, type Cl, type Water } from './look';
 import { Arrow, Ic, Link } from './parts';
+import { UndoHere } from './UndoHere';
 
 const MOST = 960;
 /** what a finger or a button gives at a time */
@@ -585,6 +586,7 @@ export function FreeWindow({ month: start }: { month: number }) {
           <Arrow testID="cal-free-before" to="left" off={month <= now} onPress={() => go(-1)} />
           <Arrow testID="cal-free-after" to="right" onPress={() => go(1)} />
         </View>
+        <UndoHere kind="time" testID="cal-free-undo" onUndo={() => setMenu(null)} />
         <Link testID="cal-sheet-done" label={t('cal.fatto')} onPress={back} />
       </View>
       <Text testID="cal-free-total" style={{ color: c.t2, fontSize: 15.5, fontWeight: '500' }}>

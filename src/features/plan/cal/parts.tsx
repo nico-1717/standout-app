@@ -99,8 +99,11 @@ export function Head({
   onButton,
   color,
   size = 28,
+  beside,
 }: {
   title: string;
+  /** at the left of the button */
+  beside?: ReactNode;
   sub?: string;
   button: string;
   onButton: () => void;
@@ -125,6 +128,7 @@ export function Head({
         </Text>
         {sub ? <Sub>{sub}</Sub> : null}
       </View>
+      {beside}
       <Link testID="cal-sheet-done" label={button} onPress={onButton} style={{ marginTop: -5 }} />
     </View>
   );

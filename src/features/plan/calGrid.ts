@@ -633,8 +633,8 @@ export interface Layers {
 }
 
 /**
- * The strokes of a page. With a pen taken: its days full, its brothers and the one above dim, its parts as thin lines. With none: the
- * main projects, the most important first, and who shares a day as a thin line.
+ * The strokes of a page. With a pen taken: its days full, in the colours of its parts, its brothers and the one above dim. With none:
+ * the main projects, the most important first, and who shares a day as a thin line.
  */
 /**
  * The colours of a stroke: each day the part that takes the most time. If another one has at least a quarter, the day is shared by the
@@ -823,6 +823,41 @@ export function drawLayers(
     }
   };
 
+  /**
+   * The days of the pen taken, as in the calendar of all the projects: the stroke has the colours of the parts furthest inside, and the
+   * turned corner the one of the part of the pen they are in (the pen itself, when there is nothing in between). Where that part changes
+   * another stroke starts. (dentro() on the website)
+   */
+  const penDays = (id: string, mine: ReadonlySet<number>) => {
+    for (const q of quads) {
+      const g = q.w > 30 ? 2.5 : 1.2;
+      const h = strokeHeight(q);
+      const start = firstOf(q.month) - dow(firstOf(q.month));
+      for (const [r, c, n] of runs(mine, q)) {
+        const groups: { own: string; parts: { from: number; id: string }[] }[] = [];
+        for (const p of partsOf(model, id, start + r * 7 + c, n, days)) {
+          const line = model.line(p.id);
+          const own = p.id === id ? id : line.find((x) => model.parent(x) === id)!;
+          if (groups.at(-1)?.own === own) groups.at(-1)!.parts.push(p);
+          else groups.push({ own, parts: [p] });
+        }
+        groups.forEach(({ own, parts }, i) => {
+          const from = parts[0]!.from;
+          const W = ((groups[i + 1]?.parts[0]!.from ?? n) - from) * q.w - 2 * g;
+          const seed = r * 7 + c + n * 31 + q.month + i;
+          const at = { x: q.x + (c + from) * q.w + g, y: rowY(q, r) + 1 };
+          const first = parts[0]!.id;
+          const colors = parts.map((p) => ({
+            x: Math.max(0, (p.from - from) * q.w - g),
+            color: strokeColor(model.pen(p.id).color),
+          }));
+          const corner = own === id || h < 12 ? null : model.pen(first === own ? id : own).color;
+          strokes.push(...partStroke(W, h, seed, at, colors, corner));
+        });
+      }
+    }
+  };
+
   if (!sel && sheets) {
     const { big: sheet, little } = shareDays(model, days);
     // the days in a row with the same projects are one pile: each sheet comes out of the one above, below and on the side
@@ -895,9 +930,8 @@ export function drawLayers(
         if (!model.line(sel).includes(id)) big(rest(id), dim(model.pen(id).color, 0.32));
     } else if (up) big(rest(up), dim(model.pen(up).color, 0.22));
     if (hours) return { strokes, thin, lit, little: NOBODY, mine };
-    big(mine, strokeColor(model.pen(sel).color));
+    penDays(sel, mine);
     for (const d of mine) lit.add(d);
-    lines(model.children(sel).map((k) => [word(k), days(k)]));
   } else {
     const below: [string, Set<number>][] = [];
     for (const id of model.inOrder(model.roots())) {

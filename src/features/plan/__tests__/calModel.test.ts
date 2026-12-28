@@ -38,6 +38,7 @@ import {
   N,
   nextStep,
   soundsLike,
+  strokeColor,
   turnHue,
 } from '../calModel';
 import { PlanRepo } from '../repo';
@@ -734,5 +735,31 @@ describe('what comes next', () => {
         .withoutDays()
         .map((p) => p.name),
     ).toEqual(['Reti', 'English']);
+  });
+});
+
+describe('the days of the pen taken', () => {
+  it('have the colours of the parts furthest inside, and in the corner the part they are in', () => {
+    const x = setup();
+    x.mark(x.reti, [D(5), D(6)]);
+    x.mark(x.basi, [D(7), D(8)]);
+    x.mark(x.polimi, [D(10)]);
+    const m = x.model();
+    const quads = layMonths(350, 1, MARCH, 300);
+    const days = (id: string) => m.highlighted(id);
+    const draw = (id: string) =>
+      drawLayers(m, quads, id, days, { dark: true, bg: '#000000' }).strokes;
+    const color = (id: string) => m.pen(id).color;
+    const list = draw(x.polimi).filter((s) => s.line === undefined);
+    // two parts: two strokes, each with its corner; there is nothing between them and the pen, so it has the colour of the pen
+    expect(list.map((s) => s.color)).toEqual([
+      strokeColor(color(x.reti)),
+      color(x.polimi),
+      strokeColor(color(x.basi)),
+      color(x.polimi),
+      strokeColor(color(x.polimi)),
+    ]);
+    // a part without parts is one plain stroke
+    expect(draw(x.reti).filter((s) => s.color === strokeColor(color(x.reti)))).toHaveLength(1);
   });
 });

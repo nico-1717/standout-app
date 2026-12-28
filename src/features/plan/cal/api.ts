@@ -26,6 +26,9 @@ export interface KeyDate {
   time: string | null;
 }
 
+/** The changes that can be undone from the window they are made in: the ink, and the free hours with the usual week. */
+export type UndoKind = 'ink' | 'time';
+
 /** What the calendar can do. Every change is written at once, the hours are shared again, and it can be undone. */
 export interface CalActions {
   /** highlights or clears; false = nothing changed */
@@ -38,7 +41,7 @@ export interface CalActions {
   keep: (days: ReadonlyMap<string, ReadonlySet<number>>) => void;
   /** new hours: what `CalModel.pour` gives; false = nothing changed */
   ink: (hours: ReadonlyMap<string, number>) => boolean;
-  times: (change: (t: StudyTimes) => StudyTimes) => void;
+  times: (change: (t: StudyTimes) => StudyTimes, kind?: UndoKind) => void;
   /** the free minutes of one day; null = as always */
   free: (d: number, minutes: number | null) => void;
   /** the same for more days together */
@@ -52,6 +55,8 @@ export interface CalActions {
   deadline: (id: string, which: 'due' | 'target', day: string | null) => void;
   undo: () => void;
   canUndo: boolean;
+  /** what the last change was: its window can undo it */
+  undoKind: UndoKind | null;
 }
 
 const MOST_UNDO = 40;
@@ -64,16 +69,17 @@ const hourAfter = (t: string) => {
 
 export function useCalActions(repos: CalRepos, model: CalModel, changed: () => void): CalActions {
   const { plan, projects, planner } = repos;
-  const back = useRef<(() => void)[]>([]);
-  const [undoable, setUndoable] = useState(0);
+  const back = useRef<{ undo: () => void; kind: UndoKind | null }[]>([]);
+  /** how much can be undone, and what the last change was */
+  const [last, setLast] = useState<{ n: number; kind: UndoKind | null }>({ n: 0, kind: null });
   return useMemo(() => {
     const done = () => {
       plan.redistribute();
-      setUndoable(back.current.length);
+      setLast({ n: back.current.length, kind: back.current.at(-1)?.kind ?? null });
       changed();
     };
-    const remember = (f: () => void) => {
-      back.current.push(f);
+    const remember = (undo: () => void, kind: UndoKind | null = null) => {
+      back.current.push({ undo, kind });
       if (back.current.length > MOST_UNDO) back.current.shift();
     };
     const marks = (l: { id: string; add: string[]; remove: string[] }[]) => {
@@ -125,15 +131,15 @@ export function useCalActions(repos: CalRepos, model: CalModel, changed: () => v
         const l = [...hours].filter(([id, m]) => model.pen(id).hours !== m);
         if (!l.length) return false;
         const old = l.map(([id]) => ({ id, minutes: model.pen(id).hours }));
-        remember(() => plan.ink(old));
+        remember(() => plan.ink(old), 'ink');
         plan.ink(l.map(([id, minutes]) => ({ id, minutes })));
         done();
         return true;
       },
-      times: (change) => {
+      times: (change, kind) => {
         const old = model.times;
         const now = change({ ...NO_TIMES, ...old });
-        remember(() => plan.saveTimes(old));
+        remember(() => plan.saveTimes(old), kind);
         plan.saveTimes(now);
         done();
       },
@@ -141,13 +147,13 @@ export function useCalActions(repos: CalRepos, model: CalModel, changed: () => v
         const l = days.filter(([d]) => d >= model.today);
         if (!l.length) return;
         const { overrides } = model.data.settings;
-        remember(() => plan.saveFreeDays(l.map(([d]) => [I(d), overrides[I(d)] ?? null])));
+        remember(() => plan.saveFreeDays(l.map(([d]) => [I(d), overrides[I(d)] ?? null])), 'time');
         plan.saveFreeDays(l.map(([d, m]) => [I(d), m]));
         done();
       },
       free: (d, minutes) => {
         const old = model.data.settings.overrides[I(d)];
-        remember(() => plan.saveFree(I(d), old ?? null));
+        remember(() => plan.saveFree(I(d), old ?? null), 'time');
         plan.saveFree(I(d), minutes);
         done();
       },
@@ -205,14 +211,15 @@ export function useCalActions(repos: CalRepos, model: CalModel, changed: () => v
         done();
       },
       undo: () => {
-        const f = back.current.pop();
-        if (!f) return;
-        f();
+        const x = back.current.pop();
+        if (!x) return;
+        x.undo();
         done();
       },
-      canUndo: undoable > 0,
+      canUndo: last.n > 0,
+      undoKind: last.kind,
     };
-  }, [plan, projects, planner, model, changed, undoable]);
+  }, [plan, projects, planner, model, changed, last]);
 }
 
 /* ---------------- the windows ---------------- */

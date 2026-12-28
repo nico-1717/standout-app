@@ -575,6 +575,39 @@ describe('the calendar of the projects', () => {
     await press('cal-week-out');
   });
 
+  test('undo in the free hours: only what was changed in there, the usual week too', async () => {
+    const { projects, plan } = setup();
+    const p = projects.create({ name: 'Fisica' })!;
+    plan.ink([{ id: p, minutes: 120 }]);
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    const off = (id: string) => screen.getByTestId(id).props.accessibilityState.disabled;
+    const act_ = (id: string, actionName: string) =>
+      fireEvent(screen.getByTestId(id), 'accessibilityAction', { nativeEvent: { actionName } });
+    // a change of the ink is not undone from the free hours
+    await press('cal-bottle');
+    expect(off('cal-ink-undo')).toBe(true);
+    await act_(`cal-ink-${p}`, 'increment');
+    expect(off('cal-ink-undo')).toBe(false);
+    await press('cal-ink-time');
+    expect(off('cal-free-undo')).toBe(true);
+
+    await press('cal-free-week');
+    await act_('cal-week-0', 'decrement');
+    expect(plan.settings().times.a![0]).toBe(105);
+    await press('cal-week-out');
+    await act_('cal-glass-5', 'increment');
+    expect(Object.keys(plan.settings().overrides)).toHaveLength(1);
+    await press('cal-free-undo');
+    expect(Object.keys(plan.settings().overrides)).toHaveLength(0);
+    expect(off('cal-free-undo')).toBe(false);
+    await press('cal-free-undo');
+    expect(plan.settings().times.a![0]).toBe(120);
+    // what is left is of the ink
+    expect(off('cal-free-undo')).toBe(true);
+    expect(plan.goals().get(p)!.minutes).toBe(180);
+  });
+
   test('«for me»: the days it would highlight, kept with one tap and undone with another', async () => {
     const { projects, plan, db } = setup();
     const p = projects.create({ name: 'Fisica' })!;
