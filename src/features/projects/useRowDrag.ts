@@ -37,6 +37,8 @@ export interface DragConfig {
   /** `false`: a row only changes place among its brothers, it never goes inside another one (the cards of a deck) */
   nest?: boolean;
   onDrop: (id: string, plan: DropPlan) => void;
+  /** tenuta premuta e lasciata lì, senza spostarla */
+  onHold?: (id: string) => void;
 }
 
 /** Cosa si vede mentre una riga è in mano. */
@@ -169,7 +171,10 @@ class RowDragGesture {
   /** Un tocco lungo lasciato senza muoversi non sposta nulla. */
   release() {
     setTimeout(() => {
-      if (this.armed && !this.grabbed) this.finish(false);
+      const id = this.armed;
+      if (!id || this.grabbed) return;
+      this.finish(false);
+      this.cfg.onHold?.(id);
     }, 0);
   }
 

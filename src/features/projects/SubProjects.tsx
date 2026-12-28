@@ -4,12 +4,10 @@ import { Pressable, View, type ViewStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
-import { useTheme } from '@/core/theme/ThemeProvider';
 import { useFloatingDock } from '@/ui/floatingDock';
 import { clock, elapsedSeconds, remainingSeconds, type Session } from '@/features/pomodoro/logic';
 import { useTicker } from '@/features/pomodoro/useTicker';
 import { localToday } from '@/features/tasks/groups';
-import { ActionSwipe } from '@/ui/ActionSwipe';
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 
@@ -24,10 +22,8 @@ import { PjIcon, StatusRing } from './PjIcons';
 import { dateLabel, durationShort, shortDate } from './pjFormat';
 import { PjGlyph, usePj, type Pj } from './PjLook';
 import type { ProjectsRepo } from './repo';
-import { RowDialogs, type RowAction } from './RowDialogs';
 import { lockedIds, toggleAll, toggleSelection } from './selection';
 import { SubSelectBar } from './SubSelectBar';
-import { projectSwipeActions } from './swipeActions';
 import { branchEnds, threadOf, type ThreadLine } from './thread';
 import { useRowDrag } from './useRowDrag';
 
@@ -88,7 +84,6 @@ export function SubProjects(p: {
   /** opens the whole «New project» page */
   onNewPage?: (parent: string, name: string) => void;
 }) {
-  const th = useTheme();
   const c = usePj();
   const { t } = useTranslation();
   const today = localToday();
@@ -99,10 +94,8 @@ export function SubProjects(p: {
   const [hint, setHint] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
-  // lo scorrimento della riga: quale è aperta, a chi si sta aggiungendo, e cosa si sposta/elimina
-  const [swiped, setSwiped] = useState<string | null>(null);
+  /** inside whom a sub-project is being added */
   const [addingTo, setAddingTo] = useState<string | null>(null);
-  const [rowAction, setRowAction] = useState<RowAction>(null);
   const ordering = !!p.ordering && !selecting;
   const grid = (p.view ?? 'list') === 'grid' && !selecting && !ordering;
   const router = useRouter();
@@ -171,6 +164,12 @@ export function SubProjects(p: {
     parentOf,
     canReorder: p.canReorder ?? true,
     onDrop: dropped,
+    // held down and left there: many are chosen together, and this is the first
+    onHold: (id) => {
+      if (ordering) return;
+      setSelecting(true);
+      setPicked([id]);
+    },
   });
   const nestName =
     drag.ui.plan.kind === 'nest'
@@ -514,191 +513,176 @@ export function SubProjects(p: {
                   caption={drag.ui.active === k.uuid ? caption : null}
                 >
                   <Fade>
-                    <ActionSwipe
-                      id={k.uuid}
-                      open={swiped === k.uuid}
-                      background={dragged ? 'transparent' : c.bg}
-                      disabled={quiet || drag.ui.active !== null}
-                      onOpenChange={(v) => setSwiped(v ? k.uuid : null)}
-                      actions={projectSwipeActions({
-                        t,
-                        red: th.red,
-                        onAdd: () => addInside(k.uuid),
-                        onMove: () => setRowAction({ kind: 'move', id: k.uuid }),
-                        onDelete: () => setRowAction({ kind: 'delete', id: k.uuid }),
-                      })}
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        minHeight: hasMeta ? 55 : 47,
+                        paddingLeft: 9 + x,
+                        paddingRight: 10,
+                        borderRadius: on ? 16 : 0,
+                        backgroundColor: on ? mix(c.blue, c.bg, 0.14) : undefined,
+                        opacity: isLocked ? 0.85 : 1,
+                      }}
                     >
-                      <View
-                        style={{
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          minHeight: hasMeta ? 55 : 47,
-                          paddingLeft: 9 + x,
-                          paddingRight: 10,
-                          borderRadius: on ? 16 : 0,
-                          backgroundColor: on ? mix(c.blue, c.bg, 0.14) : undefined,
-                          opacity: isLocked ? 0.85 : 1,
-                        }}
-                      >
-                        {r.hasChildren ? (
-                          <Pressable
-                            testID={`proj-toggle-${k.uuid}`}
-                            accessibilityRole="button"
-                            accessibilityLabel={t('progetti.apri_chiudi_sotto')}
-                            accessibilityState={{ expanded: open }}
-                            hitSlop={{ left: 8 }}
-                            onPress={() => p.onToggleBranch(k.uuid)}
-                            style={{ width: 32, height: 44, justifyContent: 'center' }}
+                      {r.hasChildren ? (
+                        <Pressable
+                          testID={`proj-toggle-${k.uuid}`}
+                          accessibilityRole="button"
+                          accessibilityLabel={t('progetti.apri_chiudi_sotto')}
+                          accessibilityState={{ expanded: open }}
+                          hitSlop={{ left: 8 }}
+                          onPress={() => p.onToggleBranch(k.uuid)}
+                          style={{ width: 32, height: 44, justifyContent: 'center' }}
+                        >
+                          <View
+                            style={{
+                              width: 17,
+                              alignItems: 'center',
+                              transform: [{ rotate: open ? '90deg' : '0deg' }],
+                            }}
                           >
-                            <View
-                              style={{
-                                width: 17,
-                                alignItems: 'center',
-                                transform: [{ rotate: open ? '90deg' : '0deg' }],
-                              }}
-                            >
-                              <PjGlyph name="right" color={c.t3} size={15} width={2.4} />
-                            </View>
+                            <PjGlyph name="right" color={c.t3} size={15} width={2.4} />
+                          </View>
+                        </Pressable>
+                      ) : (
+                        <View style={{ width: 32 }} />
+                      )}
+                      {selecting ? (
+                        <Pressable
+                          testID={`kid-${k.uuid}`}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: on || isLocked, disabled: isLocked }}
+                          onPress={() => toggle(k.uuid)}
+                          style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
+                        >
+                          <View
+                            style={{
+                              width: 22,
+                              height: 22,
+                              borderRadius: 11,
+                              borderWidth: 2,
+                              borderColor: on ? c.blue : isLocked ? `${c.blue}73` : c.t3,
+                              backgroundColor: on
+                                ? c.blue
+                                : isLocked
+                                  ? `${c.blue}73`
+                                  : 'transparent',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            {on || isLocked ? (
+                              <PjGlyph name="ok" color="#fff" size={13} width={3.4} />
+                            ) : null}
+                          </View>
+                          <View style={{ flex: 1, marginLeft: 11, paddingVertical: 5 }}>
+                            {words}
+                          </View>
+                        </Pressable>
+                      ) : (
+                        <>
+                          <Pressable
+                            testID={`proj-status-${k.uuid}`}
+                            accessibilityRole="checkbox"
+                            accessibilityLabel={t('progetti.cambia_stato')}
+                            accessibilityState={{ checked: doneRow }}
+                            hitSlop={{ top: 11, bottom: 11, left: 5, right: 5 }}
+                            onPress={() => {
+                              haptic.select();
+                              p.onCycle(k.uuid);
+                            }}
+                          >
+                            <StatusRing
+                              status={k.status}
+                              color={c.dark || doneRow ? k.color : mix(k.color, '#000000', 0.82)}
+                              size={24}
+                            />
                           </Pressable>
-                        ) : (
-                          <View style={{ width: 32 }} />
-                        )}
-                        {selecting ? (
                           <Pressable
                             testID={`kid-${k.uuid}`}
-                            accessibilityRole="checkbox"
-                            accessibilityState={{ checked: on || isLocked, disabled: isLocked }}
-                            onPress={() => toggle(k.uuid)}
-                            style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
+                            accessibilityRole="button"
+                            onPress={() => p.onOpen(k)}
+                            delayLongPress={GRAB_MS}
+                            onLongPress={() => drag.grab(k.uuid)}
+                            onPressOut={drag.release}
+                            style={{ flex: 1, marginLeft: 10, paddingVertical: 5 }}
                           >
-                            <View
-                              style={{
-                                width: 22,
-                                height: 22,
-                                borderRadius: 11,
-                                borderWidth: 2,
-                                borderColor: on ? c.blue : isLocked ? `${c.blue}73` : c.t3,
-                                backgroundColor: on
-                                  ? c.blue
-                                  : isLocked
-                                    ? `${c.blue}73`
-                                    : 'transparent',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                              }}
-                            >
-                              {on || isLocked ? (
-                                <PjGlyph name="ok" color="#fff" size={13} width={3.4} />
-                              ) : null}
-                            </View>
-                            <View style={{ flex: 1, marginLeft: 11, paddingVertical: 5 }}>
-                              {words}
-                            </View>
+                            {words}
                           </Pressable>
-                        ) : (
-                          <>
-                            <Pressable
-                              testID={`proj-status-${k.uuid}`}
-                              accessibilityRole="checkbox"
-                              accessibilityLabel={t('progetti.cambia_stato')}
-                              accessibilityState={{ checked: doneRow }}
-                              hitSlop={{ top: 11, bottom: 11, left: 5, right: 5 }}
-                              onPress={() => {
-                                haptic.select();
-                                p.onCycle(k.uuid);
+                          {ordering ? (
+                            <View
+                              testID={`sub-grip-${k.uuid}`}
+                              accessibilityRole="adjustable"
+                              accessibilityLabel={`${t('prima.trascina')}, ${k.name}`}
+                              onTouchStart={() => drag.grab(k.uuid)}
+                              onTouchEnd={drag.release}
+                              onTouchCancel={drag.release}
+                              style={{
+                                width: 44,
+                                height: 44,
+                                marginRight: -4,
+                                alignItems: 'flex-end',
+                                justifyContent: 'center',
+                                gap: 4,
                               }}
                             >
-                              <StatusRing
-                                status={k.status}
-                                color={c.dark || doneRow ? k.color : mix(k.color, '#000000', 0.82)}
-                                size={24}
-                              />
-                            </Pressable>
-                            <Pressable
-                              testID={`kid-${k.uuid}`}
-                              accessibilityRole="button"
-                              onPress={() => p.onOpen(k)}
-                              delayLongPress={GRAB_MS}
-                              onLongPress={() => drag.grab(k.uuid)}
-                              onPressOut={drag.release}
-                              style={{ flex: 1, marginLeft: 10, paddingVertical: 5 }}
-                            >
-                              {words}
-                            </Pressable>
-                            {ordering ? (
-                              <View
-                                testID={`sub-grip-${k.uuid}`}
-                                accessibilityRole="adjustable"
-                                accessibilityLabel={`${t('prima.trascina')}, ${k.name}`}
-                                onTouchStart={() => drag.grab(k.uuid)}
-                                onTouchEnd={drag.release}
-                                onTouchCancel={drag.release}
-                                style={{
-                                  width: 44,
-                                  height: 44,
-                                  marginRight: -4,
-                                  alignItems: 'flex-end',
-                                  justifyContent: 'center',
-                                  gap: 4,
-                                }}
-                              >
-                                {[0, 1, 2].map((n) => (
-                                  <View
-                                    key={n}
-                                    style={{
-                                      width: 19,
-                                      height: 2,
-                                      borderRadius: 1,
-                                      backgroundColor: c.t3,
-                                    }}
-                                  />
-                                ))}
-                              </View>
-                            ) : running ? (
-                              <RunningPill
-                                session={running}
-                                color={k.color}
-                                c={c}
-                                testID={`proj-start-${k.uuid}`}
-                                onPress={() => p.onStart(k)}
-                              />
-                            ) : (
-                              <Pressable
-                                testID={`proj-start-${k.uuid}`}
-                                accessibilityRole="button"
-                                accessibilityLabel={t('progetti.concentrati')}
-                                hitSlop={{ top: 8, bottom: 8, left: 12, right: 10 }}
-                                onPress={() => p.onStart(k)}
-                                style={{ minWidth: 38, alignItems: 'center' }}
-                              >
-                                <PjIcon
-                                  name="timer"
-                                  color={p.running?.above.has(k.uuid) ? k.color : c.t3}
-                                  size={17}
+                              {[0, 1, 2].map((n) => (
+                                <View
+                                  key={n}
+                                  style={{
+                                    width: 19,
+                                    height: 2,
+                                    borderRadius: 1,
+                                    backgroundColor: c.t3,
+                                  }}
                                 />
-                                {secs ? (
-                                  <Text
-                                    testID={`proj-time-${k.uuid}`}
-                                    maxFontSizeMultiplier={1.2}
-                                    style={{
-                                      color: c.t3,
-                                      fontSize: 10.5,
-                                      lineHeight: 13,
-                                      fontWeight: '600',
-                                      fontVariant: ['tabular-nums'],
-                                    }}
-                                  >
-                                    {durationShort(secs)}
-                                  </Text>
-                                ) : null}
-                              </Pressable>
-                            )}
-                          </>
-                        )}
-                      </View>
-                    </ActionSwipe>
+                              ))}
+                            </View>
+                          ) : running ? (
+                            <RunningPill
+                              session={running}
+                              color={k.color}
+                              c={c}
+                              testID={`proj-start-${k.uuid}`}
+                              onPress={() => p.onStart(k)}
+                            />
+                          ) : (
+                            <Pressable
+                              testID={`proj-start-${k.uuid}`}
+                              accessibilityRole="button"
+                              accessibilityLabel={t('progetti.concentrati')}
+                              hitSlop={{ top: 8, bottom: 8, left: 12, right: 10 }}
+                              onPress={() => p.onStart(k)}
+                              style={{ minWidth: 38, alignItems: 'center' }}
+                            >
+                              <PjIcon
+                                name="timer"
+                                color={p.running?.above.has(k.uuid) ? k.color : c.t3}
+                                size={17}
+                              />
+                              {secs ? (
+                                <Text
+                                  testID={`proj-time-${k.uuid}`}
+                                  maxFontSizeMultiplier={1.2}
+                                  style={{
+                                    color: c.t3,
+                                    fontSize: 10.5,
+                                    lineHeight: 13,
+                                    fontWeight: '600',
+                                    fontVariant: ['tabular-nums'],
+                                  }}
+                                >
+                                  {durationShort(secs)}
+                                </Text>
+                              ) : null}
+                            </Pressable>
+                          )}
+                        </>
+                      )}
+                    </View>
                   </Fade>
-                  {dragged || swiped === k.uuid ? null : (
+                  {dragged ? null : (
                     <>
                       <Thread
                         lines={thread[i]!}
@@ -823,14 +807,6 @@ export function SubProjects(p: {
           )}
         </View>
       )}
-
-      <RowDialogs
-        repo={p.repo}
-        all={p.all}
-        action={rowAction}
-        onClose={() => setRowAction(null)}
-        changed={p.changed}
-      />
 
       {notice ? (
         <View
