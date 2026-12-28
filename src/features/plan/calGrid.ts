@@ -1,4 +1,14 @@
-import { mix, strokeColor, wordColor, dow, firstOf, lengthOf, type CalModel } from './calModel';
+import {
+  mix,
+  lum,
+  strokeColor,
+  wordColor,
+  dow,
+  firstOf,
+  lengthOf,
+  type CalModel,
+  type Pen,
+} from './calModel';
 
 /**
  * Where everything goes on the calendar's page: the months, the highlighter strokes, the thin lines under the days. The same measures
@@ -79,8 +89,8 @@ export function layMonths(
 const NONE: ReadonlySet<number> = new Set();
 
 export const boardHeight = (quads: Quad[]) => Math.max(...quads.map(quadEnd));
-/** how high a stroke is */
-export const strokeHeight = (q: Quad) => Math.round(q.h * 0.64);
+/** how high a stroke is: with one month at a time there is room for the small lines too */
+export const strokeHeight = (q: Quad) => Math.round(q.h * (q.title ? 0.64 : 0.72));
 
 /* ---------------- the flags with a title ---------------- */
 
@@ -373,6 +383,81 @@ export function restStrokes(
   );
 }
 
+/* ---------------- what repeats ---------------- */
+
+/** A small straight line, a little tilted: `part` of it is in its colour, the rest is grey. */
+export interface Mark {
+  x: number;
+  y: number;
+  w: number;
+  thick: number;
+  part: number;
+  color: string;
+  /** it is on a stroke: what is left is white and see-through */
+  on: boolean;
+}
+/** How many lines there are at most under a day. */
+export function repeatRows(model: CalModel, sel: string | null): number {
+  const l = model.repeating(sel);
+  let n = 0;
+  for (let i = 0; i < 7; i++) n = Math.max(n, l.filter((p) => p.week![i]! > 0).length);
+  return Math.min(4, n);
+}
+/** how much higher the numbers are, to leave room for them */
+export const NUMBER_UP = 5;
+const markColor = (c: string, dark: boolean) =>
+  dark ? wordColor(c, true) : mix(c, '#000000', lum(c) > 0.6 ? 0.78 : 0.9);
+/**
+ * What repeats, under the number of its days (segni() on the website): a line for each project, as long as its time. Grey until it is
+ * done. With two months only what was done is there; with more there is no room.
+ */
+export function repeatMarks(
+  model: CalModel,
+  q: Quad,
+  view: MonthsSeen,
+  sel: string | null,
+  lit: ReadonlySet<number>,
+  dark: boolean,
+): Mark[] {
+  if (view > 2) return [];
+  const one = view === 1;
+  const who = model.repeating(sel);
+  const out: Mark[] = [];
+  if (!who.length) return out;
+  const first = firstOf(q.month);
+  const off = dow(first);
+  const A = strokeHeight(q);
+  for (let i = 0; i < lengthOf(q.month); i++) {
+    const d = first + i;
+    const day = who
+      .map((p) => ({ p, part: model.partDone(p, d) }))
+      .filter((x): x is { p: Pen; part: number } => x.part !== null && (one || x.part > 0))
+      .slice(0, 4);
+    const n = day.length;
+    if (!n) continue;
+    const start = rowY(q, Math.floor((i + off) / 7));
+    const on = one && lit.has(d);
+    const top = one ? A / 2 + 6.3 + (d === model.today ? 1 : 0) - (n > 2 ? 0.6 : 0) : A + 4.5;
+    let gap = one ? (n > 3 ? 2.85 : n > 2 ? 3.3 : 4) : 2.7;
+    if (one && n > 1) gap = Math.min(gap, (A - 1.5 - top) / (n - 1));
+    day.forEach(({ p, part }, r) => {
+      const y = top + r * gap;
+      if (y > q.h - 0.5) return;
+      const w = Math.max(8, Math.min(24, 2.71 * Math.sqrt(p.week![dow(d)]!))) * (one ? 1 : 0.85);
+      out.push({
+        x: q.x + (((i + off) % 7) + 0.5) * q.w - w / 2,
+        y: start + y,
+        w,
+        thick: n > 3 ? 1.45 : n > 2 || !one ? 1.6 : 1.8,
+        part: part ? Math.max(0.12, part) : 0,
+        color: on ? mix(p.own, '#ffffff', 0.72) : markColor(p.own, dark),
+        on,
+      });
+    });
+  }
+  return out;
+}
+
 export interface Stroke {
   d: string;
   color: string;
@@ -428,6 +513,8 @@ export function drawLayers(
   /** the thin lines under the days: one per free line, as long as there is room */
   const lines = (list: [string, ReadonlySet<number>][]) => {
     if (!quads[0] || quads[0].h < 24) return;
+    // with two months the small lines of what repeats come first under the stroke
+    const down = quads[0].title === 17 ? repeatRows(model, sel) * 2.7 : 0;
     for (const q of quads) {
       const used: [number, number, number, number][] = [];
       const sp = Math.max(2, q.h * 0.085);
@@ -438,7 +525,7 @@ export function drawLayers(
           while (used.some((u) => u[0] === r && u[1] === k && !(c + n <= u[2] || c >= u[2] + u[3])))
             k++;
           used.push([r, k, c, n]);
-          const top = strokeHeight(q) + 3 + k * (sp + 1.5);
+          const top = strokeHeight(q) + 3 + down + k * (sp + 1.5);
           if (top + sp <= q.h)
             thin.push({
               x: q.x + c * q.w + g,

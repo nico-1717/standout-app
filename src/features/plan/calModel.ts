@@ -254,10 +254,31 @@ export class CalModel {
     this.repeats(id, d, d, s);
     return s.size > 0;
   }
+  /** Who repeats, of a project and what is inside it (or of all of them). */
+  repeating(id: string | null): Pen[] {
+    const mine = id ? new Set(this.branch(id)) : null;
+    return [...this.pens.values()].filter((p) => p.week && (!mine || mine.has(p.id)));
+  }
+  private doneBy(id: string, d: number): number {
+    const day = this.data.done.get(I(d));
+    return day ? this.branch(id).reduce((n, x) => n + (day.get(x) ?? 0), 0) : 0;
+  }
   /**
-   * The days of a project that are seen: the highlighted ones, and those when it (or a sub-project) repeats. `draft` = the days of the
-   * stroke being made, that are not saved yet; `rest` = the rest days with those of the stroke.
+   * How much of what repeats was done on a day (0-1), or null = that day it is not there. Since when it repeats is not written: a day
+   * gone by without it is shown only if it was done in the seven before.
    */
+  partDone(p: Pen, d: number): number | null {
+    const m = p.week?.[dow(d)] ?? 0;
+    if (!m || this.rest.has(d) || d === p.skip || (p.until !== null && d > p.until)) return null;
+    if (d > this.today) return 0;
+    const n = this.doneBy(p.id, d);
+    if (n >= m * 0.9) return 1;
+    if (n || d === this.today) return n / m;
+    for (let x = d - 1; x >= d - 7; x--) if (this.doneBy(p.id, x)) return 0;
+    return null;
+  }
+  /** The days of a project that are coloured: the highlighted ones only (when it repeats there is a small line). `draft` = the days of the
+   * stroke being made. */
   days(
     id: string,
     a: number,
@@ -270,7 +291,6 @@ export class CalModel {
       if (d >= a && d <= b && !(draft && !draft.add && draft.days.has(d))) out.add(d);
     if (draft?.add) for (const d of draft.days) if (d >= a && d <= b) out.add(d);
     for (const d of rest) out.delete(d);
-    for (const x of this.branch(id)) this.repeats(x, a, b, out, rest);
     return out;
   }
 

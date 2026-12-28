@@ -14,6 +14,8 @@ import {
   drawLayers,
   flagTop,
   linesNear,
+  NUMBER_UP,
+  repeatMarks,
   MOON,
   monthAt,
   restStrokes,
@@ -48,6 +50,8 @@ const DayNumber = memo(function DayNumber(p: {
   color: string;
   on: boolean;
   today: boolean;
+  /** the colour behind today's number */
+  pill: string;
   out: boolean;
 }) {
   return (
@@ -63,6 +67,18 @@ const DayNumber = memo(function DayNumber(p: {
         opacity: p.out ? 0.5 : 1,
       }}
     >
+      {p.today ? (
+        // the number in a pill: under it there is room for the small lines
+        <View
+          style={{
+            position: 'absolute',
+            width: p.size * 1.6,
+            height: p.size * 1.36,
+            borderRadius: p.size * 0.7,
+            backgroundColor: p.pill,
+          }}
+        />
+      ) : null}
       <Text
         maxFontSizeMultiplier={1}
         style={{
@@ -74,18 +90,6 @@ const DayNumber = memo(function DayNumber(p: {
       >
         {p.n}
       </Text>
-      {p.today ? (
-        <View
-          style={{
-            position: 'absolute',
-            bottom: 2,
-            width: Math.min(16, p.w * 0.6),
-            height: 2.5,
-            borderRadius: 2,
-            backgroundColor: p.color,
-          }}
-        />
-      ) : null}
     </View>
   );
 });
@@ -147,6 +151,12 @@ export function MonthsDrawn({
     [quads, view, rest, flags, titles],
   );
   const cut = useId();
+  const marks = useMemo(
+    () => (small ? [] : quads.flatMap((q) => repeatMarks(model, q, view, sel, layers.lit, c.dark))),
+    [small, quads, model, view, sel, layers.lit, c.dark],
+  );
+  /** the numbers go up a little when something repeats */
+  const up = wide && model.repeating(sel).length ? NUMBER_UP : 0;
   const height = boardHeight(quads);
   const width = Math.max(...quads.map((q) => q.x + q.w * 7));
   const z = FLAG[view];
@@ -267,15 +277,29 @@ export function MonthsDrawn({
                   key={i}
                   n={i < 0 ? words.number(d) : i + 1}
                   x={at(i).x}
-                  y={at(i).y + (i >= 0 && titles.has(d) ? 2 : 0)}
+                  y={
+                    at(i).y +
+                    (up ? -up - (d === model.today ? 1.5 : 0) : i >= 0 && titles.has(d) ? 2 : 0)
+                  }
                   w={q.w}
                   h={h}
                   size={NUMBER[view]}
                   color={
-                    i < 0 ? c.t3 : resting ? (c.dark ? '#D6D6DB' : '#6B6B73') : on ? '#ffffff' : c.t
+                    i < 0
+                      ? c.t3
+                      : d === model.today
+                        ? c.bg
+                        : resting
+                          ? c.dark
+                            ? '#D6D6DB'
+                            : '#6B6B73'
+                          : on
+                            ? '#ffffff'
+                            : c.t
                   }
                   on={on || resting}
                   today={i >= 0 && d === model.today}
+                  pill={c.t}
                   out={i < 0}
                 />
               );
@@ -308,6 +332,40 @@ export function MonthsDrawn({
           </View>
         );
       })}
+      {marks.length ? (
+        <Svg
+          testID="cal-marks"
+          width={width}
+          height={height}
+          style={{ position: 'absolute', left: 0, top: 0 }}
+        >
+          {marks.map((m, i) => {
+            const to = (part: number) =>
+              `M${m.x.toFixed(1)} ${(m.y + 0.8).toFixed(1)}L${(m.x + m.w * part).toFixed(1)} ${(m.y + 0.8 - 1.6 * part).toFixed(1)}`;
+            return (
+              <G key={i}>
+                {m.part < 1 ? (
+                  <Path
+                    d={to(1)}
+                    stroke={m.on ? '#ffffff' : c.dark ? '#5A5A63' : '#B2B2BA'}
+                    opacity={m.on ? 0.42 : 1}
+                    strokeWidth={m.thick}
+                    strokeLinecap="round"
+                  />
+                ) : null}
+                {m.part ? (
+                  <Path
+                    d={to(m.part)}
+                    stroke={m.color}
+                    strokeWidth={m.thick}
+                    strokeLinecap="round"
+                  />
+                ) : null}
+              </G>
+            );
+          })}
+        </Svg>
+      ) : null}
     </View>
   );
 }

@@ -13,9 +13,11 @@ import {
   monthAt,
   monthAtTop,
   placeOf,
+  repeatMarks,
   restStrokes,
   rollFrom,
   scrollFor,
+  strokeHeight,
   strokePath,
   titleLines,
 } from '../calGrid';
@@ -125,13 +127,51 @@ describe('a stroke of the highlighter', () => {
     expect(m.marks(english, [D(9)], false)).toEqual([]);
   });
 
-  it('what repeats is seen on its days without being highlighted', () => {
-    const { plan, english, model } = setup();
-    plan.saveRepeat(english, [30, 0, 0, 0, 0, 0, 0], '2030-03-20', null);
+  it('what repeats does not colour its days: a small line under each, grey until it is done', () => {
+    const { db, plan, english, polimi, model } = setup();
+    plan.saveRepeat(english, [30, 0, 30, 0, 0, 0, 0], '2030-03-20', null);
     const m = model();
-    expect([...m.days(english, D(1), D(31))]).toEqual([D(4), D(11), D(18)]);
+    expect([...m.days(english, D(1), D(31))]).toEqual([]);
     expect(m.repeatsOn(english, D(11))).toBe(true);
     expect(m.minutesOn(english, D(11))).toBe(30);
+    expect(m.repeating(null).map((p) => p.id)).toEqual([english]);
+    expect(m.repeating(polimi)).toEqual([]);
+    const pen = m.pen(english);
+    expect([D(4), D(5), D(6), D(18), D(25)].map((d) => m.partDone(pen, d))).toEqual([
+      0,
+      null,
+      0,
+      0,
+      null, // it is over
+    ]);
+    const q = layRoll(350, 1, MARCH, 420).lines[0]!.quads[0]!;
+    const marks = repeatMarks(m, q, 1, null, new Set([D(6)]), true);
+    // 4, 6, 11, 13, 18, 20: all to do, inside the stroke of their day
+    expect(marks.map((x) => [x.part, x.on])).toEqual(
+      [4, 6, 11, 13, 18, 20].map((d) => [0, d === 6]),
+    );
+    const row = Math.floor((3 + dow(D(1))) / 7);
+    expect(marks[0]!.y).toBeLessThan(q.y + row * q.h + strokeHeight(q));
+    expect(repeatMarks(m, q, 2, null, new Set(), true)).toEqual([]);
+
+    // done for half today; a day gone by counts only if it was done in the week before
+    const did = (day: string, seconds: number, n: number) =>
+      db.run(
+        `INSERT INTO pomodoro_sessions (uuid, project_uuid, mode, status, start_time, end_time, duration_seconds)
+         VALUES (?, ?, 0, 'archiviato', ?, ?, ?)`,
+        [`s${n}`, english, `${day} 08:00:00`, `${day} 08:30:00`, seconds],
+      );
+    did('2030-03-04', 900, 1);
+    did('2030-02-25', 1800, 2);
+    const after = model();
+    const p = after.pen(english);
+    const feb = (d: number) => D(1) - 29 + d;
+    expect([D(4), feb(27), feb(25), feb(20)].map((d) => after.partDone(p, d))).toEqual([
+      0.5,
+      0,
+      1,
+      null,
+    ]);
   });
 });
 
