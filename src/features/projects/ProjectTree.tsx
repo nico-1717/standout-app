@@ -459,6 +459,8 @@ export interface ProjectChoice {
   extras?: { id: string; label: string }[];
   /** makes a project on the fly, inside `parent`, and gives it back (null = not possible) */
   onCreate?: (name: string, parent: string | null) => string | null;
+  /** a first section, above the favourites (for example «Similar to this one») */
+  top?: { label: string; ids: string[] };
 }
 
 /**
@@ -796,6 +798,13 @@ export function ProjectTree(
           )
         ) : (
           <>
+            {p.top
+              ? section(
+                  p.top.label,
+                  p.top.ids.flatMap((id) => index.get(id) ?? []),
+                  'project-top',
+                )
+              : null}
             {section(t('progetti.ps_preferiti'), favourites, 'project-fav')}
             {section(t('progetti.ps_recenti'), last, 'project-recent')}
             {p.projects.length ? (
@@ -806,7 +815,7 @@ export function ProjectTree(
                   gap: 18,
                   marginTop: 6,
                   paddingTop: 4,
-                  borderTopWidth: favourites.length || last.length ? 1 : 0,
+                  borderTopWidth: favourites.length || last.length || p.top?.ids.length ? 1 : 0,
                   borderTopColor: c.line,
                 }}
               >

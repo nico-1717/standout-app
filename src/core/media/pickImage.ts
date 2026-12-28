@@ -64,3 +64,37 @@ export async function pickImages(): Promise<PickedFile[]> {
   for (const a of (result.assets ?? []).slice(0, MAX_PICKED)) out.push(await shrink(a));
   return out;
 }
+
+/** A photo to be read by the server at once: not kept on the phone, already in base64. */
+export type PhotoToRead = { uri: string; data: string };
+
+/** Up to `limit` photos from the library, or one from the camera, made small and ready to be sent. Empty = nothing chosen. */
+export async function pickToRead(
+  source: 'library' | 'camera',
+  limit: number,
+): Promise<PhotoToRead[]> {
+  if (source === 'camera' && !(await ImagePicker.requestCameraPermissionsAsync()).granted)
+    return [];
+  const result =
+    source === 'camera'
+      ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 })
+      : await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          quality: 1,
+          allowsMultipleSelection: true,
+          selectionLimit: limit,
+          orderedSelection: true,
+        });
+  if (result.canceled) return [];
+  const out: PhotoToRead[] = [];
+  for (const a of (result.assets ?? []).slice(0, limit)) {
+    const { width, height } = fitSize(a.width, a.height);
+    const ctx = ImageManipulator.ImageManipulator.manipulate(a.uri);
+    if (width < a.width || height < a.height) ctx.resize({ width, height });
+    const file = await (
+      await ctx.renderAsync()
+    ).saveAsync({ compress: 0.82, format: ImageManipulator.SaveFormat.JPEG, base64: true });
+    if (file.base64) out.push({ uri: file.uri, data: file.base64 });
+  }
+  return out;
+}

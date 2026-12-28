@@ -3,7 +3,6 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
-import Svg, { Path } from 'react-native-svg';
 
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
@@ -13,7 +12,7 @@ import { CustomColor } from './CustomColor';
 import type { Project } from './logic';
 import { nameColor, tint } from './look';
 import { longDate } from './ProjectHead';
-import { PjGlyph, PlayRound, usePj, type LookIcon, type Pj } from './PjLook';
+import { PjGlyph, PlayRound, Rainbow, usePj, type LookIcon, type Pj } from './PjLook';
 import { PopWindow } from './PopWindow';
 
 /** The twelve colours of the menu, as on the website (progetto.js). */
@@ -627,21 +626,5 @@ function DeckPage({
         </>
       ) : null}
     </>
-  );
-}
-
-/** The wheel of all the colours: six slices of a circle. */
-function Rainbow() {
-  const slices = ['#FF453A', '#FFD60A', '#30D158', '#64D2FF', '#0A84FF', '#BF5AF2'];
-  const at = (i: number) => {
-    const a = ((i * 60 - 90) * Math.PI) / 180;
-    return `${(13 + 13 * Math.cos(a)).toFixed(2)} ${(13 + 13 * Math.sin(a)).toFixed(2)}`;
-  };
-  return (
-    <Svg width={26} height={26} viewBox="0 0 26 26">
-      {slices.map((x, i) => (
-        <Path key={x} d={`M13 13L${at(i)}A13 13 0 0 1 ${at(i + 1)}Z`} fill={x} />
-      ))}
-    </Svg>
   );
 }

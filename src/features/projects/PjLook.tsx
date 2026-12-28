@@ -100,6 +100,12 @@ const PATHS = {
   close: 'M6 6l12 12M18 6 6 18',
   dots: 'M5 12h.01M12 12h.01M19 12h.01',
   open: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7',
+  minus: 'M5 12h14',
+  timer: 'M12 6a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zM12 9.5v4l2.4 1.6M9.5 2.8h5',
+  paste:
+    'M8 5H6a1.5 1.5 0 0 0-1.5 1.5v12.5A1.5 1.5 0 0 0 6 20.5h12a1.5 1.5 0 0 0 1.5-1.5V6.5A1.5 1.5 0 0 0 18 5h-2M9 3h6v4H9zM9 12h6M9 16h4',
+  photo:
+    'M4.5 8H8l1.5-2.5h5L16 8h3.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-8A1.5 1.5 0 0 1 4.5 8zM12 9.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z',
 } as const;
 export type LookIcon = keyof typeof PATHS | 'calendar' | 'target';
 
@@ -139,6 +145,22 @@ export function PjGlyph({
       ) : (
         <Path d={PATHS[name]} {...line} />
       )}
+    </Svg>
+  );
+}
+
+/** The wheel of all the colours: six slices of a circle. */
+export function Rainbow({ size = 26 }: { size?: number }) {
+  const slices = ['#FF453A', '#FFD60A', '#30D158', '#64D2FF', '#0A84FF', '#BF5AF2'];
+  const at = (i: number) => {
+    const a = ((i * 60 - 90) * Math.PI) / 180;
+    return `${(13 + 13 * Math.cos(a)).toFixed(2)} ${(13 + 13 * Math.sin(a)).toFixed(2)}`;
+  };
+  return (
+    <Svg width={size} height={size} viewBox="0 0 26 26">
+      {slices.map((x, i) => (
+        <Path key={x} d={`M13 13L${at(i)}A13 13 0 0 1 ${at(i + 1)}Z`} fill={x} />
+      ))}
     </Svg>
   );
 }

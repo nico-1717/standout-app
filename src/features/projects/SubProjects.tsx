@@ -269,7 +269,17 @@ export function SubProjects(p: {
         setAddingTo(null);
         setDraft('');
       }}
-      onOpen={p.onNewPage ? () => p.onNewPage?.(parent.uuid, draft.trim()) : undefined}
+      onOpen={
+        p.onNewPage
+          ? () => {
+              // the field goes away first: leaving it would save the name written, and the page has it now
+              setAdding(false);
+              setAddingTo(null);
+              setDraft('');
+              p.onNewPage?.(parent.uuid, draft.trim());
+            }
+          : undefined
+      }
       accent={parent.color}
       inset={inset}
     />

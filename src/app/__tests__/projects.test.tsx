@@ -85,11 +85,33 @@ describe('Projects › All', () => {
     const view = await renderPage();
     expect(screen.getByText('No projects yet')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('proj-new-line'));
-    await fireEvent.changeText(screen.getByTestId('proj-new'), 'Thesis');
-    await fireEvent.press(screen.getByTestId('proj-new-add'));
+    await fireEvent.changeText(screen.getByTestId('new-name'), 'Thesis');
+    await fireEvent.press(screen.getByTestId('new-done'));
     expect(projects.all().map((p) => p.name)).toEqual(['Thesis']);
+    // the page of the new project opens
     await redraw(view);
-    expect(screen.getAllByText('Thesis').length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('new-name')).toBeNull();
+    expect(nameShown()).toBe('Thesis');
+  });
+
+  test('the two arrows of the small field open the whole page, with the name and inside the same project', async () => {
+    const { projects } = setup();
+    const a = projects.create({ name: 'Alpha' })!;
+    mockParams = { id: a };
+    const view = await renderPage();
+    await fireEvent.press(screen.getByTestId('proj-sub-add-line'));
+    await fireEvent.changeText(screen.getByTestId('proj-sub-input'), 'Chapter');
+    await fireEvent.press(screen.getByTestId('proj-sub-add'));
+    // nothing is saved yet, and the name went with it
+    expect(projects.all()).toHaveLength(1);
+    expect(screen.queryByTestId('proj-sub-input')).toBeNull();
+    expect(screen.getByTestId('new-name').props.value).toBe('Chapter');
+    expect(screen.getByText('in Alpha')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('new-done'));
+    expect(projects.all().find((p) => p.name === 'Chapter')?.parent_uuid).toBe(a);
+    // one stays on the page where one was
+    await redraw(view);
+    expect(nameShown()).toBe('Alpha');
   });
 
   test('lists favourites apart, and a row opens the project page', async () => {
@@ -1099,7 +1121,7 @@ describe('Projects › swiping a row', () => {
     await swipe(k1, 150);
     await fireEvent.press(screen.getByTestId(`swipe-add-${k1}`));
     await fireEvent.changeText(screen.getByTestId('proj-sub-input'), 'Deep one');
-    await fireEvent.press(screen.getByTestId('proj-sub-add'));
+    await fireEvent(screen.getByTestId('proj-sub-input'), 'submitEditing');
     const made = projects.all().find((x) => x.name === 'Deep one');
     expect(made?.parent_uuid).toBe(k1);
   });

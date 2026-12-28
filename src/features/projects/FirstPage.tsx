@@ -56,8 +56,6 @@ export function FirstPage(
     onToggle: (id: string) => void;
     onStar: (from: Anchor) => void;
     onNew: () => void;
-    /** where the name of a new project is written, at the end of the page */
-    adding?: ReactNode;
   },
 ) {
   const c = usePj();
@@ -72,7 +70,7 @@ export function FirstPage(
     x: number;
     todo: boolean;
   } | null>(null);
-  const add = p.adding ?? (
+  const add = (
     <Pressable
       testID="proj-new-line"
       accessibilityRole="button"

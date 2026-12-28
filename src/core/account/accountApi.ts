@@ -44,6 +44,12 @@ export interface AiTable {
   cells: Record<string, string>;
 }
 
+/** What the server read in the photo of a programme: the parts of a project, in order. */
+export interface PhotoOutline {
+  title: string;
+  parts: { name: string; level: number; date: string | null; day: number; all: number }[];
+}
+
 /** Una voce dei consumi dell'IA: usato nel mese e limite del piano (null = illimitato). */
 export interface AiMeter {
   used: number;
@@ -364,6 +370,28 @@ export class AccountApi {
       for (const [k, v] of Object.entries(r.cells as Record<string, unknown>))
         if (typeof v === 'string' && v !== '') cells[k] = v;
     return { cols: Number(r.cols) || 1, rows: Number(r.rows) || 1, cells };
+  }
+
+  /**
+   * «New project», from a photo: the server's AI reads the exam programme, an index or a written list and gives the parts
+   * back (nothing is saved). `photos` are JPEGs in base64, six at most. An error carries the server's text.
+   */
+  async projectPhoto(photos: string[]): Promise<PhotoOutline> {
+    const r = await this.json<{ title?: unknown; parts?: unknown }>(
+      await this.send('POST', '/api/v1/projects/read-photo', { photos }),
+    );
+    const parts: PhotoOutline['parts'] = [];
+    for (const x of Array.isArray(r.parts) ? (r.parts as Record<string, unknown>[]) : []) {
+      if (typeof x?.name !== 'string' || !x.name.trim()) continue;
+      parts.push({
+        name: x.name.trim(),
+        level: Math.max(1, Math.min(5, Number(x.level) || 1)),
+        date: typeof x.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.date) ? x.date : null,
+        day: 0,
+        all: Math.max(0, Number(x.minutes) || 0),
+      });
+    }
+    return { title: typeof r.title === 'string' ? r.title : '', parts };
   }
 
   /**

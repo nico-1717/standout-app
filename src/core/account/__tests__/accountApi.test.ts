@@ -172,6 +172,29 @@ describe('AccountApi', () => {
     expect(table).toEqual({ cols: 2, rows: 2, cells: { A1: 'Team', B1: 'Pts', A2: 'Inter' } });
   });
 
+  test('projectPhoto sends the photos and keeps only parts with a name, a level and a real date', async () => {
+    const { api, calls } = make(() => ({
+      json: {
+        ok: true,
+        title: 'Physics',
+        parts: [
+          { name: ' Kinematics ', level: 1, date: null, minutes: 360 },
+          { name: '', level: 1 },
+          { name: 'Exam', level: 9, date: '10/01', minutes: 'x' },
+        ],
+      },
+    }));
+    expect(await api.projectPhoto(['QUJD'])).toEqual({
+      title: 'Physics',
+      parts: [
+        { name: 'Kinematics', level: 1, date: null, day: 0, all: 360 },
+        { name: 'Exam', level: 5, date: null, day: 0, all: 0 },
+      ],
+    });
+    expect(calls[0].url).toBe('https://site/api/v1/projects/read-photo');
+    expect(calls[0].body).toEqual({ photos: ['QUJD'] });
+  });
+
   test('trackerAiTable turns a server refusal into an ApiError with the server text', async () => {
     const { api } = make(() => ({
       status: 402,

@@ -40,7 +40,7 @@ export class BarDockStore {
 export const BarDockContext = createContext<BarDockStore | null>(null);
 
 /** L'altezza della tastiera quando è su (0 quando è giù). */
-function useKeyboardHeight(): number {
+export function useKeyboardHeight(): number {
   const [height, setHeight] = useState(0);
   useEffect(() => {
     const ios = Platform.OS === 'ios';

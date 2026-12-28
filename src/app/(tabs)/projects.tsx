@@ -12,7 +12,6 @@ import { PlanLink } from '@/features/plan/PlanLink';
 import { PlanPanel } from '@/features/plan/PlanPanel';
 import { ProjectPlanCard } from '@/features/plan/ProjectPlanCard';
 import { TrackerTab } from '@/features/tracker/TrackerTab';
-import { AddInput } from '@/features/projects/AddInput';
 import {
   PageNames,
   ProjectTop,
@@ -29,6 +28,7 @@ import { ProjectHead } from '@/features/projects/ProjectHead';
 import { MenuWindow, type DeckLink, type MenuPage } from '@/features/projects/MenuWindow';
 import { NoteTasksSheet, type NoteTab } from '@/features/projects/NoteTasksSheet';
 import { SWAP_MS } from '@/features/projects/PopWindow';
+import { NewProject } from '@/features/projects/NewProject';
 import { RowDialogs, type RowAction } from '@/features/projects/RowDialogs';
 import { SWATCHES } from '@/features/projects/look';
 import { DeckLinkSheet, deckOfProject } from '@/features/flashcards/DeckLinkSheet';
@@ -73,7 +73,8 @@ export default function ProjectsScreen() {
   const [showOptions, setShowOptions] = useState(false);
   const [star, setStar] = useState<Anchor | null>(null);
   const [query, setQuery] = useState('');
-  const [naming, setNaming] = useState<string | null>(null);
+  /** the «New project» page: inside whom, and the name already written */
+  const [making, setMaking] = useState<{ parent: string | null; name: string } | null>(null);
   // the first page starts from the project opened last
   const [last, setLast] = useState<string | null>(null);
   const [timeOpen, setTimeOpen] = useState(false);
@@ -185,15 +186,16 @@ export default function ProjectsScreen() {
     services.projectOptions.write(patch);
     changed();
   };
-  const create = (name: string, parent: string | null) => {
-    const id = repo.create({ name, parent, position: 'last' });
-    if (!id) return false;
-    // un sotto-progetto nuovo si deve vedere: il ramo si apre
-    if (parent && collapsed.has(parent)) {
-      const n = new Set(collapsed);
-      n.delete(parent);
-      setCollapsed(n);
-    }
+  /** un sotto-progetto nuovo si deve vedere: il ramo si apre */
+  const unfold = (parent: string) => {
+    if (!collapsed.has(parent)) return;
+    const n = new Set(collapsed);
+    n.delete(parent);
+    setCollapsed(n);
+  };
+  const create = (name: string, parent: string) => {
+    if (!repo.create({ name, parent, position: 'last' })) return false;
+    unfold(parent);
     changed();
     return true;
   };
@@ -358,25 +360,7 @@ export default function ProjectsScreen() {
                     onStart={focus}
                     onToggle={toggleDone}
                     onStar={setStar}
-                    onNew={() => setNaming('')}
-                    adding={
-                      naming === null ? null : (
-                        <View style={{ marginHorizontal: 14, marginTop: 12 }}>
-                          <AddInput
-                            inputID="proj-new"
-                            addID="proj-new-add"
-                            draft={naming}
-                            onDraft={setNaming}
-                            onSubmit={() => {
-                              if (create(naming, null)) setNaming(null);
-                            }}
-                            onCancel={() => setNaming(null)}
-                            accent={th.blue}
-                            placeholder={t('progetti.nome_nuovo_progetto')}
-                          />
-                        </View>
-                      )
-                    }
+                    onNew={() => setMaking({ parent: null, name: '' })}
                   />
                 ) : (
                   <View style={{ paddingHorizontal: 16 }}>
@@ -449,6 +433,7 @@ export default function ProjectsScreen() {
                     onStart={(k) => history(k.uuid)}
                     onCycle={cycle}
                     onAdd={(name, parent) => create(name, parent ?? me.uuid)}
+                    onNewPage={(parent, name) => setMaking({ parent, name })}
                     changed={changed}
                     totals={totals}
                     view={data.subView}
@@ -609,6 +594,24 @@ export default function ProjectsScreen() {
             changed();
           }}
         />
+        {making ? (
+          <NewProject
+            parent={making.parent}
+            name={making.name}
+            all={all}
+            repos={services}
+            today={today}
+            readPhoto={(photos) => account.projectPhoto(photos)}
+            onSaved={(uuid) => {
+              setMaking(null);
+              // a project opens; a sub-project stays where one was
+              if (making.parent) unfold(making.parent);
+              else open(uuid);
+              changed();
+            }}
+            onClose={() => setMaking(null)}
+          />
+        ) : null}
         {showOptions ? (
           <OptionsSheet opts={opts} onChange={setOpt} onClose={() => setShowOptions(false)} />
         ) : null}
