@@ -333,6 +333,13 @@ describe('Projects › page', () => {
     await fireEvent.press(screen.getByTestId('proj-tab-tracker'));
     await fireEvent.press(screen.getByTestId('proj-brother-2'));
     expect(nameShown()).toBe('Gamma');
+    // on its way the strip can still say where it started from: the page does not go back
+    await fireEvent.scroll(strip(), stop(w));
+    await fireEvent(strip(), 'momentumScrollEnd', stop(w));
+    expect(nameShown()).toBe('Gamma');
+    await fireEvent.scroll(strip(), stop(w * 2));
+    await fireEvent(strip(), 'momentumScrollEnd', stop(w * 2));
+    expect(nameShown()).toBe('Gamma');
     expect(screen.getByTestId('proj-tab-tracker').props.accessibilityState.selected).toBe(true);
     await fireEvent.press(screen.getByTestId('proj-brother-0'));
     await redraw(view);

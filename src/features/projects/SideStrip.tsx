@@ -61,6 +61,11 @@ export function SideStrip({
   // where the strip starts: it must not follow `at`, or the strip would jump under the finger
   const [start] = useState(at);
   const offset = useRef(start * w);
+  /**
+   * Where the strip is going by itself (a tap on a name, on a dot). Until it gets there what it says on its way does not count: on the
+   * iPhone the last word can still be the place it started from, and the page went back there.
+   */
+  const aim = useRef<number | null>(null);
   useEffect(() => {
     strip.current?.scrollTo({ x: at * w, animated: false });
     // only when the page gets wider or narrower
@@ -74,8 +79,10 @@ export function SideStrip({
     if (place >= 0) setNow(place);
   }
   useEffect(() => {
-    if (follow && place >= 0 && Math.round(offset.current / w) !== place)
-      strip.current?.scrollTo({ x: place * w, animated: false });
+    if (!follow || place < 0 || aim.current === place) return;
+    if (Math.round(offset.current / w) === place) return;
+    aim.current = place;
+    strip.current?.scrollTo({ x: place * w, animated: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
@@ -101,12 +108,21 @@ export function SideStrip({
       setSeen(height);
     }
   };
+  /** it is going somewhere by itself: true until a finger takes it, or it is there */
+  const arriving = (x: number) => {
+    if (aim.current === null) return false;
+    if (Math.abs(x - aim.current) < 0.02) aim.current = null;
+    return true;
+  };
   const settle = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const x = e.nativeEvent.contentOffset.x / w;
+    if (arriving(x)) return;
     const r = items[Math.round(x)];
     if (r && Math.abs(x - Math.round(x)) < 0.02 && r.uuid !== first) onSettle?.(r.uuid);
   };
   const to = (i: number) => {
+    if (i === at) return;
+    aim.current = i;
     strip.current?.scrollTo({ x: i * w, animated: true });
     go(i);
     if (items[i] && items[i].uuid !== first) onSettle?.(items[i].uuid);
@@ -125,8 +141,10 @@ export function SideStrip({
           showsHorizontalScrollIndicator={false}
           contentOffset={{ x: start * w, y: 0 }}
           scrollEventThrottle={32}
+          onScrollBeginDrag={() => (aim.current = null)}
           onScroll={(e) => {
             offset.current = e.nativeEvent.contentOffset.x;
+            if (arriving(offset.current / w)) return;
             const i = Math.round(offset.current / w);
             if (i >= 0 && i < items.length) go(i);
           }}

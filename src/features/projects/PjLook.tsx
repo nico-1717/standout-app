@@ -299,7 +299,8 @@ export function PointDot({ color, size, ring }: { color: string; size: number; r
 
 /**
  * A name as big as its room: 54, smaller until it fits on one line, 34 on two lines when it is very long. The real width
- * is measured on a hidden copy; until then it is guessed from the letters.
+ * is measured on a hidden copy; until then it is guessed from the letters. The letters of the iPhone get a little wider as they get
+ * smaller, so some room is left, and if it is not enough the phone makes the name smaller: it never ends with dots.
  */
 export function BigName({
   name,
@@ -319,7 +320,7 @@ export function BigName({
 }) {
   const [seen, setSeen] = useState<{ name: string; w: number } | null>(null);
   const at54 = seen?.name === name ? seen.w : name.length * 26;
-  const { size, long } = fitName(at54, room);
+  const { size, long } = fitName(at54, room * 0.96);
   const base: TextStyle = { fontWeight: '800', color };
   return (
     <View>
@@ -347,6 +348,8 @@ export function BigName({
         testID={testID}
         maxFontSizeMultiplier={1}
         numberOfLines={long ? lines : 1}
+        adjustsFontSizeToFit={!long}
+        minimumFontScale={0.6}
         style={[
           base,
           {
