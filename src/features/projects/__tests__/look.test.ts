@@ -1,4 +1,4 @@
-import { fitName, hm, mix, nameColor, soften, tint, wave } from '../look';
+import { fitName, hm, hoursLine, mix, nameColor, soften, tint, wave, weeksLine } from '../look';
 
 const LINE =
   'M0 80C17.7 80 17.7 71.8 35.5 71.8C53.2 71.8 53.2 31 70.9 31C88.6 31 88.6 4 106.4 4C124.1 4 124.1 42.4 141.8 42.4C159.5 42.4 159.5 71.8 177.3 71.8C195 71.8 195 61.2 212.7 61.2C230.5 61.2 230.5 52.2 248.2 52.2C265.9 52.2 265.9 57.9 283.6 57.9C301.4 57.9 301.4 71 319.1 71C336.8 71 336.8 72.6 354.5 72.6C372.3 72.6 372.3 66.1 390 66.1';
@@ -26,15 +26,35 @@ describe('the colours of a project, as on the website', () => {
 describe('the wave', () => {
   const weeks = [0, 0, 10, 40, 3, 0, 7, 9, 9, 0, 2, 5];
   test('the same line and the same point as on the website', () => {
-    const w = wave(weeks, 390, 104, 20, 0.4);
+    const w = wave(weeksLine(weeks), 390, 104, 20, 0.4);
     expect(w.y).toBeCloseTo(52.76, 2);
     expect(w.line).toBe(LINE);
     expect(w.area.startsWith(`${w.line}L390 104`)).toBe(true);
   });
   test('soft weeks; no time = a flat line at the bottom', () => {
     expect(soften([4, 0, 0])).toEqual([3, 1, 0]);
-    const flat = wave(new Array<number>(12).fill(0), 100, 36, 0, 0);
+    const flat = wave(weeksLine(new Array<number>(12).fill(0)), 100, 36, 0, 0);
     expect(flat.y).toBe(32);
+  });
+  test('the hours of the sub-projects: every one in the middle of its piece, as high as its time', () => {
+    // 1 anno, TOL, 2 anno, 3 anno
+    const line = hoursLine([1602, 46, 818, 3.5]);
+    expect(line.map(([x]) => x)).toEqual([0, 0.125, 0.375, 0.625, 0.875, 1]);
+    expect(line[0]![1]).toBeCloseTo(0.6);
+    // the same line and point as on the website
+    const w = wave(line, 393, 146, 46, 0.5);
+    expect(w.y).toBeCloseTo(71.191, 3);
+    expect(w.line).toBe(
+      'M0 40.8C24.6 40.8 24.6 4 49.1 4C98.3 4 98.3 93.4 147.4 93.4C196.5 93.4 196.5 49 245.6 49C294.8 49 294.8 95.8 343.9 95.8C368.4 95.8 368.4 95.9 393 95.9',
+    );
+    const top = (h: number) => 100 - 4 - h * 92;
+    expect(wave(line, 400, 146, 46, 0.125).y).toBeCloseTo(top(1));
+    expect(wave(line, 400, 146, 46, 0.375).y).toBeCloseTo(top(46 / 1602));
+    expect(wave(line, 400, 146, 46, 0.625).y).toBeCloseTo(top(818 / 1602));
+    // two of four done: the point is where the second piece ends, half way between its neighbours
+    expect(wave(line, 400, 146, 46, 0.5).y).toBeCloseTo((top(46 / 1602) + top(818 / 1602)) / 2);
+    expect(wave(line, 400, 146, 46, 1).y).toBeCloseTo(top((3.5 / 1602) * 0.6));
+    expect(wave(hoursLine([0, 0]), 400, 146, 46, 0.5).y).toBe(96);
   });
 });
 

@@ -1,5 +1,5 @@
 /**
- * The colours of the project pages and the wave of the last twelve weeks, without any screen: the same as the website's
+ * The colours of the project pages and their waves, without any screen: the same as the website's
  * public/projects/colori.js. Whoever changes one changes the other.
  */
 
@@ -111,27 +111,43 @@ export interface Wave {
 
 const f1 = (x: number) => Math.round(x * 10) / 10;
 
-/** `below` = how much stays full under the wave; `at` (0…1) = how far one has got. */
-export function wave(weeks: number[], w: number, h: number, below: number, at: number): Wave {
-  const v = soften(weeks);
+/** The points a wave goes through: how far across and how high, both 0…1. */
+export type WaveLine = [number, number][];
+const share = (v: number[]) => {
   const top = Math.max(...v);
+  return v.map((x) => (top ? x / top : 0));
+};
+/** The weeks from one side to the other: the wave of who has no sub-projects. */
+export const weeksLine = (weeks: number[]): WaveLine =>
+  share(soften(weeks)).map((y, i, v) => [i / (v.length - 1), y]);
+/** The hours of every sub-project, each in the middle of its piece: one line through all, a little lower at the sides. */
+export const hoursLine = (hours: number[]): WaveLine => {
+  const v = share(hours);
+  return [
+    [0, v[0]! * 0.6],
+    ...v.map((y, i): [number, number] => [(i + 0.5) / v.length, y]),
+    [1, v[v.length - 1]! * 0.6],
+  ];
+};
+
+/** `below` = how much stays full under the wave; `at` (0…1) = how far one has got. */
+export function wave(line: WaveLine, w: number, h: number, below: number, at: number): Wave {
   const hh = h - below;
-  const n = v.length - 1;
-  const Y = (x: number) => hh - 4 - (top ? x / top : 0) * (hh - 8);
-  let line = `M0 ${f1(Y(v[0]!))}`;
-  for (let i = 1; i <= n; i++) {
-    const xm = f1(((i - 0.5) * w) / n);
-    line += `C${xm} ${f1(Y(v[i - 1]!))} ${xm} ${f1(Y(v[i]!))} ${f1((i * w) / n)} ${f1(Y(v[i]!))}`;
+  const Y = (y: number) => hh - 4 - y * (hh - 8);
+  let d = `M0 ${f1(Y(line[0]![1]))}`;
+  for (let i = 1; i < line.length; i++) {
+    const [x0, y0] = line[i - 1]!;
+    const [x1, y1] = line[i]!;
+    const xm = f1(((x0 + x1) / 2) * w);
+    d += `C${xm} ${f1(Y(y0))} ${xm} ${f1(Y(y1))} ${f1(x1 * w)} ${f1(Y(y1))}`;
   }
-  const x = at * n;
-  const k = Math.min(Math.floor(x), n - 1);
-  const q = x - k;
+  let k = 0;
+  while (k < line.length - 2 && line[k + 1]![0] <= at) k++;
+  const [x0, y0] = line[k]!;
+  const [x1, y1] = line[k + 1]!;
+  const q = (at - x0) / (x1 - x0);
   const e = q * q * (3 - 2 * q);
-  return {
-    line,
-    area: `${line}L${w} ${h}L0 ${h}Z`,
-    y: Y(v[k]!) * (1 - e) + Y(v[k + 1]!) * e,
-  };
+  return { line: d, area: `${d}L${w} ${h}L0 ${h}Z`, y: Y(y0) * (1 - e) + Y(y1) * e };
 }
 
 /** «2468h 24m» */

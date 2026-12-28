@@ -1,32 +1,20 @@
-import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  useWindowDimensions,
-  View,
-  type ScrollViewInstance,
-} from 'react-native';
-import Animated, {
-  FadeIn,
-  FadeOut,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import { useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 
-import { dotsShown, isDone, type Family } from './family';
+import { CutWave, useWaveLine } from './CutWave';
+import { isDone, type Family } from './family';
 import type { Project } from './logic';
 import { hm, mix, nameColor, tint, wave } from './look';
+import { SideStrip } from './SideStrip';
 import { BigName, PjGlyph, PlayRound, PointDot, pointX, usePj, WaveView, type Pj } from './PjLook';
 
 /** the space at the sides of the page */
 const EDGE = 20;
-const WAVE_H = 146;
-const WAVE_BELOW = 46;
 const NOTHING: number[] = new Array<number>(12).fill(0);
 
 export interface FirstPageData {
@@ -113,15 +101,27 @@ export function FirstPage(
   }
   return (
     <View onLayout={(e) => setW(Math.round(e.nativeEvent.layout.width) || 0)} testID="first-page">
-      <Slides
-        {...p}
-        c={c}
-        W={W}
+      <SideStrip
+        testID="proj-slides"
+        dotID="proj-dot"
+        items={p.roots}
+        first={p.first}
+        w={W}
         onMove={() => setBubble(null)}
-        onBubble={(b) =>
-          setBubble((cur) => (cur && cur.id === b.id && cur.todo === b.todo ? null : b))
-        }
-      />
+      >
+        {(r, height) => (
+          <Big
+            {...p}
+            r={r}
+            c={c}
+            W={W}
+            top={height + 9}
+            onBubble={(b) =>
+              setBubble((cur) => (cur && cur.id === b.id && cur.todo === b.todo ? null : b))
+            }
+          />
+        )}
+      </SideStrip>
       <Label
         c={c}
         right={
@@ -270,128 +270,12 @@ type SlideProps = FirstPageData & {
   onBubble: (b: { id: string; top: number; x: number; todo: boolean }) => void;
 };
 
-function Slides(p: SlideProps & { first: string | null; onMove: () => void }) {
-  const { roots, W } = p;
-  const strip = useRef<ScrollViewInstance>(null);
-  const [now, setNow] = useState(() =>
-    Math.max(
-      0,
-      roots.findIndex((r) => r.uuid === p.first),
-    ),
-  );
-  const at = Math.min(now, roots.length - 1);
-  // where the strip starts: it must not follow `at`, or the strip would jump under the finger
-  const [start] = useState(at);
-  useEffect(() => {
-    strip.current?.scrollTo({ x: at * W, animated: false });
-    // only when the page gets wider or narrower
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [W]);
-  // a name on two lines makes its slide higher: the strip takes the height of the one looked at
-  const heights = useRef(new Map<string, number>());
-  const [seen, setSeen] = useState(0);
-  const h = useSharedValue(0);
-  const fit = useAnimatedStyle(() => (h.get() > 0 ? { height: h.get() } : {}));
-  const measure = (id: string, height: number, first: boolean) => {
-    heights.current.set(id, height);
-    if (id === roots[at]?.uuid) {
-      h.set(first || h.get() === 0 ? height : withTiming(height, { duration: 250 }));
-      setSeen(height);
-    }
-  };
-  const go = (i: number) => {
-    if (i === at) return;
-    setNow(i);
-    p.onMove();
-    const height = heights.current.get(roots[i]?.uuid ?? '');
-    if (height) {
-      h.set(withTiming(height, { duration: 250 }));
-      setSeen(height);
-    }
-  };
-  return (
-    <>
-      <Animated.View style={[{ overflow: 'hidden' }, fit]}>
-        <ScrollView
-          ref={strip}
-          testID="proj-slides"
-          horizontal
-          pagingEnabled
-          showsHorizontalScrollIndicator={false}
-          contentOffset={{ x: start * W, y: 0 }}
-          scrollEventThrottle={32}
-          onScroll={(e) => {
-            const i = Math.round(e.nativeEvent.contentOffset.x / W);
-            if (i >= 0 && i < roots.length) go(i);
-          }}
-          contentContainerStyle={{ alignItems: 'flex-start' }}
-        >
-          {roots.map((r) => (
-            <View
-              key={r.uuid}
-              onLayout={(e) =>
-                measure(
-                  r.uuid,
-                  Math.round(e.nativeEvent.layout.height),
-                  !heights.current.has(r.uuid),
-                )
-              }
-              style={{ width: W }}
-            >
-              <Big {...p} r={r} top={(r.uuid === roots[at]?.uuid ? seen : 0) + 9} />
-            </View>
-          ))}
-        </ScrollView>
-      </Animated.View>
-      <View style={{ flexDirection: 'row', justifyContent: 'center', minHeight: 34 }}>
-        {dotsShown(roots.length, at).map((i) => (
-          <Pressable
-            key={roots[i]!.uuid}
-            testID={`proj-dot-${i}`}
-            accessibilityRole="button"
-            accessibilityLabel={roots[i]!.name}
-            accessibilityState={{ selected: i === at }}
-            onPress={() => {
-              strip.current?.scrollTo({ x: i * W, animated: true });
-              go(i);
-            }}
-            style={{ minWidth: 15, height: 34, alignItems: 'center', justifyContent: 'center' }}
-          >
-            <View
-              style={{
-                width: i === at ? 22 : 8,
-                height: 8,
-                marginHorizontal: i === at ? 3 : 0,
-                borderRadius: 4,
-                backgroundColor: i === at ? roots[i]!.color : 'rgba(120,120,128,.36)',
-              }}
-            />
-          </Pressable>
-        ))}
-      </View>
-    </>
-  );
-}
-
 function Big(p: SlideProps & { r: Project; top: number }) {
   const { r, W, c, family } = p;
   const { t } = useTranslation();
   const weeks = p.weeks.get(r.uuid) ?? NOTHING;
-  const kids = family.children(r.uuid);
-  const done = kids.filter(isDone).length;
-  const at = family.progress(r.uuid);
-  const y = useMemo(() => wave(weeks, W, WAVE_H, WAVE_BELOW, at).y, [weeks, W, at]);
   const secs = p.totals.get(r.uuid) ?? 0;
   const week = weeks[11] ?? 0;
-  const soft = c.dark ? '#B9C4D6' : '#4A5568';
-  const cut = c.dark ? 'rgba(0,0,0,.5)' : 'rgba(255,255,255,.7)';
-  const x = pointX(W, at, 14);
-  const next = kids[done];
-  const rest = kids.length - done - 1;
-  const doneText = t('prima.fatti', { n: done });
-  const doneW = 40 + doneText.length * 8;
-  const from = Math.max(at * W + 14, done ? doneW : 18);
-  const right = from > W * 0.62;
   return (
     <View testID={`proj-big-${r.uuid}`}>
       <View
@@ -428,170 +312,18 @@ function Big(p: SlideProps & { r: Project; top: number }) {
           onPress={() => p.onStart(r.uuid)}
         />
       </View>
-      <View style={{ height: WAVE_H, overflow: 'hidden' }}>
-        <Pressable
-          accessible={false}
-          onPress={() => p.onOpen(r.uuid)}
-          style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
-        />
-        <WaveView
-          weeks={weeks}
-          w={W}
-          h={WAVE_H}
-          below={WAVE_BELOW}
-          at={at}
-          color={r.color}
-          stroke={2.6}
-        />
-        {kids.length && kids.length <= 5
-          ? kids.map((k, i) => {
-              const lit = isDone(k) || isDone(r);
-              return (
-                <Pressable
-                  key={k.uuid}
-                  testID={`proj-piece-${k.uuid}`}
-                  accessibilityRole="button"
-                  onPress={() => p.onOpen(k.uuid)}
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    bottom: 0,
-                    left: (i * W) / kids.length,
-                    width: W / kids.length,
-                    flexDirection: 'row',
-                    alignItems: 'flex-end',
-                    justifyContent: 'center',
-                    gap: 4,
-                    paddingHorizontal: 5,
-                    paddingBottom: 17,
-                    borderLeftWidth: i ? 1.5 : 0,
-                    borderLeftColor: cut,
-                  }}
-                >
-                  {isDone(k) ? (
-                    <View style={{ marginBottom: 2 }}>
-                      <PjGlyph name="ok" color={lit ? '#fff' : soft} size={13} width={3.4} />
-                    </View>
-                  ) : null}
-                  <Text
-                    numberOfLines={1}
-                    style={{
-                      flexShrink: 1,
-                      color: lit ? '#fff' : soft,
-                      fontSize: 14,
-                      fontWeight: lit ? '800' : '700',
-                    }}
-                  >
-                    {k.name}
-                  </Text>
-                </Pressable>
-              );
-            })
-          : null}
-        {kids.length > 5 ? (
-          <>
-            {kids.slice(1).map((k, i) => (
-              <View
-                key={k.uuid}
-                pointerEvents="none"
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  bottom: 0,
-                  left: ((i + 1) * W) / kids.length,
-                  width: 1,
-                  backgroundColor: c.dark ? '#000' : '#fff',
-                  opacity: kids.length < 20 ? 0.5 : 0.3,
-                }}
-              />
-            ))}
-            {done ? (
-              <View
-                pointerEvents="none"
-                style={{
-                  position: 'absolute',
-                  left: 18,
-                  bottom: 14,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 5,
-                }}
-              >
-                <PjGlyph name="ok" color="#fff" size={13} width={3.4} />
-                <Text style={{ color: '#fff', fontSize: 14.5, fontWeight: '800' }}>{doneText}</Text>
-              </View>
-            ) : null}
-            {next && !isDone(r) ? (
-              <Pressable
-                testID={`proj-next-${next.uuid}`}
-                accessibilityRole="button"
-                onPress={() => p.onOpen(next.uuid)}
-                style={{
-                  position: 'absolute',
-                  bottom: 12,
-                  ...(right
-                    ? { right: rest ? 92 : 18, maxWidth: W - 110 - doneW, alignItems: 'flex-end' }
-                    : { left: from, maxWidth: W - from - (rest ? 96 : 18) }),
-                }}
-              >
-                <Text
-                  style={{
-                    color: c.dark ? '#B9C4D6' : '#5B6675',
-                    fontSize: 12.5,
-                    fontWeight: '700',
-                  }}
-                >
-                  {t('prima.prossimo')}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={{ color: c.t, fontSize: 15, lineHeight: 20, fontWeight: '800' }}
-                >
-                  {next.name}
-                </Text>
-              </Pressable>
-            ) : null}
-            {next && !isDone(r) && rest ? (
-              <Pressable
-                testID={`proj-more-${r.uuid}`}
-                accessibilityRole="button"
-                onPress={() => p.onBubble({ id: r.uuid, top: p.top, x: W - 46, todo: true })}
-                style={{
-                  position: 'absolute',
-                  right: 0,
-                  bottom: 0,
-                  minHeight: 44,
-                  justifyContent: 'center',
-                  paddingLeft: 10,
-                  paddingRight: 18,
-                }}
-              >
-                <Text style={{ color: soft, fontSize: 14, fontWeight: '700' }}>
-                  {t('prima.altri', { n: rest })}
-                </Text>
-              </Pressable>
-            ) : null}
-          </>
-        ) : null}
-        <Pressable
-          testID={`proj-point-${r.uuid}`}
-          accessibilityRole="button"
-          accessibilityLabel={t('prima.n_di_m', { n: done, m: kids.length })}
-          disabled={!kids.length}
-          onPress={() => p.onBubble({ id: r.uuid, top: p.top, x, todo: false })}
-          style={{
-            position: 'absolute',
-            left: x - 24,
-            top: y - 24,
-            width: 48,
-            height: 48,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <PointDot color={r.color} size={20} ring={5} />
-        </Pressable>
-      </View>
+      <CutWave
+        r={r}
+        kids={family.children(r.uuid)}
+        weeks={weeks}
+        totals={p.totals}
+        w={W}
+        c={c}
+        onOpen={p.onOpen}
+        onField={() => p.onOpen(r.uuid)}
+        onMore={() => p.onBubble({ id: r.uuid, top: p.top, x: W - 46, todo: true })}
+        onPoint={(x) => p.onBubble({ id: r.uuid, top: p.top, x, todo: false })}
+      />
     </View>
   );
 }
@@ -904,7 +636,8 @@ function ProjectRow({
 }: FirstPageData & { r: Project; W: number; c: Pj; onOpen: (id: string) => void }) {
   const weeks = allWeeks.get(r.uuid) ?? NOTHING;
   const at = family.progress(r.uuid);
-  const y = useMemo(() => wave(weeks, W, 36, 0, at).y, [weeks, W, at]);
+  const line = useWaveLine(family.children(r.uuid), weeks, totals);
+  const y = useMemo(() => wave(line, W, 36, 0, at).y, [line, W, at]);
   const secs = totals.get(r.uuid) ?? 0;
   return (
     <Pressable
@@ -936,7 +669,7 @@ function ProjectRow({
         </Text>
       </View>
       <View style={{ height: 36 }}>
-        <WaveView weeks={weeks} w={W} h={36} below={0} at={at} color={r.color} stroke={2.2} />
+        <WaveView line={line} w={W} h={36} below={0} at={at} color={r.color} stroke={2.2} />
         <View style={{ position: 'absolute', left: pointX(W, at, 7) - 8, top: y - 8 }}>
           <PointDot color={r.color} size={16} ring={4} />
         </View>

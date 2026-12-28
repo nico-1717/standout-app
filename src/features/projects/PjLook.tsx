@@ -5,10 +5,10 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { useTheme } from '@/core/theme/ThemeProvider';
 import { Text } from '@/ui/CappedText';
 
-import { fitName, mix, nameColor, tint, wave } from './look';
+import { fitName, mix, nameColor, tint, wave, type WaveLine } from './look';
 
 /**
- * The look of the Projects pages: no boxes, big names in their colour, the wave of the last twelve weeks.
+ * The look of the Projects pages: no boxes, big names in their colour, the waves.
  * The same values as the website's prima.css and progetto.css.
  */
 export interface Pj {
@@ -211,9 +211,9 @@ export function PlayRound({
 
 /* ---------------- the wave ---------------- */
 
-/** The last twelve weeks; lit up to `at` (0…1), how far the project has got. */
+/** A wave, lit up to `at` (0…1), how far the project has got. */
 export function WaveView({
-  weeks,
+  line,
   w,
   h,
   below,
@@ -221,7 +221,7 @@ export function WaveView({
   color,
   stroke,
 }: {
-  weeks: number[];
+  line: WaveLine;
   w: number;
   h: number;
   below: number;
@@ -230,7 +230,7 @@ export function WaveView({
   stroke: number;
 }) {
   const { dark } = usePj();
-  const d = useMemo(() => wave(weeks, w, h, below, at), [weeks, w, h, below, at]);
+  const d = useMemo(() => wave(line, w, h, below, at), [line, w, h, below, at]);
   const full = tint(color).full;
   if (w <= 0) return null;
   return (

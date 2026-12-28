@@ -23,7 +23,7 @@ import { Family, isDone } from '@/features/projects/family';
 import { StarWindow } from '@/features/projects/StarWindow';
 import { OptionsSheet } from '@/features/projects/OptionsSheet';
 import { DropZones, DropZonesContext } from '@/features/projects/DropZones';
-import { ProjectHead } from '@/features/projects/ProjectHead';
+import { ProjectHead, type HeadData } from '@/features/projects/ProjectHead';
 import { MenuWindow, type DeckLink, type MenuPage } from '@/features/projects/MenuWindow';
 import { NoteTasksSheet, type NoteTab } from '@/features/projects/NoteTasksSheet';
 import { SWAP_MS } from '@/features/projects/PopWindow';
@@ -34,7 +34,14 @@ import { DeckLinkSheet, deckOfProject } from '@/features/flashcards/DeckLinkShee
 import { langName } from '@/features/languages/langs';
 import { ScrollBridgeContext, type ScrollBridge } from '@/features/projects/ScrollBridge';
 import { SubProjects } from '@/features/projects/SubProjects';
-import { ancestors, byId, childrenOf, flatten, subtreeIds } from '@/features/projects/logic';
+import {
+  ancestors,
+  byId,
+  childrenOf,
+  flatten,
+  subtreeIds,
+  type Project,
+} from '@/features/projects/logic';
 import type { ProjectOptions } from '@/features/projects/options';
 import type { StatusSnapshot } from '@/features/projects/repo';
 
@@ -98,6 +105,8 @@ export default function ProjectsScreen() {
   // la pagina scorre da sola ai bordi mentre una riga è in mano, e sta ferma sotto il dito
   const scroller = useRef<ScrollViewInstance>(null);
   const scrolled = useRef(0);
+  /** where the list of the sub-projects starts */
+  const listTop = useRef(0);
   const [held, setHeld] = useState(false);
   // i posti dove si può lasciare una riga trascinata: briciole e pastiglie dei progetti principali
   const [zones] = useState(() => new DropZones());
@@ -189,6 +198,16 @@ export default function ProjectsScreen() {
     onlyWorked: opts.solo_attivi ? data.worked : null,
     order: opts.ordine,
   };
+  /** the projects of the same level in the order of the list: a swipe on the wave goes to them */
+  const brothers = me
+    ? flatten(all, {
+        ...treeOpts,
+        // the open one is there even when the done ones are hidden
+        keep: new Set([...lingering, me.uuid]),
+        collapsed: parents,
+        root: me.parent_uuid && family.get(me.parent_uuid) ? me.parent_uuid : null,
+      }).map((r) => r.project)
+    : [];
   const roots = flatten(all, { ...treeOpts, collapsed: parents });
   const favourites = data.favourites.flatMap((id) => family.get(id) ?? []);
   const from = last ?? data.lastWorked;
@@ -240,6 +259,22 @@ export default function ProjectsScreen() {
     setProjectTab('list');
     scroller.current?.scrollTo({ y: 0, animated: false });
   };
+  /** from the wave: another project of the same level, on the same tab */
+  const brother = (uuid: string) => {
+    setSel(uuid);
+    setLast(uuid);
+    setOrdering(false);
+    if (!opts.ricorda_rami) setCollapsedState(null);
+  };
+  const headOf = (r: Project): HeadData => ({
+    weeks: data.weeks.get(r.uuid) ?? NO_WEEKS,
+    kids: family.children(r.uuid),
+    running:
+      data.running && (data.running.project_uuid === r.uuid || runningAbove.has(r.uuid))
+        ? data.running
+        : null,
+    todayDone: data.todayDone.has(r.uuid),
+  });
   const home = () => {
     setSel(null);
     scroller.current?.scrollTo({ y: 0, animated: false });
@@ -407,23 +442,18 @@ export default function ProjectsScreen() {
             ) : (
               <>
                 <ProjectHead
-                  key={me.uuid}
+                  key={me.parent_uuid ?? 'top'}
                   me={me}
-                  done={children.filter(isDone).length}
-                  total={children.length}
-                  weeks={data.weeks.get(me.uuid) ?? NO_WEEKS}
-                  secs={totals.get(me.uuid) ?? 0}
+                  row={brothers}
+                  data={headOf}
+                  totals={totals}
                   tasksLeft={tasksLeft}
                   today={today}
-                  running={
-                    data.running &&
-                    (data.running.project_uuid === me.uuid || runningAbove.has(me.uuid))
-                      ? data.running
-                      : null
-                  }
-                  todayDone={data.todayDone.has(me.uuid)}
                   tab={projectTab}
                   onTab={setProjectTab}
+                  onBrother={brother}
+                  onOpen={open}
+                  onMore={() => bridge.scrollTo(listTop.current - 40, true)}
                   onRename={(name) => {
                     repo.update(me.uuid, { name });
                     changed();
@@ -449,48 +479,51 @@ export default function ProjectsScreen() {
                   />
                 ) : null}
                 {projectTab === 'list' ? (
-                  <SubProjects
-                    key={`sub-${me.uuid}`}
-                    repo={repo}
-                    all={all}
-                    parent={me}
-                    rows={flatten(all, { ...treeOpts, collapsed, root: me.uuid })}
-                    collapsed={collapsed}
-                    fading={lingering}
-                    onFoldAll={(ids, collapse) => {
-                      const n = new Set(collapsed);
-                      for (const id of ids) {
-                        if (collapse) n.add(id);
-                        else n.delete(id);
-                      }
-                      setCollapsed(n);
-                    }}
-                    onToggleBranch={(uuid) => {
-                      const n = new Set(collapsed);
-                      if (n.has(uuid)) n.delete(uuid);
-                      else n.add(uuid);
-                      setCollapsed(n);
-                    }}
-                    swatches={SWATCHES}
-                    onOpen={(k) => open(k.uuid)}
-                    onStart={(k) => history(k.uuid)}
-                    onCycle={cycle}
-                    onAdd={(name, parent) => create(name, parent ?? me.uuid)}
-                    onNewPage={(parent, name) => setMaking({ parent, name })}
-                    changed={changed}
-                    totals={totals}
-                    view={data.subView}
-                    onView={(v) => {
-                      services.projectOptions.setSubView(v);
-                      changed();
-                    }}
-                    showTags={showTags}
-                    canReorder={opts.ordine === 'manuale'}
-                    decks={data.decks}
-                    running={data.running ? { session: data.running, above: runningAbove } : null}
-                    ordering={ordering}
-                    onOrderDone={() => setOrdering(false)}
-                  />
+                  <View onLayout={(e) => (listTop.current = e.nativeEvent.layout.y)}>
+                    <SubProjects
+                      key={`sub-${me.uuid}`}
+                      repo={repo}
+                      all={all}
+                      parent={me}
+                      rows={flatten(all, { ...treeOpts, collapsed, root: me.uuid })}
+                      collapsed={collapsed}
+                      fading={lingering}
+                      onFoldAll={(ids, collapse) => {
+                        const n = new Set(collapsed);
+                        for (const id of ids) {
+                          if (collapse) n.add(id);
+                          else n.delete(id);
+                        }
+                        setCollapsed(n);
+                      }}
+                      onToggleBranch={(uuid) => {
+                        const n = new Set(collapsed);
+                        if (n.has(uuid)) n.delete(uuid);
+                        else n.add(uuid);
+                        setCollapsed(n);
+                      }}
+                      swatches={SWATCHES}
+                      onOptions={children.length ? () => setShowOptions(true) : undefined}
+                      onOpen={(k) => open(k.uuid)}
+                      onStart={(k) => history(k.uuid)}
+                      onCycle={cycle}
+                      onAdd={(name, parent) => create(name, parent ?? me.uuid)}
+                      onNewPage={(parent, name) => setMaking({ parent, name })}
+                      changed={changed}
+                      totals={totals}
+                      view={data.subView}
+                      onView={(v) => {
+                        services.projectOptions.setSubView(v);
+                        changed();
+                      }}
+                      showTags={showTags}
+                      canReorder={opts.ordine === 'manuale'}
+                      decks={data.decks}
+                      running={data.running ? { session: data.running, above: runningAbove } : null}
+                      ordering={ordering}
+                      onOrderDone={() => setOrdering(false)}
+                    />
+                  </View>
                 ) : null}
                 {projectTab === 'tracker' ? (
                   <View style={{ paddingTop: 14 }}>

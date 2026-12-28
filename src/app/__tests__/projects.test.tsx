@@ -1,3 +1,4 @@
+import { Dimensions } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { memoryDb } from '@/core/db/__tests__/testDb';
@@ -7,6 +8,7 @@ import { nextBatch } from '@/core/sync/outbox';
 import { ThemeProvider } from '@/core/theme/ThemeProvider';
 import { FlashcardsRepo } from '@/features/flashcards/repo';
 import { PlanRepo } from '@/features/plan/repo';
+import { TrackerRepo } from '@/features/tracker/repo';
 import { LanguagesRepo } from '@/features/languages/repo';
 import { PomodoroRepo } from '@/features/pomodoro/repo';
 import { ProjectOptionsStore } from '@/features/projects/options';
@@ -283,6 +285,73 @@ describe('Projects › All', () => {
 });
 
 describe('Projects › page', () => {
+  test('the wave is cut into the sub-projects; a swipe goes to the brothers, and stays on the tab', async () => {
+    const { projects, db } = setup();
+    Object.assign(mockServices as object, { tracker: new TrackerRepo(db) });
+    const a = projects.create({ name: 'Alpha', position: 'last' })!;
+    const b = projects.create({ name: 'Beta', position: 'last' })!;
+    const g = projects.create({ name: 'Gamma', position: 'last' })!;
+    const k1 = projects.create({ name: 'Kid 1', parent: a, position: 'last' })!;
+    const k2 = projects.create({ name: 'Kid 2', parent: a, position: 'last' })!;
+    projects.setStatus(k2, 'completed');
+    const parts = [1, 2, 3, 4, 5, 6].map((n) =>
+      projects.create({ name: `Part ${n}`, parent: b, position: 'last' })!,
+    );
+    mockParams = { id: a };
+    const view = await renderPage();
+    // the done ones first, and a tap opens them
+    expect(screen.getByTestId(`proj-piece-${k2}`)).toHaveTextContent('Kid 2');
+    // the brother next to it is there to be looked at, the one after not yet
+    expect(screen.getByTestId(`proj-start-${b}`, { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.queryByTestId(`proj-start-${g}`, { includeHiddenElements: true })).toBeNull();
+    const w = Dimensions.get('window').width;
+    const stop = (x: number) => ({ nativeEvent: { contentOffset: { x, y: 0 } } });
+    const strip = () => screen.getByTestId('proj-brothers');
+    // half way: nothing opens
+    await fireEvent(strip(), 'scrollEndDrag', stop(w * 0.4));
+    expect(nameShown()).toBe('Alpha');
+    await fireEvent.scroll(strip(), stop(w));
+    await fireEvent(strip(), 'momentumScrollEnd', stop(w));
+    expect(nameShown()).toBe('Beta');
+    // from six on: the next one, and the others lead to the list
+    expect(screen.getByTestId(`proj-next-${parts[0]!}`)).toHaveTextContent(/Part 1/);
+    expect(screen.getByTestId(`proj-more-${b}`)).toHaveTextContent('5 more');
+    await fireEvent.press(screen.getByTestId(`proj-more-${b}`));
+    // the dots do the same, and the tab stays
+    await fireEvent.press(screen.getByTestId('proj-tab-tracker'));
+    await fireEvent.press(screen.getByTestId('proj-brother-2'));
+    expect(nameShown()).toBe('Gamma');
+    expect(screen.getByTestId('proj-tab-tracker').props.accessibilityState.selected).toBe(true);
+    await fireEvent.press(screen.getByTestId('proj-brother-0'));
+    await redraw(view);
+    await fireEvent.press(screen.getByTestId(`proj-piece-${k1}`));
+    expect(nameShown()).toBe('Kid 1');
+    // here the brothers are those of the same parent
+    expect(screen.getByTestId('proj-brother-1')).toBeTruthy();
+    expect(screen.queryByTestId('proj-brother-2')).toBeNull();
+  });
+
+  test('the settings open from the sub-projects too, even when all of them are hidden', async () => {
+    const { projects } = setup();
+    const a = projects.create({ name: 'Alpha' })!;
+    const k = projects.create({ name: 'Kid', parent: a })!;
+    projects.setStatus(k, 'completed');
+    mockParams = { id: a };
+    const view = await renderPage();
+    expect(screen.getByTestId(`kid-${k}`)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('sub-options'));
+    await fireEvent.press(screen.getByTestId('opt-completati'));
+    await fireEvent.press(screen.getByTestId('proj-options-close'));
+    await redraw(view);
+    expect(screen.queryByTestId(`kid-${k}`)).toBeNull();
+    // the wave still says how far it has got, and the way back is there
+    expect(screen.getByTestId(`proj-piece-${k}`)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('sub-options'));
+    await fireEvent.press(screen.getByTestId('opt-completati'));
+    await redraw(view);
+    expect(screen.getByTestId(`kid-${k}`)).toBeTruthy();
+  });
+
   test('its branches start open, the ones inside closed; a sub-project written is listed and the field stays', async () => {
     const { projects } = setup();
     const a = projects.create({ name: 'Alpha' })!;
@@ -291,7 +360,7 @@ describe('Projects › page', () => {
     projects.create({ name: 'Deep', parent: g });
     mockParams = { id: a };
     const view = await renderPage();
-    expect(screen.getByText('Kid')).toBeTruthy();
+    expect(screen.getByTestId(`kid-${k}`)).toBeTruthy();
     expect(screen.getByText('Grand')).toBeTruthy();
     expect(screen.queryByText('Deep')).toBeNull();
     await fireEvent.press(screen.getByTestId(`proj-toggle-${k}`));
@@ -303,7 +372,7 @@ describe('Projects › page', () => {
     await fireEvent.changeText(screen.getByTestId('proj-sub-input'), 'Second');
     await fireEvent(screen.getByTestId('proj-sub-input'), 'submitEditing');
     await redraw(view);
-    expect(screen.getByText('Second')).toBeTruthy();
+    expect(screen.getAllByText('Second').length).toBeGreaterThan(0);
     expect(screen.getByTestId('proj-sub-input').props.value).toBe('');
     // leaving the field with something written saves it too
     await fireEvent.changeText(screen.getByTestId('proj-sub-input'), 'Third');

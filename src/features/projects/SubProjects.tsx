@@ -73,6 +73,8 @@ export function SubProjects(p: {
   totals?: ReadonlyMap<string, number>;
   view?: SubView;
   onView?: (view: SubView) => void;
+  /** the settings of the page: what is seen and in which order */
+  onOptions?: () => void;
   showTags: boolean;
   /** the order is «manual»: only then a row can change place among its brothers */
   canReorder?: boolean;
@@ -328,6 +330,21 @@ export function SubProjects(p: {
             </Pressable>
           ) : (
             <>
+              {p.onOptions && !selecting ? (
+                <Pressable
+                  testID="sub-options"
+                  accessibilityRole="button"
+                  accessibilityLabel={t('progetti.impostazioni')}
+                  onPress={() => {
+                    haptic.tap();
+                    p.onOptions?.();
+                  }}
+                  hitSlop={4}
+                  style={tool}
+                >
+                  <PjIcon name="sliders" color={c.t3} size={18} width={1.9} />
+                </Pressable>
+              ) : null}
               {kids.length >= 2 ? (
                 <Pressable
                   testID="sub-select-toggle"
@@ -347,7 +364,7 @@ export function SubProjects(p: {
                   <PjIcon name="select" color={selecting ? '#fff' : c.t3} size={18} width={2} />
                 </Pressable>
               ) : null}
-              {p.onFoldAll && !grid && !selecting && branchIds.length ? (
+              {p.onFoldAll && !grid && !selecting && kids.length && branchIds.length ? (
                 <Pressable
                   testID="sub-fold-all"
                   accessibilityRole="button"
