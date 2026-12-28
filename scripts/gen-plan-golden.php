@@ -11,6 +11,7 @@ $sito = getenv('STANDOUT_SITE') ?: '/home/claude/standout';
 require_once $sito . '/lib/bootstrap.php';
 require_once $sito . '/lib/security_core.php';
 require_once $sito . '/lib/piano_ripete.php';
+require_once $sito . '/lib/piano_tempo.php';
 date_default_timezone_set('Europe/Rome');
 
 define('GOLD_OGGI', date('Y-m-d'));
@@ -42,8 +43,8 @@ function esegui(int $uid, string $nome, array $sc): array {
     $ord = 0;
     foreach ($sc['progetti'] as $p) {
         $padre = $p['padre'] ?? null;
-        sec_q("INSERT INTO projects (user_id, parent_id, name, status, color, custom_order) VALUES (?,?,?,?,?,?)",
-              [$uid, $padre === null ? null : $ids[$padre], $p['k'], $p['stato'] ?? 'in_progress', '#336699', $ord++], 'iisssi');
+        sec_q("INSERT INTO projects (user_id, parent_id, name, status, color, custom_order, due_date, target_date) VALUES (?,?,?,?,?,?,?,?)",
+              [$uid, $padre === null ? null : $ids[$padre], $p['k'], $p['stato'] ?? 'in_progress', '#336699', $ord++, $p['entro'] ?? null, $p['obiettivo'] ?? null], 'iisssiss');
         $ids[$p['k']] = (int)sec_insert_id();
     }
     foreach ($sc['obiettivi'] as $k => $g) {
@@ -59,6 +60,9 @@ function esegui(int $uid, string $nome, array $sc): array {
     foreach ($sc['manuali'] ?? [] as $m) {    // [chiave, giorno, minuti]
         sec_q("INSERT INTO plan_days (user_id, day, project_id, kind, minutes, source) VALUES (?,?,?,?,?, 'manual')", [$uid, $m[1], $ids[$m[0]], 'study', $m[2]], 'isisi');
     }
+    foreach ($sc['blocchi'] ?? [] as $m) {    // [chiave, giorno, minuti]: messi dal conto di prima
+        sec_q("INSERT IGNORE INTO plan_days (user_id, day, project_id, kind, minutes, source) VALUES (?,?,?,?,?, 'auto')", [$uid, $m[1], $ids[$m[0]], 'study', $m[2]], 'isisi');
+    }
     foreach ($sc['evidenziati'] ?? [] as $e) { // [chiave, giorno]
         sec_q("INSERT IGNORE INTO plan_paint (user_id, project_id, day) VALUES (?,?,?)", [$uid, $ids[$e[0]], $e[1]], 'iis');
     }
@@ -68,19 +72,22 @@ function esegui(int $uid, string $nome, array $sc): array {
               [$uid, 'gold', $e[0], $e[1], $e[2], $e[3], $e[4]], 'issssis');
     }
     $s = $sc['impostazioni'] ?? [];
-    sec_q("INSERT INTO plan_settings (user_id, weekday_min, weekend_min, rest_dow, buffer_days, floor_min, max_subjects, reviews, overrides) VALUES (?,?,?,?,?,?,?,?,?)",
+    sec_q("INSERT INTO plan_settings (user_id, weekday_min, weekend_min, rest_dow, buffer_days, floor_min, max_subjects, reviews, overrides, week_time) VALUES (?,?,?,?,?,?,?,?,?,?)",
           [$uid, $s['wd'] ?? null, $s['we'] ?? null, $s['riposo'] ?? 0, $s['buffer'] ?? 0, $s['soglia'] ?? 15, $s['max'] ?? 3, $s['ripassi'] ?? 0,
-           !empty($s['ov']) ? json_encode($s['ov']) : null], 'iiiiiiiis');
+           !empty($s['ov']) ? json_encode($s['ov']) : null, !empty($s['tempo']) ? pt_json(pt_pulisci($s['tempo'])) : null], 'iiiiiiiiss');
 
     $radice = isset($sc['radice']) ? $ids[$sc['radice']] : 0;
     $imp = pn_impostazioni($uid);
     $r = pn_pianifica($uid, $radice, $imp);
     $chi = array_flip($ids);   // id => chiave
     $p = $r['p'];
+    /* le uscite del conto: chi non ha evidenziato prende tutti i giorni; solo sui giorni evidenziati; con dei progetti lasciati liberi */
+    $liberi = array_values(array_filter(array_keys($p), fn($x) => $x % 2 === 0));
+    $giri = [['only' => false, 'free' => [], 'r' => $r], ['only' => true, 'free' => [], 'r' => pn_pianifica($uid, $radice, $imp, true)], ['only' => false, 'free' => $liberi, 'r' => pn_pianifica($uid, $radice, $imp, false, $liberi)]];
 
     /* l'ingresso come lo dà il telefono: tutto con le chiavi al posto degli id */
     $nodi = [];
-    foreach ($p as $id => $n) $nodi[] = ['id' => $chi[$id], 'parent' => $n['parent'] === null ? null : $chi[$n['parent']], 'status' => $n['status'], 'kids' => array_map(fn($k) => $chi[$k], $n['kids'])];
+    foreach ($p as $id => $n) $nodi[] = ['id' => $chi[$id], 'parent' => $n['parent'] === null ? null : $chi[$n['parent']], 'status' => $n['status'], 'kids' => array_map(fn($k) => $chi[$k], $n['kids']), 'due' => $n['due'], 'target' => $n['target']];
     $obi = [];
     foreach (pn_obiettivi($uid) as $pid => $o) {
         $obi[$chi[$pid]] = ['active' => $o['active'], 'minutes' => $o['minutes'], 'locked' => $o['locked'], 'kind' => $o['kind'], 'priority' => $o['priority'],
@@ -101,15 +108,35 @@ function esegui(int $uid, string $nome, array $sc): array {
         $min[(string)$m['g']] = (float)$m['m'];
 
     /* l'uscita del sito */
-    $righe = [];
-    foreach ($r['righe'] as $d => $per) foreach ($per as $pid => $k) $righe[$d][$chi[$pid]] = $k;
-    $def = [];
-    foreach ($r['deficit'] as $pid => $m) $def[$chi[$pid]] = $m;
-    $info = [];
-    foreach ($r['info'] as $pid => $u) {
-        $info[$chi[$pid]] = ['resta' => $u['resta'], 'tot' => $u['tot'], 'fine' => $u['fine'], 'fineStudio' => $u['fineStudio'], 'utili' => $u['utili'],
-                             'scad' => $u['scad'], 'ini' => $u['ini'], 'root' => $chi[$u['root']]];
+    $uscite = [];
+    foreach ($giri as $x) {
+        $q = $x['r'];
+        $righe = []; foreach ($q['righe'] as $d => $per) foreach ($per as $pid => $k) $righe[$d][$chi[$pid]] = $k['study'];
+        $def = []; foreach ($q['deficit'] as $pid => $m) $def[$chi[$pid]] = $m;
+        $info = []; foreach ($q['info'] as $pid => $u) $info[$chi[$pid]] = [$u['resta'], $u['tot'], $u['scad'], $u['ini'], $chi[$u['root']], count($u['utili'])];
+        $uscite[] = ['only' => $x['only'], 'free' => array_map(fn($y) => $chi[$y], $x['free']), 'rows' => (object)array_map(fn($y) => (object)$y, array_filter($righe)), 'deficit' => (object)$def, 'info' => (object)$info,
+                     'days' => count($q['giorni']), 'end' => $q['fine'], 'dailyCount' => (int)$q['n_giornalieri']];
     }
+    $prima = ['blocks' => [], 'paint' => []];     // com'era il database prima di aprire il calendario
+    foreach (sec_all("SELECT day, project_id, minutes, source FROM plan_days WHERE user_id = ? ORDER BY day, project_id", [$uid], 'i') as $m) $prima['blocks'][] = [$chi[(int)$m['project_id']], (string)$m['day'], (int)$m['minutes'], (string)$m['source']];
+    foreach (sec_all("SELECT day, project_id FROM plan_paint WHERE user_id = ? ORDER BY day, project_id", [$uid], 'i') as $m) $prima['paint'][] = [$chi[(int)$m['project_id']], (string)$m['day']];
+
+    /* il calendario: il conto scritto nel database, e quello che si vede */
+    $cal = pn_calendario($uid, giorno(-10), giorno(120), pn_ridistribuisci($uid));
+    $dopo = ['blocks' => [], 'paint' => []];
+    foreach (sec_all("SELECT day, project_id, minutes, source FROM plan_days WHERE user_id = ? ORDER BY day, project_id", [$uid], 'i') as $m) $dopo['blocks'][] = [$chi[(int)$m['project_id']], (string)$m['day'], (int)$m['minutes'], (string)$m['source']];
+    foreach (sec_all("SELECT day, project_id FROM plan_paint WHERE user_id = ? ORDER BY day, project_id", [$uid], 'i') as $m) $dopo['paint'][] = [$chi[(int)$m['project_id']], (string)$m['day']];
+    $nn = [];
+    foreach ($cal['nodi'] as $n) $nn[$chi[$n['id']]] = ['parent' => $n['padre'] ? $chi[$n['padre']] : null, 'hours' => $n['ore'], 'done' => $n['fatto'], 'short' => $n['corto'], 'should' => $n['dovrei'], 'end' => $n['fine'], 'exam' => $n['esame'], 'prio' => $n['prio'],
+                                                 'week' => $n['sett'], 'until' => $n['fino'], 'skip' => $n['salta']];
+    $prop = function (int $solo) use ($uid, $chi) {
+        $x = pn_proponi($uid, $solo); $gg = []; foreach ((array)$x['giorni'] as $pid => $l) { sort($l); $gg[$chi[$pid]] = $l; }
+        return ['days' => (object)$gg, 'total' => $x['tot'], 'first' => $x['primo'], 'last' => $x['ultimo'], 'missing' => $x['manca'], 'short' => array_map(fn($c) => [$chi[$c['id']], $c['min'], $c['fine']], $x['corti'])];
+    };
+    $solo = $ids[$sc['progetti'][0]['k']];
+    $calendario = ['before' => $prima, 'after' => $dopo, 'nodes' => (object)$nn, 'upTo' => $cal['fino'], 'chosen' => $cal['scelto'],
+                   'skipped' => array_map(fn($x) => [$chi[$x['p']], $x['manca'], $x['a']], $cal['saltati']), 'todo' => array_map(fn($x) => [$chi[$x['id']], $x['min'], $x['fatti'], $x['manca']], $cal['fare']),
+                   'propose' => ['all' => $prop(0), 'one' => [$sc['progetti'][0]['k'], $prop($solo)]]];
     return [
         'name' => $nome,
         'input' => [
@@ -118,12 +145,14 @@ function esegui(int $uid, string $nome, array $sc): array {
             'settings' => [
                 'restDow' => $imp['rest_dow'], 'bufferDays' => $imp['buffer_days'], 'floorMin' => $imp['floor_min'], 'maxSubjects' => $imp['max_subjects'],
                 'reviews' => $imp['reviews'], 'weekdayEff' => $imp['weekday_eff'], 'weekendEff' => $imp['weekend_eff'], 'overrides' => (object)$imp['overrides'],
+                'times' => ['a' => $imp['times']['a'], 'm' => (object)$imp['times']['m'], 'w' => (object)$imp['times']['w'], 'until' => $imp['times']['until']],
             ],
             'root' => isset($sc['radice']) ? $sc['radice'] : null,
         ],
         'pace' => ['perDay' => (object)$min, 'measured' => pn_ritmo_misurato($uid)],
-        'expected' => ['rows' => (object)array_map(fn($x) => (object)$x, $righe), 'deficit' => (object)$def, 'info' => (object)$info,
-                       'days' => count($r['giorni']), 'end' => $r['fine'], 'dailyCount' => (int)($r['n_giornalieri'] ?? 0)],
+        'stored' => ['wd' => $imp['weekday_min'], 'we' => $imp['weekend_min'], 'events' => array_map(fn($e) => array_values($e), $sc['eventi'] ?? [])],
+        'runs' => $uscite,
+        'calendar' => $calendario,
     ];
 }
 
@@ -228,8 +257,31 @@ for ($n = 1; $n <= 40; $n++) {
     $S['a caso ' . $n . ', si ripete'] = $sc;
 }
 
+/* il calendario: le date dei progetti, i giorni evidenziati (un padre ha anche quelli dei figli), quanto posso studiare, i blocchi di prima */
+$S['il posto si trova spostando'] = ['progetti' => [['k' => 'A', 'entro' => giorno(4)], ['k' => 'B', 'entro' => giorno(20)], ['k' => 'C']],
+                                     'obiettivi' => ['A' => ['min' => 300], 'B' => ['min' => 900], 'C' => ['min' => 600, 'prio' => 'nice']],
+                                     'evidenziati' => array_merge(array_map(fn($i) => ['A', giorno($i)], [1, 2, 3]), array_map(fn($i) => ['B', giorno($i)], range(1, 12)), array_map(fn($i) => ['C', giorno($i)], [2, 3, 5, 8, 9])),
+                                     'impostazioni' => ['tempo' => ['a' => [120, 120, 120, 120, 120, 60, 0]]]];
+mt_srand(20261229);
+for ($n = 1; $n <= 80; $n++) {
+    $sc = $S['a caso ' . (($n - 1) % 60 + 1)]; unset($sc['radice']);
+    foreach ($sc['progetti'] as &$p) { if (mt_rand(0, 3) === 0) $p['entro'] = giorno(mt_rand(-5, 80)); if (mt_rand(0, 4) === 0) $p['obiettivo'] = giorno(mt_rand(-5, 60)); }
+    unset($p);
+    $padre = []; foreach ($sc['progetti'] as $p) $padre[$p['k']] = $p['padre'] ?? null;
+    $chiavi = array_keys($padre);
+    foreach ($chiavi as $k) if (mt_rand(0, 1)) for ($i = 0, $q = mt_rand(1, 14), $d = mt_rand(-4, 30); $i < $q; $i++) { $d += mt_rand(1, 3); for ($a = $k; $a !== null; $a = $padre[$a]) $sc['evidenziati'][] = [$a, giorno($d)]; }
+    if (mt_rand(0, 1)) for ($i = 0; $i < 4; $i++) $sc['blocchi'][] = [$chiavi[mt_rand(0, count($chiavi) - 1)], giorno(mt_rand(0, 2) ? mt_rand(0, 25) : -1), mt_rand(2, 20) * 5];
+    if (mt_rand(0, 2)) {
+        $sette = function () { $l = []; for ($i = 0; $i < 7; $i++) $l[] = mt_rand(0, 4) ? mt_rand(1, 20) * 15 : 0; return $l; };
+        $t = ['a' => $sette()]; if (mt_rand(0, 1)) $t['m'] = [substr(giorno(30), 0, 7) => $sette()]; if (mt_rand(0, 1)) $t['w'] = [pn_lunedi(giorno(mt_rand(0, 20))) => $sette()]; if (mt_rand(0, 3) === 0) $t['until'] = giorno(mt_rand(-3, 60));
+        $sc['impostazioni']['tempo'] = $t;
+    }
+    if ($n > 40) foreach ($sc['obiettivi'] as $k => $o) if (mt_rand(0, 2) === 0) { $w = []; for ($i = 0; $i < 7; $i++) $w[] = mt_rand(0, 1) ? mt_rand(1, 10) * 5 : 0; if (array_sum($w)) $sc['obiettivi'][$k]['sett'] = implode(',', $w); }
+    $S['calendario ' . $n] = $sc;
+}
+
 $out = [];
 foreach ($S as $nome => $sc) $out[] = esegui($uid, $nome, $sc);
 pulisci($uid);
 sec_q("DELETE FROM users WHERE id = ?", [$uid], 'i');
-echo json_encode(['today' => GOLD_OGGI, 'scenarios' => $out], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_PRESERVE_ZERO_FRACTION), "\n";
+echo json_encode(['today' => GOLD_OGGI, 'scenarios' => $out], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION), "\n";

@@ -22,6 +22,8 @@ const node = (id: string, parent: string | null = null, status = 'active'): Plan
   parent,
   status,
   kids: [],
+  due: null,
+  target: null,
 });
 /** a Sunday */
 const DAY = '2026-12-27';

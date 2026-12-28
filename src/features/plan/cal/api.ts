@@ -1,0 +1,221 @@
+import { createContext, use, useMemo, useRef, useState } from 'react';
+
+import type { PlannerRepo } from '@/features/planner/repo';
+import type { ProjectsRepo } from '@/features/projects/repo';
+
+import { I, type CalModel } from '../calModel';
+import type { CalEvent } from '../calendar';
+import { addDays, diffDays } from '../days';
+import type { Priority } from '../engine';
+import type { PlanRepo } from '../repo';
+import { NO_TIMES, type StudyTimes } from '../time';
+import type { CalWords } from './words';
+
+export interface CalRepos {
+  plan: PlanRepo;
+  projects: ProjectsRepo;
+  planner?: PlannerRepo | null;
+}
+
+export interface KeyDate {
+  title: string;
+  day: string;
+  high: boolean;
+  project: string | null;
+  /** HH:MM, null = all day */
+  time: string | null;
+}
+
+/** What the calendar can do. Every change is written at once, the hours are shared again, and it can be undone. */
+export interface CalActions {
+  /** highlights or clears; false = nothing changed */
+  mark: (id: string | null, days: number[], add: boolean) => boolean;
+  /** the days found by «Highlight for me» */
+  keep: (days: ReadonlyMap<string, ReadonlySet<number>>) => void;
+  /** new hours: what `CalModel.pour` gives; false = nothing changed */
+  ink: (hours: ReadonlyMap<string, number>) => boolean;
+  times: (change: (t: StudyTimes) => StudyTimes) => void;
+  /** the free minutes of one day; null = as always */
+  free: (d: number, minutes: number | null) => void;
+  /** the minutes of a project on a day, by hand; null = the count makes them again */
+  minutes: (id: string, d: number, minutes: number | null) => void;
+  priority: (id: string, prio: Priority) => void;
+  skipped: (id: string, to: string | null) => void;
+  saveDate: (v: KeyDate, old: CalEvent | null) => void;
+  removeDate: (e: CalEvent) => void;
+  deadline: (id: string, which: 'due' | 'target', day: string | null) => void;
+  undo: () => void;
+  canUndo: boolean;
+}
+
+const MOST_UNDO = 40;
+
+/** One hour after «HH:MM», not beyond midnight. */
+const hourAfter = (t: string) => {
+  const m = Math.min(23 * 60 + 59, Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) + 60);
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+};
+
+export function useCalActions(repos: CalRepos, model: CalModel, changed: () => void): CalActions {
+  const { plan, projects, planner } = repos;
+  const back = useRef<(() => void)[]>([]);
+  const [undoable, setUndoable] = useState(0);
+  return useMemo(() => {
+    const done = () => {
+      plan.redistribute();
+      setUndoable(back.current.length);
+      changed();
+    };
+    const remember = (f: () => void) => {
+      back.current.push(f);
+      if (back.current.length > MOST_UNDO) back.current.shift();
+    };
+    const marks = (l: { id: string; add: string[]; remove: string[] }[]) => {
+      if (!l.length) return false;
+      remember(() => plan.mark(l.map((x) => ({ id: x.id, add: x.remove, remove: x.add }))));
+      plan.mark(l);
+      done();
+      return true;
+    };
+    const viewOf = (e: CalEvent) =>
+      planner
+        ?.eventsInRange(e.from, e.from)
+        .find((v) => v.uuid === e.id || v.masterUuid === e.id) ?? null;
+    return {
+      mark: (id, days, add) => marks(model.marks(id, days, add)),
+      keep: (days) =>
+        void marks(
+          [...days].flatMap(([id, s]) => {
+            const has = model.highlighted(id);
+            const l = [...s].filter((d) => !has.has(d)).map(I);
+            return l.length ? [{ id, add: l, remove: [] }] : [];
+          }),
+        ),
+      ink: (hours) => {
+        const l = [...hours].filter(([id, m]) => model.pen(id).hours !== m);
+        if (!l.length) return false;
+        const old = l.map(([id]) => ({ id, minutes: model.pen(id).hours }));
+        remember(() => plan.ink(old));
+        plan.ink(l.map(([id, minutes]) => ({ id, minutes })));
+        done();
+        return true;
+      },
+      times: (change) => {
+        const old = model.times;
+        const now = change({ ...NO_TIMES, ...old });
+        remember(() => plan.saveTimes(old));
+        plan.saveTimes(now);
+        done();
+      },
+      free: (d, minutes) => {
+        const old = model.data.settings.overrides[I(d)];
+        remember(() => plan.saveFree(I(d), old ?? null));
+        plan.saveFree(I(d), minutes);
+        done();
+      },
+      minutes: (id, d, minutes) => {
+        plan.dayMinutes(id, I(d), minutes);
+        done();
+      },
+      priority: (id, prio) => {
+        plan.priority(id, prio);
+        done();
+      },
+      skipped: (id, to) => {
+        plan.skipFix(id, to ? 'move' : 'leave', to ?? undefined);
+        done();
+      },
+      saveDate: (v, e) => {
+        if (e) {
+          const view = viewOf(e);
+          if (view)
+            planner?.update(
+              view,
+              {
+                title: v.title,
+                importance: v.high ? 'highest' : 'high',
+                // one that repeats keeps its day; one of many days moves whole
+                ...(e.repeats || v.day === e.from
+                  ? {}
+                  : {
+                      date: v.day,
+                      ...(e.to > e.from ? { endDate: addDays(v.day, diffDays(e.from, e.to)) } : {}),
+                    }),
+              },
+              'all',
+            );
+        } else
+          planner?.create({
+            title: v.title,
+            date: v.day,
+            allDay: !v.time,
+            ...(v.time ? { start: v.time, end: hourAfter(v.time) } : {}),
+            importance: v.high ? 'highest' : 'high',
+            notify: 'none',
+            projectUuid: v.project,
+          });
+        done();
+      },
+      removeDate: (e) => {
+        const view = viewOf(e);
+        if (view) planner?.remove(view, 'one');
+        done();
+      },
+      deadline: (id, which, day) => {
+        projects.update(id, which === 'due' ? { due_date: day } : { target_date: day });
+        done();
+      },
+      undo: () => {
+        const f = back.current.pop();
+        if (!f) return;
+        f();
+        done();
+      },
+      canUndo: undoable > 0,
+    };
+  }, [plan, projects, planner, model, changed, undoable]);
+}
+
+/* ---------------- the windows ---------------- */
+
+export type CalPage =
+  | { kind: 'today' }
+  | { kind: 'day'; day: number }
+  | { kind: 'pick'; none?: boolean; onPick: (id: string | null) => void }
+  | { kind: 'date'; day: number; project: string | null; event?: CalEvent }
+  | { kind: 'ink'; of: string | null }
+  | { kind: 'until' }
+  | { kind: 'time' }
+  | { kind: 'overview' }
+  | { kind: 'timeline' }
+  | { kind: 'deadline'; id: string; which: 'due' | 'target' }
+  | { kind: 'forme' }
+  | { kind: 'priority' };
+
+export interface CalApi {
+  model: CalModel;
+  repo: PlanRepo;
+  act: CalActions;
+  words: CalWords;
+  /** the pen taken now */
+  sel: string | null;
+  /** opens a window over this one; closing it comes back here */
+  open: (p: CalPage) => void;
+  /** puts a window in the place of this one */
+  swap: (p: CalPage) => void;
+  /** back to the window before, or to the calendar */
+  back: () => void;
+  close: () => void;
+  /** closes everything with the pen of a project taken, on the month of a day */
+  show: (id: string, day?: number) => void;
+  /** starts the Pomodoro on a project, for so many minutes */
+  start: (id: string, minutes: number) => void;
+  say: (text: string) => void;
+}
+
+export const CalContext = createContext<CalApi | null>(null);
+export function useCal(): CalApi {
+  const x = use(CalContext);
+  if (!x) throw new Error('outside the calendar');
+  return x;
+}

@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
-import { useFloatingDock } from '@/features/plan/dockHost';
+import { useFloatingDock } from '@/ui/floatingDock';
 import { clock, elapsedSeconds, remainingSeconds, type Session } from '@/features/pomodoro/logic';
 import { useTicker } from '@/features/pomodoro/useTicker';
 import { localToday } from '@/features/tasks/groups';

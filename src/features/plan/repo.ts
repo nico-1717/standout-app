@@ -7,16 +7,23 @@ import type { WireValue } from '@/core/sync/types';
 import { perUserUuid, planDayUuid, planGoalUuid, planPaintUuid } from '@/core/sync/uuid5';
 
 import {
+  calendarNodes,
+  inkUntil,
+  skippedYesterday,
+  type Block,
+  type CalData,
+  type CalEvent,
+  type CalSource,
+  type Proposal,
+} from './calendar';
+import {
   GOAL_KINDS,
   PRIORITIES,
   addDays,
-  diffDays,
-  dow,
   inherit,
-  mondayOf,
   measuredPace,
+  paintedFor,
   plan,
-  rootOf,
   subtree,
   type BlockKind,
   type Goal,
@@ -26,42 +33,21 @@ import {
   type PlanSettings,
   type Priority,
 } from './engine';
-import { minutesOn, parseWeek, toDoOn, weekOf, type ToDo } from './repeat';
-import { rescale, type SplitRow } from './split';
+import { parseWeek, toDoOn, weekOf, type ToDo } from './repeat';
+import { NO_TIMES, readTimes, writeTimes, type StudyTimes } from './time';
 
 /* ---------------- tipi ---------------- */
 
-/** Le impostazioni come stanno salvate: `null` = «usa il ritmo misurato». */
-export interface ImportantEvent {
-  uuid: string;
-  /** il progetto a cui è legata (le date importanti si vedono solo così) */
-  projectUuid: string | null;
-  /** il primo giorno dell'evento (`day` è il giorno in cui compare) */
-  startDate: string;
-  /** si ripete: il giorno non si cambia da qui */
-  repeats: boolean;
-  day: string;
-  title: string;
-  importance: 'high' | 'highest';
-  allDay: boolean;
-  time: string;
-  color: string;
-}
-
-export interface StoredSettings {
-  weekdayMin: number | null;
-  weekendMin: number | null;
-  restDow: number;
-  bufferDays: number;
-  floorMin: number;
-  maxSubjects: number;
-  reviews: boolean;
-  overrides: Record<string, number>;
-}
-
+/** Le impostazioni già risolte, col ritmo misurato di chi non ha scelto niente. */
 export interface ResolvedSettings extends PlanSettings {
-  stored: StoredSettings;
   measured: { weekday: number; weekend: number; days: number; enough: boolean };
+}
+
+/** Giorni evidenziati e cancellati di un progetto. */
+export interface Mark {
+  id: string;
+  add: string[];
+  remove: string[];
 }
 
 export interface GoalInput {
@@ -77,45 +63,6 @@ export interface GoalInput {
   unitMinutes?: number | null;
   /** date, tipo e priorità anche ai sotto-progetti */
   cascade?: boolean;
-}
-
-export interface SplitItem {
-  uuid: string;
-  minutes: number;
-  locked: boolean;
-}
-
-export interface PlanBlock {
-  project: string;
-  day: string;
-  kind: BlockKind;
-  minutes: number;
-  source: 'auto' | 'manual';
-}
-
-export interface AutoplanSummary {
-  applied: boolean;
-  totalMin: number;
-  missingMin: number;
-  warnings: { project: string; minutes: number; painted: number }[];
-  first: string | null;
-  last: string | null;
-  weeks: Record<string, number>;
-  units: number;
-  fits: boolean;
-}
-
-interface TemplateItem {
-  path: string;
-  minutes: number;
-  kind: GoalKind;
-  priority: Priority;
-  locked: boolean;
-}
-
-export interface Template {
-  uuid: string;
-  name: string;
 }
 
 interface GoalRow {
@@ -205,46 +152,8 @@ function hm(t: string): number {
   return Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 }
 
-/** Riassunto di un piano calcolato: le stesse cifre dell'anteprima del sito. */
-export function summarize(res: PlanResult): Omit<AutoplanSummary, 'applied'> {
-  let total = 0;
-  const weeks: Record<string, number> = {};
-  let first: string | null = null;
-  let last: string | null = null;
-  for (const [day, per] of res.rows) {
-    for (const kinds of per.values()) {
-      for (const m of Object.values(kinds)) {
-        total += m ?? 0;
-        const w = mondayOf(day);
-        weeks[w] = (weeks[w] ?? 0) + (m ?? 0);
-      }
-    }
-    if (first === null || day < first) first = day;
-    if (last === null || day > last) last = day;
-  }
-  let missing = 0;
-  const warnings: AutoplanSummary['warnings'] = [];
-  for (const [project, m] of res.deficit) {
-    missing += m;
-    const u = res.info.get(project);
-    warnings.push({ project, minutes: m, painted: u?.dip ? u.utili.length : 0 });
-  }
-  const ordered: Record<string, number> = {};
-  for (const k of Object.keys(weeks).sort()) ordered[k] = weeks[k];
-  return {
-    totalMin: total,
-    missingMin: missing,
-    warnings,
-    first,
-    last,
-    weeks: ordered,
-    units: res.info.size + res.dailyCount,
-    fits: missing === 0,
-  };
-}
-
 /**
- * Il piano dei progetti sul telefono: obiettivi, giorni evidenziati, blocchi del giorno, «il tuo tempo» e i modelli.
+ * Il piano dei progetti sul telefono: obiettivi, giorni evidenziati, blocchi del giorno e «il tuo tempo».
  * Ogni azione fa quello che fa la stessa azione di piano_api.php; le righe hanno gli stessi uuid del server
  * (UUIDv5 di progetto/giorno/tipo), così telefono e sito scrivono sulla stessa riga.
  */
@@ -265,12 +174,25 @@ export class PlanRepo {
 
   /** I progetti nell'ordine della lista, con i figli nello stesso ordine. */
   nodes(): PlanNode[] {
-    const rows = this.db.all<{ uuid: string; parent_uuid: string | null; status: string }>(
-      'SELECT uuid, parent_uuid, status FROM projects ORDER BY sort_key, uuid',
+    const rows = this.db.all<{
+      uuid: string;
+      parent_uuid: string | null;
+      status: string;
+      due_date: string | null;
+      target_date: string | null;
+    }>(
+      'SELECT uuid, parent_uuid, status, due_date, target_date FROM projects ORDER BY sort_key, uuid',
     );
     const map = new Map<string, PlanNode>();
     for (const r of rows)
-      map.set(r.uuid, { id: r.uuid, parent: r.parent_uuid, status: r.status, kids: [] });
+      map.set(r.uuid, {
+        id: r.uuid,
+        parent: r.parent_uuid,
+        status: r.status,
+        kids: [],
+        due: r.due_date || null,
+        target: r.target_date || null,
+      });
     for (const n of map.values()) if (n.parent !== null) map.get(n.parent)?.kids.push(n.id);
     return [...map.values()];
   }
@@ -307,16 +229,6 @@ export class PlanRepo {
     return out;
   }
 
-  /** Minuti di Pomodoro con un progetto fra due giorni (estremi inclusi). */
-  doneBetween(from: string, to: string): number {
-    const r = this.db.all<{ s: number | null }>(
-      `SELECT SUM(COALESCE(duration_seconds,0)) AS s FROM pomodoro_sessions
-       WHERE project_uuid IS NOT NULL AND substr(start_time,1,10) BETWEEN ? AND ?`,
-      [from, to],
-    )[0];
-    return Math.round((r?.s ?? 0) / 60);
-  }
-
   /** Minuti di Pomodoro per giorno (di qualsiasi progetto): serve al ritmo misurato. */
   private minutesPerDay(from: string, to: string): Map<string, number> {
     const out = new Map<string, number>();
@@ -328,24 +240,6 @@ export class PlanRepo {
     ))
       out.set(r.d, r.s / 60);
     return out;
-  }
-
-  /** I blocchi dei giorni nell'intervallo (estremi inclusi). */
-  blocks(from: string, to: string, projects?: string[]): PlanBlock[] {
-    const rows = this.db.all<{
-      p: string;
-      d: string;
-      k: BlockKind;
-      m: number;
-      s: 'auto' | 'manual';
-    }>(
-      'SELECT project_uuid AS p, day AS d, kind AS k, minutes AS m, source AS s FROM plan_days WHERE day BETWEEN ? AND ? ORDER BY day, kind',
-      [from, to],
-    );
-    const keep = projects ? new Set(projects) : null;
-    return rows
-      .filter((r) => !keep || keep.has(r.p))
-      .map((r) => ({ project: r.p, day: r.d, kind: r.k, minutes: r.m, source: r.s }));
   }
 
   /** I giorni evidenziati: progetto → giorni (da una data in poi, o nell'intervallo). */
@@ -494,53 +388,43 @@ export class PlanRepo {
     return out;
   }
 
-  /**
-   * Gli eventi importanti e importantissimi del planner in un intervallo (le vacanze, un viaggio…), per vederli mentre si
-   * decide dove mettere lo studio. Un evento su più giorni compare in ognuno. Solo lettura.
-   */
-  importantEvents(from: string, to: string): ImportantEvent[] {
-    const rows = this.db.all<{
-      uuid: string;
-      project_uuid: string | null;
-      rrule: string | null;
-      title: string;
-      importance: string;
-      is_all_day: number;
-      start_time: string;
-      event_date: string;
-      fine: string;
-      color: string | null;
-    }>(
-      `SELECT uuid, project_uuid, rrule, title, importance, is_all_day, start_time, event_date, COALESCE(end_date, event_date) AS fine, color
-       FROM planner_events
-       WHERE importance <> 'normal' AND item_type = 'event' AND COALESCE(is_cancelled,0) = 0
-         AND event_date <= ? AND COALESCE(end_date, event_date) >= ?
-       ORDER BY event_date, start_time LIMIT 400`,
-      [to, from],
-    );
-    const out: ImportantEvent[] = [];
-    for (const r of rows) {
-      let d = r.event_date > from ? r.event_date : from;
-      const last = r.fine < to ? r.fine : to;
-      for (let n = 0; d <= last && n < 60; n++, d = addDays(d, 1))
-        out.push({
-          uuid: r.uuid,
-          projectUuid: r.project_uuid,
-          startDate: r.event_date,
-          repeats: !!r.rrule,
-          day: d,
-          title: r.title,
-          importance: r.importance === 'highest' ? 'highest' : 'high',
-          allDay: r.is_all_day === 1,
-          time: r.start_time.slice(0, 5),
-          color: r.color ?? '',
-        });
-    }
-    return out;
+  /** The important and very important dates of the planner between two days. */
+  events(from: string, to: string): CalEvent[] {
+    return this.db
+      .all<{
+        uuid: string;
+        project_uuid: string | null;
+        rrule: string | null;
+        title: string;
+        importance: string;
+        is_all_day: number;
+        start_time: string;
+        event_date: string;
+        fine: string;
+      }>(
+        `SELECT uuid, project_uuid, rrule, title, importance, is_all_day, start_time, event_date, COALESCE(end_date, event_date) AS fine
+         FROM planner_events
+         WHERE importance <> 'normal' AND item_type = 'event' AND COALESCE(is_cancelled,0) = 0
+           AND event_date <= ? AND COALESCE(end_date, event_date) >= ?
+         ORDER BY event_date, start_time LIMIT 1000`,
+        [to, from],
+      )
+      .map((r) => ({
+        id: r.uuid,
+        project: r.project_uuid,
+        title: r.title,
+        high: r.importance === 'highest',
+        from: r.event_date,
+        to: r.fine,
+        time: r.is_all_day === 1 ? null : r.start_time.slice(0, 5),
+        repeats: !!r.rrule,
+      }));
   }
 
-  storedSettings(): StoredSettings {
-    const r = this.db.all<{
+  /* ---------------- quanto posso studiare ---------------- */
+
+  private settingsRow() {
+    return this.db.all<{
       weekday_min: number | null;
       weekend_min: number | null;
       rest_dow: number;
@@ -549,52 +433,87 @@ export class PlanRepo {
       max_subjects: number;
       reviews: number;
       overrides: string | null;
+      week_time: string | null;
     }>('SELECT * FROM plan_settings')[0];
-    let overrides: Record<string, number> = {};
-    if (r?.overrides) {
-      try {
-        const j = JSON.parse(r.overrides) as unknown;
-        if (j && typeof j === 'object')
-          for (const [d, m] of Object.entries(j as Record<string, unknown>))
-            if (DAY_RE.test(d) && typeof m === 'number') overrides[d] = clamp(m, 0, 1440);
-      } catch {
-        overrides = {};
-      }
+  }
+
+  settings(): ResolvedSettings {
+    const today = this.today();
+    const r = this.settingsRow();
+    const measured = measuredPace(today, this.minutesPerDay(addDays(today, -60), today));
+    const overrides: Record<string, number> = {};
+    try {
+      const j = JSON.parse(r?.overrides ?? '{}') as unknown;
+      if (j && typeof j === 'object')
+        for (const [d, m] of Object.entries(j as Record<string, unknown>))
+          if (DAY_RE.test(d) && typeof m === 'number') overrides[d] = clamp(m, 0, 1440);
+    } catch {
+      /* rotto: come se non ci fosse */
     }
     return {
-      weekdayMin: r?.weekday_min ?? null,
-      weekendMin: r?.weekend_min ?? null,
       restDow: r?.rest_dow ?? 0,
       bufferDays: r?.buffer_days ?? 0,
       floorMin: r?.floor_min ?? 15,
       maxSubjects: r?.max_subjects ?? 3,
       reviews: (r?.reviews ?? 0) === 1,
+      weekdayEff: r?.weekday_min ?? measured.weekday,
+      weekendEff: r?.weekend_min ?? measured.weekend,
       overrides,
-    };
-  }
-
-  settings(): ResolvedSettings {
-    const today = this.today();
-    const stored = this.storedSettings();
-    const measured = measuredPace(today, this.minutesPerDay(addDays(today, -60), today));
-    return {
-      restDow: stored.restDow,
-      bufferDays: stored.bufferDays,
-      floorMin: stored.floorMin,
-      maxSubjects: stored.maxSubjects,
-      reviews: stored.reviews,
-      weekdayEff: stored.weekdayMin ?? measured.weekday,
-      weekendEff: stored.weekendMin ?? measured.weekend,
-      overrides: stored.overrides,
-      stored,
+      times: r?.week_time ? readTimes(r.week_time) : NO_TIMES,
       measured,
     };
   }
 
-  /** Calcola il piano (anche solo di un ramo). Non scrive niente. */
-  compute(root: string | null = null): PlanResult {
+  /** Scrive solo i campi dati; la riga nasce la prima volta con i valori di sempre. */
+  private writeSettings(fields: { overrides?: string | null; week_time?: string | null }): void {
+    const uuid = perUserUuid('plan_settings', this.userId);
+    const now = this.clockIso();
+    const exists = this.db.all('SELECT 1 FROM plan_settings WHERE uuid = ?', [uuid]).length > 0;
+    const patch = exists
+      ? fields
+      : {
+          weekday_min: null,
+          weekend_min: null,
+          rest_dow: 0,
+          buffer_days: 0,
+          floor_min: 15,
+          max_subjects: 3,
+          reviews: false,
+          overrides: null,
+          ...fields,
+        };
+    this.db.transaction(() => {
+      if (exists) patchRow(this.db, 'plan_settings', uuid, { ...patch, updated_at: now });
+      else upsertRow(this.db, 'plan_settings', { uuid, ...patch, updated_at: now });
+      enqueue(
+        this.db,
+        { table: 'plan_settings', uuid, op: 'upsert', isCreate: !exists, patch },
+        now,
+      );
+    });
+  }
+
+  /** Quanto posso studiare: sempre, i mesi, le settimane, e fino a quando si guarda l'inchiostro. */
+  saveTimes(t: StudyTimes): void {
+    this.writeSettings({ week_time: writeTimes(t) });
+  }
+
+  /** Le ore libere di UN giorno (null = torna quelle di sempre). */
+  saveFree(day: string, minutes: number | null): void {
+    if (!DAY_RE.test(day)) return;
+    const old = addDays(this.today(), -60);
+    const ov = Object.fromEntries(
+      Object.entries(this.settings().overrides).filter(([d]) => d >= old && d !== day),
+    );
+    if (minutes !== null) ov[day] = clamp(minutes, 0, 1440);
+    this.writeSettings({ overrides: Object.keys(ov).length ? JSON.stringify(ov) : null });
+  }
+
+  /* ---------------- il calendario ---------------- */
+
+  /** Fa il conto. Non scrive niente. */
+  compute(o: { onlyPainted?: boolean; free?: ReadonlySet<string> } = {}): PlanResult {
     const today = this.today();
-    const s = this.settings();
     return plan({
       today,
       nodes: this.nodes(),
@@ -603,8 +522,250 @@ export class PlanRepo {
       manual: this.manual(today),
       painted: this.painted(today),
       busy: this.busy(today, addDays(today, 402)),
-      settings: s,
-      root,
+      settings: this.settings(),
+      root: null,
+      ...o,
+    });
+  }
+
+  /** L'ultimo conto fatto, finché nel database non cambia niente: lo usano sia chi scrive sia chi disegna. */
+  private counted: { result: PlanResult; today: string; writes: number } | null = null;
+  /** After which change of the database, and on what day, the hours were last shared out. */
+  private shared: { today: string; writes: number } | null = null;
+  private writes(): number {
+    return Number(this.db.all<{ n: number }>('SELECT total_changes() AS n')[0]?.n ?? 0);
+  }
+  private count(): PlanResult {
+    const today = this.today();
+    const writes = this.writes();
+    const old = this.counted;
+    if (old && old.today === today && old.writes === writes) return old.result;
+    const result = this.compute({ onlyPainted: true });
+    this.counted = { result, today, writes };
+    return result;
+  }
+
+  /**
+   * Si evidenziano i giorni, le ore si dividono da sole: rifà il conto e scrive solo quello che cambia (pn_ridistribuisci). Si chiama
+   * dopo ogni modifica e quando si apre il calendario: ogni mattina quello che ieri non è stato fatto va sui giorni dopo.
+   * Dice se ha scritto qualcosa.
+   */
+  redistribute(): boolean {
+    const today = this.today();
+    const before = this.writes();
+    if (this.shared?.today === today && this.shared.writes === before) return false;
+    const goals = this.goals();
+    const painted = this.painted(today);
+    const now = this.db.all<{ p: string; d: string; k: BlockKind; m: number; s: string }>(
+      'SELECT project_uuid AS p, day AS d, kind AS k, minutes AS m, source AS s FROM plan_days WHERE day >= ?',
+      [today],
+    );
+    const key = (p: string, d: string, k: BlockKind) => `${d}|${p}|${k}`;
+    this.db.transaction(() => {
+      /* i blocchi del piano di prima, di progetti senza giorni evidenziati: i loro giorni si evidenziano, così non si perde niente */
+      const list = this.nodes();
+      const nodes = new Map(list.map((n) => [n.id, n]));
+      const add = new Map<string, Set<string>>();
+      for (const b of now) {
+        const g = goals.get(b.p);
+        if (b.s === 'manual' || b.k !== 'study' || !nodes.has(b.p)) continue;
+        if (g?.kind === 'daily' || g?.week || paintedFor(nodes, painted, b.p) !== null) continue;
+        let a: string | null = b.p;
+        for (let guard = 0; a !== null && nodes.has(a) && guard < 30; guard++) {
+          const s = add.get(a) ?? new Set<string>();
+          add.set(a, s.add(b.d));
+          a = nodes.get(a)!.parent;
+        }
+      }
+      if (add.size) this.mark([...add].map(([id, days]) => ({ id, add: [...days], remove: [] })));
+
+      const r = this.compute({ onlyPainted: true });
+      const fresh = new Map<string, { p: string; d: string; m: number }>();
+      for (const [d, per] of r.rows)
+        for (const [p, k] of per) if (k.study) fresh.set(key(p, d, 'study'), { p, d, m: k.study });
+      const kept = new Set<string>();
+      for (const b of now) {
+        const k = key(b.p, b.d, b.k);
+        const f = fresh.get(k);
+        if (b.s === 'manual' || (f && f.m === b.m)) kept.add(k);
+        else if (!f) this.dropBlock(b.p, b.d, b.k);
+      }
+      for (const [k, f] of fresh) if (!kept.has(k)) this.putBlock(f.p, f.d, 'study', f.m, 'auto');
+      this.counted = { result: r, today, writes: this.writes() };
+      this.shared = { today, writes: this.counted.writes };
+    });
+    return this.writes() !== before;
+  }
+
+  /** Tutto quello che serve a disegnare il calendario fra due giorni. Legge e basta: prima si chiama `redistribute`. */
+  calendar(from: string, to: string): CalData {
+    const today = this.today();
+    const result = this.count();
+    const settings = this.settings();
+    const source: CalSource = {
+      today,
+      nodes: this.nodes(),
+      goals: this.goals(),
+      done: this.done(),
+      painted: this.painted('0000-01-01'),
+      settings,
+      result,
+    };
+    const named = new Map(
+      this.db
+        .all<{ uuid: string; name: string; color: string | null }>(
+          'SELECT uuid, name, color FROM projects',
+        )
+        .map((p) => [p.uuid, { name: p.name, color: p.color || '#8E8E93' }]),
+    );
+    const nodes = calendarNodes(source);
+    const until = inkUntil(source, nodes);
+
+    const byDay = new Map<string, Map<string, number>>();
+    const yesterday: Block[] = [];
+    const y = addDays(today, -1);
+    const low = from < y ? from : y;
+    const high = to > addDays(today, 8) ? to : addDays(today, 8);
+    const full = new Map<string, number>();
+    for (const b of this.db.all<{ p: string; d: string; k: BlockKind; m: number; s: string }>(
+      'SELECT project_uuid AS p, day AS d, kind AS k, minutes AS m, source AS s FROM plan_days WHERE day BETWEEN ? AND ?',
+      [low, high],
+    )) {
+      if (b.d === y && b.k === 'study')
+        yesterday.push({ project: b.p, day: b.d, minutes: b.m, manual: b.s === 'manual' });
+      full.set(b.d, (full.get(b.d) ?? 0) + b.m);
+      const per = byDay.get(b.d) ?? new Map<string, number>();
+      byDay.set(b.d, per.set(b.p, (per.get(b.p) ?? 0) + b.m));
+    }
+    const done = new Map<string, Map<string, number>>();
+    for (const [p, per] of source.done)
+      for (const [d, m] of per)
+        if (d >= from && d <= to && m > 0)
+          done.set(d, (done.get(d) ?? new Map<string, number>()).set(p, m));
+    return {
+      today,
+      nodes: nodes.map((n) => ({ ...n, ...named.get(n.id)! })),
+      painted: source.painted,
+      plan: byDay,
+      done,
+      events: this.events(from, to),
+      busy: this.busy(from < today ? from : today, to > until.day ? to : until.day),
+      settings,
+      measured: settings.measured,
+      until: until.day,
+      untilChosen: until.chosen,
+      skipped: skippedYesterday(source, yesterday, full, this.busy(today, addDays(today, 8))),
+      todo: this.toDo(today),
+    };
+  }
+
+  /** «Evidenzia per me»: i giorni per chi non ci sta coi suoi (o non ne ha); `only` = un progetto con le sue parti. Non scrive niente. */
+  propose(only: string | null): Proposal {
+    const before = this.count();
+    const branch = only && before.nodes.has(only) ? new Set(subtree(before.nodes, only)) : null;
+    const free = new Set([...before.deficit.keys()].filter((id) => !branch || branch.has(id)));
+    const r = this.compute({ free });
+    const days = new Map<string, string[]>();
+    let total = 0;
+    let first: string | null = null;
+    let last: string | null = null;
+    for (const [d, per] of r.rows)
+      for (const [id, k] of per) {
+        if (!k.study || !free.has(id)) continue;
+        days.set(id, [...(days.get(id) ?? []), d]);
+        total += k.study;
+        if (first === null || d < first) first = d;
+        if (last === null || d > last) last = d;
+      }
+    const short = [...r.deficit]
+      .filter(([id, m]) => m >= 5 && (!branch || branch.has(id)))
+      .map(([id, m]) => ({ id, minutes: m, end: r.info.get(id)?.scad ?? null }))
+      .sort((a, b) => b.minutes - a.minutes);
+    return { days, total, first, last, short, missing: short.reduce((n, x) => n + x.minutes, 0) };
+  }
+
+  /** Evidenzia e cancella giorni (padri e figli li ha già messi chi chiama). Un giorno cancellato perde anche i suoi minuti. */
+  mark(changes: Mark[]): void {
+    const today = this.today();
+    const now = this.clockIso();
+    this.db.transaction(() => {
+      for (const c of changes) {
+        for (const day of c.add) {
+          const uuid = planPaintUuid(c.id, day);
+          if (!DAY_RE.test(day)) continue;
+          if (this.db.all('SELECT 1 FROM plan_paint WHERE uuid = ?', [uuid]).length) continue;
+          const row = { project_uuid: c.id, day };
+          upsertRow(this.db, 'plan_paint', { uuid, ...row });
+          enqueue(
+            this.db,
+            { table: 'plan_paint', uuid, op: 'upsert', isCreate: true, patch: row },
+            now,
+          );
+        }
+        for (const day of c.remove) {
+          const uuid = planPaintUuid(c.id, day);
+          if (this.db.all('SELECT 1 FROM plan_paint WHERE uuid = ?', [uuid]).length) {
+            deleteRow(this.db, 'plan_paint', uuid);
+            enqueue(this.db, { table: 'plan_paint', uuid, op: 'delete' }, now);
+          }
+          if (day < today) continue;
+          this.dropBlock(c.id, day, 'study');
+          this.dropBlock(c.id, day, 'review');
+        }
+      }
+    });
+  }
+
+  /** Le ore dei progetti, in minuti, tutte insieme (un padre e le sue parti). */
+  ink(list: { id: string; minutes: number }[]): void {
+    const today = this.today();
+    this.db.transaction(() => {
+      for (const { id, minutes } of list) {
+        const m = clamp(minutes, 0, 600000);
+        const old = this.goalRow(id);
+        if (!old) {
+          if (m > 0) this.writeGoal(id, { minutes: m, since: today });
+          continue;
+        }
+        if (old.kind === 'daily') {
+          // si ripeteva e basta: ora ha anche le sue ore, e continua a ripetersi
+          if (m <= 0) continue;
+          const week = weekOf(toGoal(old));
+          this.writeGoal(id, {
+            active: true,
+            kind: 'plain',
+            minutes: m,
+            deadline: null,
+            since: today,
+            ...(week ? { week_minutes: week.join(','), repeat_until: old.deadline } : {}),
+          });
+          continue;
+        }
+        this.writeGoal(id, {
+          active: true,
+          minutes: m,
+          since: old.minutes === 0 || !old.since ? today : old.since,
+          items: null,
+          unit_minutes: null,
+          ...(old.kind === 'count' ? { kind: 'plain' as GoalKind } : {}),
+        });
+      }
+    });
+  }
+
+  /** Cosa viene prima. */
+  priority(projectUuid: string, prio: Priority): void {
+    this.db.transaction(() => this.writeGoal(projectUuid, { priority: prio }));
+  }
+
+  /** I minuti di un progetto in un giorno, a mano; null = torna a farli il conto. */
+  dayMinutes(projectUuid: string, day: string, minutes: number | null): void {
+    if (!DAY_RE.test(day)) return;
+    const m = minutes === null ? 0 : clamp(minutes, 0, 1440);
+    this.db.transaction(() => {
+      this.dropBlock(projectUuid, day, 'review');
+      if (m > 0) this.putBlock(projectUuid, day, 'study', m, 'manual');
+      else this.dropBlock(projectUuid, day, 'study');
     });
   }
 
@@ -760,128 +921,7 @@ export class PlanRepo {
     return subtree(nodes, projectUuid).filter((x) => x !== projectUuid);
   }
 
-  /**
-   * Le ore di un progetto divise fra i figli (split_save). La matematica dei cursori la fa la schermata; qui si ricontrolla che
-   * la somma torni: la differenza va sul figlio più grande non bloccato.
-   */
-  saveSplit(projectUuid: string, total: number, items: SplitItem[]): SplitItem[] {
-    const kids = new Set(this.nodes().find((n) => n.id === projectUuid)?.kids ?? []);
-    const rows = new Map<string, { m: number; l: boolean }>();
-    for (const it of items)
-      if (kids.has(it.uuid)) rows.set(it.uuid, { m: clamp(it.minutes, 0, 600000), l: it.locked });
-    if (!rows.size) return [];
-    const tot = clamp(total, 0, 600000);
-    let sum = 0;
-    for (const r of rows.values()) sum += r.m;
-    const diff = tot - sum;
-    if (diff !== 0) {
-      let best: string | null = null;
-      for (const [id, r] of rows) if (!r.l && (best === null || r.m > rows.get(best)!.m)) best = id;
-      if (best === null) best = rows.keys().next().value ?? null;
-      if (best !== null) rows.get(best)!.m = Math.max(0, rows.get(best)!.m + diff);
-    }
-    const parent = this.goalRow(projectUuid);
-    const kind = parent ? asKind(parent.kind) : 'plain';
-    const priority = parent ? asPriority(parent.priority) : 'should';
-    const today = this.today();
-    this.db.transaction(() => {
-      this.writeGoal(projectUuid, {
-        active: true,
-        minutes: tot,
-        kind: parent ? kind : 'plain',
-        priority: parent ? priority : 'should',
-        since: parent?.since ?? today,
-      });
-      for (const [id, r] of rows) {
-        const c = this.goalRow(id);
-        this.writeGoal(id, {
-          active: true,
-          minutes: r.m,
-          locked: r.l,
-          kind: c ? asKind(c.kind) : kind,
-          priority: c ? asPriority(c.priority) : priority,
-          since: c?.since ?? today,
-        });
-      }
-    });
-    return [...rows].map(([uuid, r]) => ({ uuid, minutes: r.m, locked: r.l }));
-  }
-
-  /** I figli (non completati) di un progetto, con tempo e lucchetto del loro obiettivo. */
-  kidRows(projectUuid: string): SplitRow[] {
-    const nodes = new Map(this.nodes().map((n) => [n.id, n]));
-    const goals = this.goals();
-    return (nodes.get(projectUuid)?.kids ?? [])
-      .filter((k) => nodes.get(k)?.status !== 'completed')
-      .map((k) => ({
-        uuid: k,
-        minutes: goals.get(k)?.minutes ?? 0,
-        locked: goals.get(k)?.locked ?? false,
-      }));
-  }
-
-  /**
-   * Il totale di un progetto è cambiato: i figli si adeguano in proporzione (quelli con lucchetto no); se non avevano ancora
-   * ore si parte da parti uguali. Lo stesso vale, a cascata, per i loro figli (resplit del sito).
-   */
-  resplit(projectUuid: string, total: number): void {
-    const kids = this.kidRows(projectUuid);
-    if (!kids.length || total <= 0) return;
-    const start =
-      kids.reduce((a, r) => a + r.minutes, 0) === 0
-        ? kids.map((r) => (r.locked ? r : { ...r, minutes: 1 }))
-        : kids;
-    const rows = rescale(start, total);
-    const before = new Map(kids.map((r) => [r.uuid, r.minutes]));
-    const saved = this.saveSplit(projectUuid, total, rows);
-    for (const r of saved) if (r.minutes !== before.get(r.uuid)) this.resplit(r.uuid, r.minutes);
-  }
-
-  /* ---------------- evidenziatore e blocchi ---------------- */
-
-  /** L'evidenziatore: aggiungi giorni, toglili, o svuota tutto. Ritorna quanti giorni restano evidenziati. */
-  paint(projectUuid: string, mode: 'add' | 'remove' | 'clear', days: string[] = []): number {
-    const list = [...new Set(days.filter((d) => DAY_RE.test(d)))].slice(0, 400);
-    const now = this.clockIso();
-    this.db.transaction(() => {
-      if (mode === 'clear') {
-        for (const r of this.db.all<{ uuid: string }>(
-          'SELECT uuid FROM plan_paint WHERE project_uuid = ?',
-          [projectUuid],
-        )) {
-          deleteRow(this.db, 'plan_paint', r.uuid);
-          enqueue(this.db, { table: 'plan_paint', uuid: r.uuid, op: 'delete' }, now);
-        }
-        return;
-      }
-      for (const day of list) {
-        const uuid = planPaintUuid(projectUuid, day);
-        const has = this.db.all('SELECT 1 FROM plan_paint WHERE uuid = ?', [uuid]).length > 0;
-        if (mode === 'add' && !has) {
-          upsertRow(this.db, 'plan_paint', { uuid, project_uuid: projectUuid, day });
-          enqueue(
-            this.db,
-            {
-              table: 'plan_paint',
-              uuid,
-              op: 'upsert',
-              isCreate: true,
-              patch: { project_uuid: projectUuid, day },
-            },
-            now,
-          );
-        } else if (mode === 'remove' && has) {
-          deleteRow(this.db, 'plan_paint', uuid);
-          enqueue(this.db, { table: 'plan_paint', uuid, op: 'delete' }, now);
-        }
-      }
-    });
-    return (
-      this.db.all<{ n: number }>('SELECT COUNT(*) AS n FROM plan_paint WHERE project_uuid = ?', [
-        projectUuid,
-      ])[0]?.n ?? 0
-    );
-  }
+  /* ---------------- blocchi ---------------- */
 
   private putBlock(
     projectUuid: string,
@@ -934,17 +974,6 @@ export class PlanRepo {
     enqueue(this.db, { table: 'plan_days', uuid, op: 'delete' }, this.clockIso());
   }
 
-  /** Un blocco di studio messo (o tolto, con 0 minuti) a mano. */
-  setDay(projectUuid: string, day: string, minutes: number): boolean {
-    if (!DAY_RE.test(day)) return false;
-    const m = clamp(minutes, 0, 1440);
-    this.db.transaction(() => {
-      if (m <= 0) this.dropBlock(projectUuid, day, 'study');
-      else this.putBlock(projectUuid, day, 'study', m, 'manual');
-    });
-    return true;
-  }
-
   /** The minutes chosen for a block of today: they are all of them, so its review goes; 0 takes it off. */
   setToday(projectUuid: string, minutes: number): void {
     const today = this.today();
@@ -956,297 +985,7 @@ export class PlanRepo {
     });
   }
 
-  /* ---------------- pianifica per me ---------------- */
-
-  /**
-   * Anteprima o applica. Applicando si cancella solo il piano AUTOMATICO futuro dei progetti in gioco (i blocchi messi a mano
-   * restano) e si scrive quello nuovo; i blocchi uguali a prima non si toccano, così la coda resta corta.
-   */
-  autoplan(root: string | null, apply: boolean): AutoplanSummary {
-    const today = this.today();
-    const res = this.compute(root);
-    const sum = summarize(res);
-    if (apply) {
-      const nodes = new Map(res.nodes);
-      const scope = new Set(root ? subtree(nodes, root) : [...nodes.keys()]);
-      this.db.transaction(() => {
-        const keep = new Set<string>();
-        for (const [day, per] of res.rows)
-          for (const [id, kinds] of per)
-            for (const kind of ['study', 'review'] as BlockKind[]) {
-              const m = kinds[kind] ?? 0;
-              if (m > 0) keep.add(planDayUuid(id, day, kind));
-            }
-        const old = this.db.all<{ uuid: string; p: string; d: string; k: BlockKind; s: string }>(
-          'SELECT uuid, project_uuid AS p, day AS d, kind AS k, source AS s FROM plan_days WHERE day >= ?',
-          [today],
-        );
-        for (const r of old)
-          if (r.s === 'auto' && scope.has(r.p) && !keep.has(r.uuid)) this.dropBlock(r.p, r.d, r.k);
-        for (const [day, per] of res.rows)
-          for (const [id, kinds] of per)
-            for (const kind of ['study', 'review'] as BlockKind[]) {
-              const m = kinds[kind] ?? 0;
-              if (m <= 0) continue;
-              const cur = old.find((r) => r.p === id && r.d === day && r.k === kind);
-              if (cur?.s === 'manual') continue;
-              this.putBlock(id, day, kind, Math.min(1440, m), 'auto');
-            }
-      });
-    }
-    return { applied: apply, ...sum };
-  }
-
-  /* ---------------- il tuo tempo ---------------- */
-
-  saveSettings(s: StoredSettings): void {
-    const uuid = perUserUuid('plan_settings', this.userId);
-    const now = this.clockIso();
-    const ov: Record<string, number> = {};
-    for (const [d, m] of Object.entries(s.overrides)) if (DAY_RE.test(d)) ov[d] = clamp(m, 0, 1440);
-    const fields = {
-      weekday_min: s.weekdayMin === null ? null : clamp(s.weekdayMin, 0, 1440),
-      weekend_min: s.weekendMin === null ? null : clamp(s.weekendMin, 0, 1440),
-      rest_dow: clamp(s.restDow, 0, 7),
-      buffer_days: clamp(s.bufferDays, 0, 14),
-      floor_min: clamp(s.floorMin, 5, 120),
-      max_subjects: clamp(s.maxSubjects, 1, 8),
-      reviews: s.reviews,
-      overrides: Object.keys(ov).length ? JSON.stringify(ov) : null,
-    };
-    const exists = this.db.all('SELECT 1 FROM plan_settings WHERE uuid = ?', [uuid]).length > 0;
-    this.db.transaction(() => {
-      if (exists) patchRow(this.db, 'plan_settings', uuid, { ...fields, updated_at: now });
-      else upsertRow(this.db, 'plan_settings', { uuid, ...fields, updated_at: now });
-      enqueue(
-        this.db,
-        { table: 'plan_settings', uuid, op: 'upsert', isCreate: !exists, patch: fields },
-        now,
-      );
-    });
-  }
-
-  /** Le ore libere di UN giorno (o «torna al normale» con null). */
-  setDayCapacity(day: string, minutes: number | null): void {
-    if (!DAY_RE.test(day)) return;
-    const s = this.storedSettings();
-    const overrides = { ...s.overrides };
-    if (minutes === null) delete overrides[day];
-    else overrides[day] = clamp(minutes, 0, 1440);
-    this.saveSettings({ ...s, overrides });
-  }
-
-  /* ---------------- vecchio piano ---------------- */
-
-  /** Quanti argomenti hanno ancora pomodori stimati del vecchio piano e nessun tempo nel nuovo. */
-  oldEstimateCount(): number {
-    const g = this.goals();
-    return this.db
-      .all<{ uuid: string }>(
-        "SELECT uuid FROM projects WHERE study_pomodori_stimati > 0 AND status <> 'completed'",
-      )
-      .filter((r) => !(g.get(r.uuid)?.minutes ?? 0)).length;
-  }
-
-  /** I pomodori stimati del vecchio piano diventano minuti (una volta sola per progetto). Ritorna quanti. */
-  importOld(pomodoroMinutes: number): number {
-    const dur = clamp(pomodoroMinutes, 5, 120);
-    const g = this.goals();
-    const today = this.today();
-    const rows = this.db.all<{
-      uuid: string;
-      s: number;
-      a: string | null;
-      b: string | null;
-    }>(
-      "SELECT uuid, study_pomodori_stimati AS s, study_start AS a, study_end AS b FROM projects WHERE study_pomodori_stimati > 0 AND status <> 'completed'",
-    );
-    let n = 0;
-    this.db.transaction(() => {
-      for (const r of rows) {
-        if (g.get(r.uuid)?.minutes) continue;
-        const old = this.goalRow(r.uuid);
-        this.writeGoal(r.uuid, {
-          active: true,
-          minutes: clamp(r.s * dur, 0, 600000),
-          kind: 'plain',
-          priority: 'should',
-          start_date: r.a,
-          deadline: r.b,
-          since: old?.since ?? today,
-        });
-        n++;
-      }
-    });
-    return n;
-  }
-
-  /* ---------------- modelli ---------------- */
-
-  templates(): Template[] {
-    return this.db.all<Template>(
-      'SELECT uuid, name FROM plan_templates ORDER BY created_at DESC, uuid DESC LIMIT 30',
-    );
-  }
-
-  private pathsOf(projectUuid: string): Map<string, string> {
-    const names = new Map(
-      this.db
-        .all<{ uuid: string; name: string }>('SELECT uuid, name FROM projects')
-        .map((r) => [r.uuid, r.name]),
-    );
-    const nodes = new Map(this.nodes().map((n) => [n.id, n]));
-    const out = new Map<string, string>();
-    const visit = (id: string, path: string | null, guard: number): void => {
-      if (guard > 40) return;
-      const pp = path === null ? (names.get(id) ?? '') : `${path} / ${names.get(id) ?? ''}`;
-      out.set(id, pp);
-      for (const k of nodes.get(id)?.kids ?? []) visit(k, pp, guard + 1);
-    };
-    visit(projectUuid, null, 0);
-    return out;
-  }
-
-  /** Salva la forma del piano di un progetto (tempo, tipo, priorità per NOME). Ritorna quante voci. */
-  saveTemplate(projectUuid: string, name: string): number {
-    const nome = name.trim().slice(0, 80);
-    if (!nome) return -1;
-    const goals = this.goals();
-    const items: TemplateItem[] = [];
-    for (const [id, path] of this.pathsOf(projectUuid)) {
-      const o = goals.get(id);
-      if (o && o.minutes > 0)
-        items.push({
-          path,
-          minutes: o.minutes,
-          kind: o.kind,
-          priority: o.priority,
-          locked: o.locked,
-        });
-    }
-    const uuid = this.newId();
-    const now = this.clockIso();
-    const body = JSON.stringify(items);
-    this.db.transaction(() => {
-      upsertRow(this.db, 'plan_templates', {
-        uuid,
-        name: nome,
-        body,
-        created_at: now,
-        updated_at: now,
-      });
-      enqueue(
-        this.db,
-        {
-          table: 'plan_templates',
-          uuid,
-          op: 'upsert',
-          isCreate: true,
-          patch: { name: nome, body },
-        },
-        now,
-      );
-    });
-    return items.length;
-  }
-
-  /** Applica un modello a un progetto: il primo livello si abbina per posizione, il resto per nome. Ritorna quante voci. */
-  applyTemplate(templateUuid: string, projectUuid: string): number {
-    const t = this.db.all<{ body: string }>('SELECT body FROM plan_templates WHERE uuid = ?', [
-      templateUuid,
-    ])[0];
-    if (!t) return -1;
-    let items: unknown;
-    try {
-      items = JSON.parse(t.body);
-    } catch {
-      return -1;
-    }
-    if (!Array.isArray(items)) return -1;
-    const paths = this.pathsOf(projectUuid);
-    const byPath = new Map<string, string>();
-    for (const [id, p] of paths) byPath.set(p, id);
-    const rootName = paths.get(projectUuid) ?? '';
-    const today = this.today();
-    let n = 0;
-    this.db.transaction(() => {
-      for (const v of items as Partial<TemplateItem>[]) {
-        if (!v || typeof v.path !== 'string') continue;
-        const parts = v.path.split(' / ');
-        const key = parts.length > 1 ? `${rootName} / ${parts.slice(1).join(' / ')}` : rootName;
-        const id = byPath.get(key);
-        if (!id) continue;
-        const old = this.goalRow(id);
-        this.writeGoal(id, {
-          active: true,
-          minutes: clamp(Number(v.minutes ?? 0), 0, 600000),
-          locked: !!v.locked,
-          kind: asKind(String(v.kind ?? 'plain')),
-          priority: asPriority(String(v.priority ?? 'should')),
-          since: old?.since ?? today,
-        });
-        n++;
-      }
-    });
-    return n;
-  }
-
-  removeTemplate(templateUuid: string): void {
-    if (!this.db.all('SELECT 1 FROM plan_templates WHERE uuid = ?', [templateUuid]).length) return;
-    this.db.transaction(() => {
-      deleteRow(this.db, 'plan_templates', templateUuid);
-      enqueue(
-        this.db,
-        { table: 'plan_templates', uuid: templateUuid, op: 'delete' },
-        this.clockIso(),
-      );
-    });
-  }
-
   /* ---------------- ieri e oggi ---------------- */
-
-  /**
-   * «L'ho già fatto» per un'attività «ogni giorno»: nasce una sessione a mano di oggi, lunga quanto il suo obiettivo,
-   * che da lì vale come ogni altro pomodoro. Ritorna i minuti, o null se non è un'attività «ogni giorno» attiva.
-   */
-  dailyLog(projectUuid: string, start: string): number | null {
-    if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(start)) return null;
-    const g = this.goalRow(projectUuid);
-    const day = this.today();
-    const min = g ? minutesOn(toGoal(g), day) : 0;
-    if (min <= 0) return null;
-    const begin = `${day} ${start}:00`;
-    const startMs = new Date(
-      Number(day.slice(0, 4)),
-      Number(day.slice(5, 7)) - 1,
-      Number(day.slice(8, 10)),
-      Number(start.slice(0, 2)),
-      Number(start.slice(3, 5)),
-    ).getTime();
-    const e = new Date(startMs + min * 60000);
-    const end = `${localDay(e)} ${pad(e.getHours())}:${pad(e.getMinutes())}:00`;
-    const uuid = this.newId();
-    const row = {
-      mode: 0,
-      start_time: begin,
-      end_time: end,
-      duration_seconds: min * 60,
-      planned_duration_min: Math.min(600, min),
-      status: 'archiviato',
-      project_uuid: projectUuid,
-      is_manual: 1,
-    };
-    const now = this.clockIso();
-    this.db.transaction(() => {
-      upsertRow(this.db, 'pomodoro_sessions', { uuid, resume_time: null, updated_at: now, ...row });
-      enqueue(
-        this.db,
-        { table: 'pomodoro_sessions', uuid, op: 'upsert', isCreate: true, patch: row },
-        now,
-      );
-    });
-    return min;
-  }
 
   /**
    * Ieri non è andata (skip_fix): ieri si riduce a ciò che è stato fatto davvero; con `move` il resto va nel giorno scelto
@@ -1283,21 +1022,4 @@ export class PlanRepo {
       }
     });
   }
-
-  /* ---------------- accessori per le schermate ---------------- */
-
-  /** Minuti fatti da un progetto e da tutto il suo ramo, dalla data `since` in poi. */
-  doneInBranch(projectUuid: string, since: string | null, done = this.done()): number {
-    const nodes = new Map(this.nodes().map((n) => [n.id, n]));
-    let tot = 0;
-    for (const id of subtree(nodes, projectUuid))
-      for (const [d, m] of done.get(id) ?? []) if (since === null || d >= since) tot += m;
-    return tot;
-  }
-
-  rootOf(projectUuid: string): string {
-    return rootOf(new Map(this.nodes().map((n) => [n.id, n])), projectUuid);
-  }
 }
-
-export { addDays, diffDays, dow };

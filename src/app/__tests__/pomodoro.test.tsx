@@ -682,7 +682,7 @@ describe('Pomodoro screen', () => {
     expect(screen.getByTestId('todo-title')).toHaveTextContent('Go on with');
     expect(screen.getByLabelText('Start LeetCode, 50m')).toBeTruthy();
     plan.saveRepeat(listening, Array(7).fill(20), null, null);
-    plan.setDay(notes, today, 40);
+    plan.dayMinutes(notes, today, 40);
     session('s2', listening, today, 8);
     mockVersion += 1;
     await again(view);

@@ -8,7 +8,7 @@ export interface ScrollBridge {
   /** di quanto ha scorso la pagina adesso */
   offset: () => number;
   /** scorri fino a questo punto */
-  scrollTo: (y: number) => void;
+  scrollTo: (y: number, animated?: boolean) => void;
   /** la pagina non deve scorrere (c'è una riga in mano) o può di nuovo */
   lock: (on: boolean) => void;
 }

@@ -4,7 +4,8 @@ import { nextBatch } from '@/core/sync/outbox';
 import { planDayUuid, planGoalUuid, planPaintUuid } from '@/core/sync/uuid5';
 import { ProjectsRepo } from '@/features/projects/repo';
 
-import { PlanRepo, summarize } from '../repo';
+import { PlanRepo } from '../repo';
+import { NO_TIMES } from '../time';
 
 const TODAY = new Date(2030, 2, 4, 10, 0, 0); // lunedì 4 marzo 2030
 
@@ -23,6 +24,13 @@ function setup() {
   );
   return { db, projects, repo };
 }
+
+const blocks = (db: ReturnType<typeof memoryDb>) =>
+  db
+    .all<{ d: string; p: string; m: number; s: string }>(
+      'SELECT day AS d, project_uuid AS p, minutes AS m, source AS s FROM plan_days ORDER BY day, project_uuid',
+    )
+    .map((b) => [b.d, b.p, b.m, b.s]);
 
 const mutations = (db: ReturnType<typeof memoryDb>) => nextBatch(db, 1000);
 
@@ -133,150 +141,130 @@ describe('PlanRepo goals', () => {
     expect(mutations(db).filter((x) => x.table === 'plan_goals')).toHaveLength(0);
   });
 
-  test('saveSplit fixes the sum on the biggest unlocked child', () => {
-    const { projects, repo } = setup();
-    const p = projects.create({ name: 'Fisica' })!;
-    const a = projects.create({ name: 'a', parent: p })!;
-    const b = projects.create({ name: 'b', parent: p })!;
-    const out = repo.saveSplit(p, 100, [
-      { uuid: a, minutes: 30, locked: true },
-      { uuid: b, minutes: 50, locked: false },
+  test('the ink of many projects at once: new hours start today, «every day» keeps repeating', () => {
+    const { db, projects, repo } = setup();
+    const a = projects.create({ name: 'Reti' })!;
+    const b = projects.create({ name: 'English' })!;
+    const c = projects.create({ name: 'Empty' })!;
+    const d = projects.create({ name: 'LeetCode' })!;
+    repo.saveGoal(b, { kind: 'daily', minutes: 30, deadline: '2030-05-01' });
+    repo.saveGoal(d, { kind: 'count', items: 50, unitMinutes: 30 });
+    repo.ink([
+      { id: a, minutes: 600 },
+      { id: b, minutes: 1200 },
+      { id: c, minutes: 0 },
+      { id: d, minutes: 900 },
     ]);
-    expect(out.find((x) => x.uuid === b)!.minutes).toBe(70);
-    expect(repo.goals().get(p)!.minutes).toBe(100);
-    expect(repo.goals().get(a)).toMatchObject({ minutes: 30, locked: true });
-    expect(repo.goals().get(b)).toMatchObject({ minutes: 70, locked: false });
-  });
-
-  test('saveSplit ignores items that are not children', () => {
-    const { projects, repo } = setup();
-    const p = projects.create({ name: 'P' })!;
-    const other = projects.create({ name: 'Other' })!;
-    expect(repo.saveSplit(p, 100, [{ uuid: other, minutes: 100, locked: false }])).toEqual([]);
-  });
-
-  test('resplit shares a new total among the children and goes down the tree', () => {
-    const { projects, repo } = setup();
-    const p = projects.create({ name: 'Corso' })!;
-    const a = projects.create({ name: 'a', parent: p })!;
-    const b = projects.create({ name: 'b', parent: p })!;
-    const a1 = projects.create({ name: 'a1', parent: a })!;
-    const a2 = projects.create({ name: 'a2', parent: a })!;
-    repo.saveGoal(p, { minutes: 600 });
-    repo.resplit(p, 600);
     const g = repo.goals();
-    expect(g.get(a)!.minutes + g.get(b)!.minutes).toBe(600);
-    expect(g.get(a)!.minutes).toBe(300);
-    expect(g.get(a1)!.minutes + g.get(a2)!.minutes).toBe(300);
-    // un figlio bloccato non si tocca
-    repo.saveSplit(p, 600, [
-      { uuid: a, minutes: 100, locked: true },
-      { uuid: b, minutes: 500, locked: false },
-    ]);
-    repo.resplit(p, 800);
-    expect(repo.goals().get(a)!.minutes).toBe(100);
-    expect(repo.goals().get(b)!.minutes).toBe(700);
+    expect(g.get(a)).toMatchObject({ minutes: 600, kind: 'plain', since: '2030-03-04' });
+    expect(g.get(b)).toMatchObject({
+      minutes: 1200,
+      kind: 'plain',
+      deadline: null,
+      week: Array(7).fill(30),
+      until: '2030-05-01',
+    });
+    expect(g.has(c)).toBe(false);
+    expect(g.get(d)).toMatchObject({ minutes: 900, kind: 'plain' });
+    // the day from which the hours count stays, unless there were none
+    db.run('UPDATE plan_goals SET since = ? WHERE project_uuid = ?', ['2030-01-01', a]);
+    repo.ink([{ id: a, minutes: 660 }]);
+    expect(repo.goals().get(a)!.since).toBe('2030-01-01');
+    repo.ink([{ id: a, minutes: 0 }]);
+    repo.ink([{ id: a, minutes: 60 }]);
+    expect(repo.goals().get(a)!.since).toBe('2030-03-04');
+    repo.priority(a, 'must');
+    expect(repo.goals().get(a)!.priority).toBe('must');
   });
 });
 
-describe('PlanRepo painting and blocks', () => {
-  test('paint add / remove / clear use the UUIDv5 of project and day', () => {
+describe('PlanRepo highlighted days and minutes', () => {
+  test('mark adds and takes away days, each with the UUIDv5 of project and day', () => {
     const { db, projects, repo } = setup();
     const p = projects.create({ name: 'A' })!;
-    expect(repo.paint(p, 'add', ['2030-03-05', '2030-03-06', '2030-03-05', 'boh'])).toBe(2);
+    repo.mark([{ id: p, add: ['2030-03-05', '2030-03-06', 'boh'], remove: [] }]);
     expect(repo.painted('2030-03-01').get(p)).toEqual(new Set(['2030-03-05', '2030-03-06']));
     const m = mutations(db).filter((x) => x.table === 'plan_paint');
     expect(m.map((x) => x.uuid).sort()).toEqual(
       [planPaintUuid(p, '2030-03-05'), planPaintUuid(p, '2030-03-06')].sort(),
     );
-    expect(repo.paint(p, 'remove', ['2030-03-05'])).toBe(1);
-    expect(repo.paint(p, 'clear')).toBe(0);
-    expect(repo.painted('2030-03-01').size).toBe(0);
-  });
-
-  test('painting a day twice does not queue twice', () => {
-    const { db, projects, repo } = setup();
-    const p = projects.create({ name: 'A' })!;
-    repo.paint(p, 'add', ['2030-03-05']);
-    mutations(db);
-    repo.paint(p, 'add', ['2030-03-05']);
+    // a day already there is not sent again
+    repo.mark([{ id: p, add: ['2030-03-05'], remove: ['2030-03-09'] }]);
     expect(mutations(db)).toHaveLength(0);
+    // a day taken away loses its minutes too
+    repo.dayMinutes(p, '2030-03-05', 45);
+    repo.mark([{ id: p, add: [], remove: ['2030-03-05'] }]);
+    expect(repo.painted('2030-03-01').get(p)).toEqual(new Set(['2030-03-06']));
+    expect(blocks(db)).toEqual([]);
   });
 
-  test('setDay writes a manual block and 0 removes it', () => {
+  test('the minutes of a day by hand; null gives them back to the plan', () => {
     const { db, projects, repo } = setup();
     const p = projects.create({ name: 'A' })!;
-    expect(repo.setDay(p, '2030-03-06', 45)).toBe(true);
-    expect(repo.blocks('2030-03-06', '2030-03-06')).toEqual([
-      { project: p, day: '2030-03-06', kind: 'study', minutes: 45, source: 'manual' },
-    ]);
-    const m = mutations(db).filter((x) => x.table === 'plan_days');
-    expect(m[0].uuid).toBe(planDayUuid(p, '2030-03-06', 'study'));
-    repo.setDay(p, '2030-03-06', 0);
-    expect(repo.blocks('2030-03-06', '2030-03-06')).toEqual([]);
-    expect(repo.setDay(p, 'boh', 10)).toBe(false);
+    repo.dayMinutes(p, '2030-03-06', 45);
+    expect(blocks(db)).toEqual([['2030-03-06', p, 45, 'manual']]);
+    expect(mutations(db).find((x) => x.table === 'plan_days')!.uuid).toBe(
+      planDayUuid(p, '2030-03-06', 'study'),
+    );
+    repo.dayMinutes(p, 'boh', 10);
+    repo.dayMinutes(p, '2030-03-06', null);
+    expect(blocks(db)).toEqual([]);
   });
 });
 
-describe('PlanRepo autoplan', () => {
-  test('preview writes nothing, apply writes auto blocks and keeps manual ones', () => {
+describe('PlanRepo sharing the hours', () => {
+  const twoHours = { ...NO_TIMES, a: Array<number>(7).fill(120) };
+
+  test('highlighting is enough: the hours go among the days, and only what changes is written', () => {
     const { db, projects, repo } = setup();
     const p = projects.create({ name: 'Esame' })!;
-    repo.saveSettings({
-      weekdayMin: 120,
-      weekendMin: 120,
-      restDow: 0,
-      bufferDays: 0,
-      floorMin: 15,
-      maxSubjects: 3,
-      reviews: false,
-      overrides: {},
-    });
-    repo.saveGoal(p, { minutes: 600, kind: 'exam', deadline: '2030-03-14' });
-    repo.setDay(p, '2030-03-05', 60);
-    const preview = repo.autoplan(null, false);
-    expect(preview.applied).toBe(false);
-    expect(preview.fits).toBe(true);
-    expect(preview.totalMin).toBe(540);
-    expect(repo.blocks('2030-03-04', '2030-03-20')).toHaveLength(1);
+    repo.saveTimes(twoHours);
+    repo.ink([{ id: p, minutes: 240 }]);
+    expect(repo.redistribute()).toBe(false);
+    expect(blocks(db)).toEqual([]);
 
-    const done = repo.autoplan(null, true);
-    expect(done.applied).toBe(true);
-    const blocks = repo.blocks('2030-03-04', '2030-03-20');
-    const study = blocks.filter((b) => b.kind === 'study');
-    expect(study.find((b) => b.day === '2030-03-05')).toMatchObject({
-      minutes: 60,
-      source: 'manual',
-    });
-    // come sul sito: dove c'è già un blocco a mano, quello vince e la parte automatica dello stesso giorno non si scrive
-    expect(study.reduce((a, b) => a + b.minutes, 0)).toBe(545);
-    expect(blocks.every((b) => b.day < '2030-03-14')).toBe(true);
+    repo.mark([{ id: p, add: ['2030-03-05', '2030-03-06', '2030-03-07'], remove: [] }]);
+    // looking at the calendar first does not mean the hours are shared
+    repo.calendar('2030-03-01', '2030-04-01');
+    expect(repo.redistribute()).toBe(true);
+    const first = blocks(db);
+    expect(first.map((b) => b[0])).toEqual(['2030-03-05', '2030-03-06', '2030-03-07']);
+    expect(first.reduce((n, b) => n + Number(b[2]), 0)).toBe(240);
+    expect(first.every((b) => b[3] === 'auto')).toBe(true);
 
-    // applicare di nuovo lo stesso piano non cambia niente
+    // nothing changed: nothing written, nothing to send
     mutations(db);
-    repo.autoplan(null, true);
-    expect(mutations(db).filter((x) => x.table === 'plan_days')).toHaveLength(0);
+    expect(repo.redistribute()).toBe(false);
+    expect(mutations(db)).toEqual([]);
+
+    // a day by hand is not touched: the others share the rest
+    repo.dayMinutes(p, '2030-03-06', 30);
+    repo.redistribute();
+    const then = blocks(db);
+    expect(then.find((b) => b[0] === '2030-03-06')).toEqual(['2030-03-06', p, 30, 'manual']);
+    expect(then.reduce((n, b) => n + Number(b[2]), 0)).toBe(240);
   });
 
-  test('summarize adds up weeks and missing time', () => {
-    const { projects, repo } = setup();
-    const p = projects.create({ name: 'Esame' })!;
-    repo.saveSettings({
-      weekdayMin: 60,
-      weekendMin: 0,
-      restDow: 0,
-      bufferDays: 0,
-      floorMin: 15,
-      maxSubjects: 3,
-      reviews: false,
-      overrides: {},
-    });
-    repo.saveGoal(p, { minutes: 1000, kind: 'exam', deadline: '2030-03-08' });
-    const s = summarize(repo.compute(null));
-    expect(s.fits).toBe(false);
-    expect(s.missingMin).toBeGreaterThan(0);
-    expect(s.warnings[0].project).toBe(p);
-    expect(Object.keys(s.weeks)).toEqual(['2030-03-04']);
+  test('«for me» proposes the days and writes nothing', () => {
+    const { db, projects, repo } = setup();
+    const p = projects.create({ name: 'Esame', due_date: '2030-03-14' } as never)!;
+    db.run('UPDATE projects SET due_date = ? WHERE uuid = ?', ['2030-03-14', p]);
+    repo.saveTimes(twoHours);
+    repo.ink([{ id: p, minutes: 600 }]);
+    repo.redistribute();
+    mutations(db);
+    const all = repo.propose(null);
+    expect(all.total).toBe(600);
+    expect(all.missing).toBe(0);
+    expect(all.last! < '2030-03-14').toBe(true);
+    expect(all.days.get(p)!.length).toBeGreaterThanOrEqual(5);
+    expect(blocks(db)).toEqual([]);
+    expect(mutations(db)).toEqual([]);
+    // too much for the time there is: it says how much is short
+    repo.ink([{ id: p, minutes: 6000 }]);
+    const short = repo.propose(p);
+    expect(short.missing).toBe(6000 - short.total);
+    expect(short.short).toEqual([{ id: p, minutes: short.missing, end: '2030-03-14' }]);
   });
 });
 
@@ -295,32 +283,19 @@ describe('PlanRepo settings and measured pace', () => {
     expect(repo.settings().weekdayEff).toBe(120);
   });
 
-  test('a chosen value beats the measured one; day overrides are kept', () => {
-    const { repo } = setup();
-    repo.saveSettings({
-      weekdayMin: 200,
-      weekendMin: null,
-      restDow: 7,
-      bufferDays: 2,
-      floorMin: 20,
-      maxSubjects: 2,
-      reviews: true,
-      overrides: {},
-    });
-    repo.setDayCapacity('2030-03-09', 30);
+  test('the times of the week and the free hours of one day are kept', () => {
+    const { db, repo } = setup();
+    repo.saveTimes({ ...NO_TIMES, a: [60, 60, 60, 60, 60, 180, 0] });
+    repo.saveFree('2030-03-09', 30);
+    repo.saveFree('boh', 10);
     const s = repo.settings();
-    expect(s).toMatchObject({
-      weekdayEff: 200,
-      weekendEff: 120,
-      restDow: 7,
-      bufferDays: 2,
-      floorMin: 20,
-      maxSubjects: 2,
-      reviews: true,
-    });
+    expect(s.times.a).toEqual([60, 60, 60, 60, 60, 180, 0]);
     expect(s.overrides).toEqual({ '2030-03-09': 30 });
-    repo.setDayCapacity('2030-03-09', null);
+    const m = mutations(db).filter((x) => x.table === 'plan_settings');
+    expect(new Set(m.map((x) => x.uuid)).size).toBe(1);
+    repo.saveFree('2030-03-09', null);
     expect(repo.settings().overrides).toEqual({});
+    expect(repo.settings().times.a).toEqual([60, 60, 60, 60, 60, 180, 0]);
   });
 
   test('busy counts timed events and weights all-day ones; recurring and project events are left out', () => {
@@ -356,99 +331,34 @@ describe('PlanRepo settings and measured pace', () => {
   });
 });
 
-describe('PlanRepo templates, old estimates, daily log, skipped', () => {
-  test('a template saves the shape by name and applies to another project', () => {
-    const { projects, repo } = setup();
-    const a = projects.create({ name: 'Esame 2029' })!;
-    const a1 = projects.create({ name: 'Limiti', parent: a })!;
-    repo.saveGoal(a, { minutes: 300, kind: 'exam', priority: 'must' });
-    repo.saveGoal(a1, { minutes: 120, kind: 'exam', priority: 'must', locked: true });
-    expect(repo.saveTemplate(a, '  Sessione  ')).toBe(2);
-    expect(repo.saveTemplate(a, '  ')).toBe(-1);
-    const t = repo.templates();
-    expect(t.map((x) => x.name)).toEqual(['Sessione']);
-
-    const b = projects.create({ name: 'Esame 2030' })!;
-    const b1 = projects.create({ name: 'Limiti', parent: b })!;
-    const b2 = projects.create({ name: 'Altro', parent: b })!;
-    expect(repo.applyTemplate(t[0].uuid, b)).toBe(2);
-    expect(repo.goals().get(b)).toMatchObject({ minutes: 300, kind: 'exam', priority: 'must' });
-    expect(repo.goals().get(b1)).toMatchObject({ minutes: 120, locked: true });
-    expect(repo.goals().get(b2)).toBeUndefined();
-
-    repo.removeTemplate(t[0].uuid);
-    expect(repo.templates()).toEqual([]);
-    expect(repo.applyTemplate('nope', b)).toBe(-1);
-  });
-
-  test('importOld turns estimated pomodoros into minutes, once', () => {
-    const { db, projects, repo } = setup();
-    const p = projects.create({ name: 'Vecchio' })!;
-    const q = projects.create({ name: 'Nuovo' })!;
-    db.run('UPDATE projects SET study_pomodori_stimati = 10, study_end = ? WHERE uuid = ?', [
-      '2030-06-01',
-      p,
-    ]);
-    db.run('UPDATE projects SET study_pomodori_stimati = 4 WHERE uuid = ?', [q]);
-    repo.saveGoal(q, { minutes: 50 });
-    expect(repo.oldEstimateCount()).toBe(1);
-    expect(repo.importOld(25)).toBe(1);
-    expect(repo.goals().get(p)).toMatchObject({ minutes: 250, deadline: '2030-06-01' });
-    expect(repo.goals().get(q)!.minutes).toBe(50);
-    expect(repo.oldEstimateCount()).toBe(0);
-  });
-
-  test('dailyLog creates a manual session as long as the daily goal', () => {
-    const { db, projects, repo } = setup();
-    const p = projects.create({ name: 'Podcast' })!;
-    expect(repo.dailyLog(p, '20:00')).toBeNull();
-    repo.saveGoal(p, { kind: 'daily', minutes: 30 });
-    expect(repo.dailyLog(p, '25:00')).toBeNull();
-    expect(repo.dailyLog(p, '23:45')).toBe(30);
-    const s = db.all<Record<string, unknown>>('SELECT * FROM pomodoro_sessions')[0];
-    expect(s).toMatchObject({
-      start_time: '2030-03-04 23:45:00',
-      end_time: '2030-03-05 00:15:00',
-      duration_seconds: 1800,
-      is_manual: 1,
-      project_uuid: p,
-      status: 'archiviato',
-    });
-    expect(repo.done('2030-03-04').get(p)?.get('2030-03-04')).toBe(30);
-  });
-
+describe('PlanRepo skipped', () => {
   test('skipFix shrinks yesterday to what was done and can move the rest', () => {
     const { db, projects, repo } = setup();
     const p = projects.create({ name: 'A' })!;
-    repo.setDay(p, '2030-03-03', 60);
+    repo.dayMinutes(p, '2030-03-03', 60);
     db.run(
       "INSERT INTO pomodoro_sessions (uuid, start_time, end_time, duration_seconds, project_uuid, status) VALUES ('s', '2030-03-03 10:00:00', '2030-03-03 10:20:00', 1200, ?, 'archiviato')",
       [p],
     );
     repo.skipFix(p, 'move', '2030-03-06');
-    const blocks = repo.blocks('2030-03-03', '2030-03-07');
-    expect(blocks.find((b) => b.day === '2030-03-03')).toMatchObject({
-      minutes: 20,
-      source: 'manual',
-    });
-    expect(blocks.find((b) => b.day === '2030-03-06')).toMatchObject({
-      minutes: 40,
-      source: 'manual',
-    });
+    expect(blocks(db)).toEqual([
+      ['2030-03-03', p, 20, 'manual'],
+      ['2030-03-06', p, 40, 'manual'],
+    ]);
   });
 
   test('skipFix on a daily goal never moves, and with nothing done it drops yesterday', () => {
-    const { projects, repo } = setup();
+    const { db, projects, repo } = setup();
     const p = projects.create({ name: 'Daily' })!;
     repo.saveGoal(p, { kind: 'daily', minutes: 10 });
-    repo.setDay(p, '2030-03-03', 10);
+    repo.dayMinutes(p, '2030-03-03', 10);
     repo.skipFix(p, 'move');
-    expect(repo.blocks('2030-03-03', '2030-03-10')).toEqual([]);
+    expect(blocks(db)).toEqual([]);
   });
 });
 
 describe('PlanRepo important events', () => {
-  test('multi-day events appear on each day of the window; normal and cancelled ones do not', () => {
+  test('the ones that touch the days; normal and cancelled ones do not', () => {
     const { db, repo } = setup();
     const ev = (uuid: string, extra: Record<string, string | number | null>) => {
       const cols = {
@@ -477,27 +387,29 @@ describe('PlanRepo important events', () => {
     ev('plain', { title: 'Normale', importance: 'normal' });
     ev('gone', { title: 'Annullato', is_cancelled: 1 });
     ev('late', { title: 'Fuori', event_date: '2030-05-01' });
-    const out = repo.importantEvents('2030-03-06', '2030-03-31');
-    expect(out.map((e) => [e.day, e.title, e.importance, e.allDay])).toEqual([
-      ['2030-03-06', 'Viaggio', 'highest', true],
-      ['2030-03-07', 'Viaggio', 'highest', true],
+    const out = repo.events('2030-03-06', '2030-03-31');
+    expect(out).toEqual([
+      {
+        id: 'trip',
+        project: null,
+        title: 'Viaggio',
+        high: true,
+        from: '2030-03-05',
+        to: '2030-03-07',
+        time: null,
+        repeats: false,
+      },
     ]);
   });
 
-  test('each day carries the event, its project and its first day (to edit it from the list)', () => {
+  test('a date with a time and a project', () => {
     const { db, repo } = setup();
     db.run(
-      `INSERT INTO planner_events (uuid, title, event_date, end_date, start_time, end_time, item_type, importance, is_all_day, project_uuid)
-       VALUES ('exam', 'Esame', '2030-03-05', '2030-03-06', '00:00', '00:00', 'event', 'high', 1, 'p1')`,
+      `INSERT INTO planner_events (uuid, title, event_date, start_time, end_time, item_type, importance, project_uuid, rrule)
+       VALUES ('exam', 'Esame', '2030-03-06', '09:30', '11:00', 'event', 'high', 'p1', 'FREQ=YEARLY')`,
     );
-    const out = repo.importantEvents('2030-03-06', '2030-03-31');
-    expect(out).toHaveLength(1);
-    expect(out[0]).toMatchObject({
-      uuid: 'exam',
-      projectUuid: 'p1',
-      startDate: '2030-03-05',
-      day: '2030-03-06',
-      repeats: false,
-    });
+    expect(repo.events('2030-03-06', '2030-03-06')).toMatchObject([
+      { id: 'exam', project: 'p1', high: false, time: '09:30', repeats: true },
+    ]);
   });
 });

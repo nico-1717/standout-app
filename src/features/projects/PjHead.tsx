@@ -140,11 +140,14 @@ export function PageNames<T extends string>({
   value,
   onChange,
   testID,
+  links,
 }: {
   items: { id: T; label: string }[];
   value: T;
   onChange: (v: T) => void;
   testID: string;
+  /** what else can be opened from here, at the right */
+  links?: { id: string; label: string; onPress: () => void }[];
 }) {
   const c = usePj();
   return (
@@ -182,6 +185,22 @@ export function PageNames<T extends string>({
           </Pressable>
         );
       })}
+      <View style={{ flex: 1 }} />
+      {links?.map((l) => (
+        <Pressable
+          key={l.id}
+          testID={`${testID}-${l.id}`}
+          accessibilityRole="button"
+          onPress={l.onPress}
+          style={({ pressed }) => ({
+            minHeight: 44,
+            justifyContent: 'center',
+            opacity: pressed ? 0.55 : 1,
+          })}
+        >
+          <Text style={{ color: c.link, fontSize: 15, fontWeight: '600' }}>{l.label}</Text>
+        </Pressable>
+      ))}
     </View>
   );
 }

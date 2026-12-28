@@ -1,0 +1,346 @@
+import { mix, strokeColor, wordColor, dow, firstOf, lengthOf, type CalModel } from './calModel';
+
+/**
+ * Where everything goes on the calendar's page: the months, the highlighter strokes, the thin lines under the days. The same measures
+ * as the website's calendario.js. No screen here: `CalBoard` draws what these give.
+ */
+export type MonthsSeen = 1 | 2 | 4 | 12;
+export const VIEWS: readonly MonthsSeen[] = [1, 2, 4, 12];
+
+export interface Quad {
+  month: number;
+  x: number;
+  y: number;
+  /** one day */
+  w: number;
+  h: number;
+  rows: number;
+  /** how big the name of the month is over it; 0 = not written */
+  title: number;
+}
+
+export const rowsOf = (m: number) => Math.ceil((dow(firstOf(m)) + lengthOf(m)) / 7);
+
+/** Where each month goes in a page `W` wide with about `room` of height. */
+export function layMonths(W: number, view: MonthsSeen, month: number, room: number): Quad[] {
+  if (view === 1) {
+    const rows = rowsOf(month);
+    const h = Math.max(40, Math.min(62, room / rows));
+    return [{ month, x: 0, y: 0, w: W / 7, h, rows, title: 0 }];
+  }
+  if (view === 2) {
+    const h = Math.max(25, Math.min(48, (room - 58) / (rowsOf(month) + rowsOf(month + 1))));
+    let y = 0;
+    return [month, month + 1].map((m) => {
+      const q = { month: m, x: 0, y: y + 25, w: W / 7, h, rows: rowsOf(m), title: 17 };
+      y += 25 + q.rows * h + 4;
+      return q;
+    });
+  }
+  const four = view === 4;
+  const cols = four ? 2 : W > 640 ? 4 : 3;
+  const lines = Math.ceil(view / cols);
+  const gap = four ? 18 : 14;
+  const cw = (W - gap * (cols - 1)) / cols;
+  const head = four ? 22 : 17;
+  const h = Math.max(four ? 21 : 14, Math.min(four ? 34 : 22, (room / lines - head - 4) / 6));
+  return Array.from({ length: view }, (_, i) => ({
+    month: month + i,
+    x: (i % cols) * (cw + gap),
+    y: Math.floor(i / cols) * (head + 6 * h + 4) + head,
+    w: cw / 7,
+    h,
+    rows: 6,
+    title: four ? 15 : 12.5,
+  }));
+}
+
+export const boardHeight = (quads: Quad[]) => Math.max(...quads.map((q) => q.y + q.rows * q.h));
+/** how high a stroke is */
+export const strokeHeight = (q: Quad) => Math.round(q.h * 0.64);
+
+/** The day under a point, or null. */
+export function dayAt(quads: Quad[], x: number, y: number): number | null {
+  for (const q of quads) {
+    const c = Math.floor((x - q.x) / q.w);
+    const r = Math.floor((y - q.y) / q.h);
+    const d = r * 7 + c - dow(firstOf(q.month));
+    if (c >= 0 && c < 7 && r >= 0 && r < q.rows && d >= 0 && d < lengthOf(q.month))
+      return firstOf(q.month) + d;
+  }
+  return null;
+}
+/** The month under a point (its name counts too), or null. */
+export function monthAt(quads: Quad[], x: number, y: number): number | null {
+  for (const q of quads)
+    if (x >= q.x && x < q.x + 7 * q.w && y >= q.y - 18 && y < q.y + 6 * q.h) return q.month;
+  return null;
+}
+
+/** The days in a row, line by line: [line, column, how many]. */
+function runs(days: ReadonlySet<number>, q: Quad): [number, number, number][] {
+  const out: [number, number, number][] = [];
+  const p = firstOf(q.month);
+  const off = dow(p);
+  const L = lengthOf(q.month);
+  for (let r = 0; r < q.rows; r++) {
+    let a: number | null = null;
+    for (let c = 0; c <= 7; c++) {
+      const d = r * 7 + c - off;
+      const on = c < 7 && d >= 0 && d < L && days.has(p + d);
+      if (on && a === null) a = c;
+      if (!on && a !== null) {
+        out.push([r, a, c - a]);
+        a = null;
+      }
+    }
+  }
+  return out;
+}
+
+function dice(seed: number) {
+  let x = Math.abs(seed * 9301 + 49297) % 233280;
+  return () => {
+    x = (x * 9301 + 49297) % 233280;
+    return (x / 233280 - 0.5) * 2.2;
+  };
+}
+
+/** A highlighter stroke: the sides are a little slanted and moved, as if by hand. */
+export function strokePath(
+  W: number,
+  h: number,
+  seed: number,
+  at: { x: number; y: number } = { x: 0, y: 0 },
+): string {
+  const k = Math.max(3, Math.round(W / 26));
+  const j = dice(seed);
+  const z = h / 34;
+  const sl = 7 * z;
+  const p: string[] = [];
+  const put = (x: number, y: number) => p.push(`${(at.x + x).toFixed(1)} ${(at.y + y).toFixed(1)}`);
+  for (let i = 0; i <= k; i++) put(sl + ((W - sl - 2) * i) / k, 1.5 + (j() / 2 + 0.5) * z);
+  for (let i = 0; i <= k; i++) put((W - sl - 1) * (1 - i / k) + 1, h - 1.5 + (j() / 2 - 0.5) * z);
+  return `M${p.join('L')}Z`;
+}
+export const strokeEdge = (h: number) => (h > 20 ? 3 : 1.6);
+
+export interface Stroke {
+  d: string;
+  color: string;
+  edge: number;
+}
+export interface Thin {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  color: string;
+}
+export interface Layers {
+  strokes: Stroke[];
+  thin: Thin[];
+  /** the days under a full stroke: their number is white */
+  lit: Set<number>;
+}
+
+/**
+ * The strokes of a page. With a pen taken: its days full, its brothers and the one above dim, its parts as thin lines. With none: the
+ * main projects, the most important first, and who shares a day as a thin line.
+ */
+export function drawLayers(
+  model: CalModel,
+  quads: Quad[],
+  sel: string | null,
+  days: (id: string) => ReadonlySet<number>,
+  look: { dark: boolean; bg: string },
+): Layers {
+  const strokes: Stroke[] = [];
+  const thin: Thin[] = [];
+  const lit = new Set<number>();
+  const dim = (c: string, q: number) => mix(c, look.bg, q);
+  const word = (id: string) => wordColor(model.pen(id).color, look.dark);
+
+  const big = (s: ReadonlySet<number>, color: string) => {
+    if (!s.size) return;
+    for (const q of quads)
+      for (const [r, c, n] of runs(s, q)) {
+        const g = q.w > 30 ? 2.5 : 1.2;
+        const h = strokeHeight(q);
+        strokes.push({
+          d: strokePath(n * q.w - 2 * g, h, r * 7 + c + n * 31 + q.month, {
+            x: q.x + c * q.w + g,
+            y: q.y + r * q.h + 1,
+          }),
+          color,
+          edge: strokeEdge(h),
+        });
+      }
+  };
+  /** the thin lines under the days: one per free line, as long as there is room */
+  const lines = (list: [string, ReadonlySet<number>][]) => {
+    if (!quads[0] || quads[0].h < 24) return;
+    for (const q of quads) {
+      const used: [number, number, number, number][] = [];
+      const sp = Math.max(2, q.h * 0.085);
+      const g = q.w > 30 ? 1.5 : 1;
+      for (const [color, s] of list)
+        for (const [r, c, n] of runs(s, q)) {
+          let k = 0;
+          while (used.some((u) => u[0] === r && u[1] === k && !(c + n <= u[2] || c >= u[2] + u[3])))
+            k++;
+          used.push([r, k, c, n]);
+          const top = strokeHeight(q) + 3 + k * (sp + 1.5);
+          if (top + sp <= q.h)
+            thin.push({
+              x: q.x + c * q.w + g,
+              y: q.y + r * q.h + top,
+              w: n * q.w - 2 * g,
+              h: sp,
+              color,
+            });
+        }
+    }
+  };
+
+  if (sel) {
+    const mine = days(sel);
+    const taken = new Set(mine);
+    const rest = (id: string) => {
+      const m = new Set<number>();
+      for (const d of days(id))
+        if (!taken.has(d)) {
+          m.add(d);
+          taken.add(d);
+        }
+      return m;
+    };
+    for (const id of model.brothers(sel))
+      if (id !== sel) big(rest(id), dim(model.pen(id).color, 0.32));
+    const up = model.parent(sel);
+    if (model.root && sel === model.root) {
+      for (const id of model.roots())
+        if (!model.line(sel).includes(id)) big(rest(id), dim(model.pen(id).color, 0.32));
+    } else if (up) big(rest(up), dim(model.pen(up).color, 0.22));
+    big(mine, strokeColor(model.pen(sel).color));
+    for (const d of mine) lit.add(d);
+    lines(model.children(sel).map((k) => [word(k), days(k)]));
+  } else {
+    const below: [string, Set<number>][] = [];
+    for (const id of model.inOrder(model.roots())) {
+      const m = new Set<number>();
+      const shared = new Set<number>();
+      for (const d of days(id)) (lit.has(d) ? shared : m).add(d);
+      for (const d of m) lit.add(d);
+      big(m, strokeColor(model.pen(id).color));
+      if (shared.size) below.push([word(id), shared]);
+    }
+    lines(below);
+  }
+  return { strokes, thin, lit };
+}
+
+/* ---------------- the pens at the bottom ---------------- */
+
+export type Tool = 'pen' | 'eraser' | 'date' | null;
+export interface PenSpot {
+  /** a project, or '*all' '*eraser' '*date' '*me' */
+  key: string;
+  kind: 'pen' | 'eraser' | 'date' | 'me';
+  x: number;
+  y: number;
+  /** how wide (a pen is drawn 52 wide) */
+  w: number;
+  /** how big its name is */
+  font: number;
+  /** the pen of who is above: it takes one back */
+  back: boolean;
+}
+export interface Tray {
+  pens: PenSpot[];
+  tools: PenSpot[];
+  /** how wide the part with the projects is, and its content */
+  seen: number;
+  full: number;
+  /** where the pen taken starts and ends (with its parts): it has to be in sight */
+  from: number;
+  to: number;
+}
+
+export function layPens(
+  model: CalModel,
+  sel: string | null,
+  tool: Tool,
+  W: number,
+  /** a low screen: the pens come out less, the small ones a little more, so that the name can be read */
+  low: number,
+): Tray {
+  const right = W - 10 - 99;
+  const pens: PenSpot[] = [];
+  let x = 10;
+  let from = 0;
+  let to = 0;
+  const drop = (y: number) => y - Math.round((y * low) / 96);
+  const put = (key: string, y: number, w: number, font: number, back = false) =>
+    pens.push({ key, kind: 'pen', x, y: drop(y), w, font, back });
+  if (!sel)
+    for (const id of model.roots()) {
+      put(id, 34, 43, 12.5);
+      x += 48;
+    }
+  else {
+    if (sel !== model.root) {
+      put(model.parent(sel) ?? '*all', 72, 26, 10, true);
+      x += 30;
+    }
+    for (const id of model.brothers(sel)) {
+      if (id !== sel) {
+        // the brothers stay in their place
+        put(id, 48, 33, 11.5);
+        x += 36;
+        continue;
+      }
+      if (x > 45) x += 3;
+      from = x;
+      put(id, tool === 'pen' ? 0 : 30, 50, 14);
+      x += 54;
+      const inside = model.children(id);
+      for (const c of inside) {
+        put(c, 66, 27, 10);
+        x += 30;
+      }
+      if (inside.length) x += 5;
+      to = x;
+    }
+  }
+  const seen = right - 8;
+  const tools = (
+    [
+      ['*eraser', 'eraser'],
+      ['*date', 'date'],
+      ['*me', 'me'],
+    ] as const
+  ).map(([key, kind], i): PenSpot => ({
+    key,
+    kind,
+    x: right + i * 34,
+    y: drop(tool === kind ? 14 : 44),
+    w: 31,
+    font: 11,
+    back: false,
+  }));
+  return { pens, tools, seen, full: Math.max(seen, x + 4), from, to };
+}
+
+/** How long the name on a pen can be, in the measures of the drawing (52 wide). */
+export const nameRoom = (p: PenSpot, low: number) =>
+  Math.max(0, Math.round((172 - low - p.y - (62 * p.w) / 52 - (p.back ? 24 : 0)) / (p.w / 52)));
+
+/** Where the row of pens has to scroll so that the one taken is seen with its parts. */
+export function scrollFor(t: Tray, now: number, sel: string | null): number {
+  if (!sel) return 0;
+  let s = now;
+  if (t.to > s + t.seen) s = t.to - t.seen + 6;
+  if (t.from - 34 < s) s = Math.max(0, t.from - 34);
+  return s;
+}

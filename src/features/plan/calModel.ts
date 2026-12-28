@@ -1,0 +1,440 @@
+import type { CalData, CalEvent } from './calendar';
+import type { Priority } from './engine';
+import type { ToDo } from './repeat';
+import type { StudyTimes } from './time';
+
+/**
+ * The calendar with the highlighters, as the website's calendario.js keeps it in memory. Here the days are numbers (days since 1970),
+ * so that a month of drawing makes no dates; the texts YYYY-MM-DD are only for the database. Only counts, no screen.
+ */
+
+/* ---------------- the days ---------------- */
+
+export const N = (iso: string) =>
+  Math.round(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 864e5);
+export const I = (n: number) => new Date(n * 864e5).toISOString().slice(0, 10);
+/** 0 = Monday */
+export const dow = (n: number) => (n + 3) % 7;
+/** A month is a number too: year × 12 + month. */
+export const firstOf = (m: number) => Math.round(Date.UTC(Math.floor(m / 12), m % 12, 1) / 864e5);
+export const lengthOf = (m: number) => firstOf(m + 1) - firstOf(m);
+export const monthOf = (n: number) => {
+  const d = new Date(n * 864e5);
+  return d.getUTCFullYear() * 12 + d.getUTCMonth();
+};
+
+/* ---------------- the colours ---------------- */
+
+const rgb = (h: string): [number, number, number] => {
+  const x = /^#[0-9a-f]{6}$/i.test(h) ? h : '#8E8E93';
+  return [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16)) as [number, number, number];
+};
+const hex = (c: number[]) =>
+  `#${c.map((x) => Math.round(x).toString(16).padStart(2, '0')).join('')}`;
+export function mix(a: string, b: string, q: number): string {
+  const y = rgb(b);
+  return hex(rgb(a).map((v, i) => v * q + y[i]! * (1 - q)));
+}
+export const lum = (h: string) => {
+  const c = rgb(h);
+  return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255;
+};
+/** The colour of a stroke with white numbers on it: darkened as much as needed. */
+export const strokeColor = (c: string) => {
+  const l = lum(c);
+  return mix(c, '#000000', l > 0.6 ? 0.62 : 0.86);
+};
+/** The body of a pen; a very light one stays as it is. */
+export const penColor = (c: string) => {
+  const l = lum(c);
+  return l > 0.8 ? c : mix(c, '#000000', l > 0.6 ? 0.62 : 0.86);
+};
+/** What is written on the body of a pen. */
+export const onPen = (c: string) => (lum(penColor(c)) > 0.62 ? '#1C1908' : '#ffffff');
+/** The name of a project written in its colour. */
+export const wordColor = (c: string, dark: boolean) =>
+  dark ? mix(c, '#ffffff', 0.75) : mix(c, '#000000', lum(c) > 0.6 ? 0.5 : 0.8);
+
+/**
+ * A sub-project with the same colour of the one above (that is how they are born) would have the same pen: its hue is turned a
+ * little, always the same for the same place.
+ */
+const TURNS = [-24, 26, -48, 50, -72, 74];
+export function turnHue(h: string, degrees: number): string {
+  const c = rgb(h).map((x) => x / 255);
+  const [r, g, b] = c as [number, number, number];
+  const M = Math.max(...c);
+  const m = Math.min(...c);
+  const d = M - m;
+  const l = (M + m) / 2;
+  if (d < 0.06) return mix(h, '#ffffff', 1 - (0.14 * (1 + TURNS.indexOf(degrees))) / 2);
+  const s = d / (1 - Math.abs(2 * l - 1));
+  const t = M === r ? ((g - b) / d + 6) % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  const H = (t * 60 + degrees + 360) % 360;
+  const a = s * Math.min(l, 1 - l);
+  return hex(
+    [0, 8, 4].map((n) => {
+      const k = (n + H / 30) % 12;
+      return 255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
+    }),
+  );
+}
+
+/* ---------------- the model ---------------- */
+
+export interface Pen {
+  id: string;
+  parent: string | null;
+  name: string;
+  /** the colour of the pen (turned a little when it is the same of the one above) */
+  color: string;
+  hours: number;
+  done: number;
+  short: number;
+  should: number | null;
+  end: number | null;
+  exam: boolean;
+  prio: Priority;
+  due: number | null;
+  target: number | null;
+  week: number[] | null;
+  until: number | null;
+  skip: number | null;
+}
+
+const day = (s: string | null) => (s === null ? null : N(s));
+const NONE: ReadonlySet<number> = new Set();
+
+/** The ink as it is while a pen is being dragged: the hours not saved yet. */
+export type InkDraft = ReadonlyMap<string, number>;
+
+export class CalModel {
+  readonly today: number;
+  readonly pens = new Map<string, Pen>();
+  private readonly kids = new Map<string | null, string[]>();
+  private readonly painted = new Map<string, ReadonlySet<number>>();
+  readonly until: number;
+  readonly times: StudyTimes;
+
+  constructor(
+    readonly data: CalData,
+    /** the project the calendar is opened in; null = everybody */
+    readonly root: string | null,
+  ) {
+    this.today = N(data.today);
+    this.until = N(data.until);
+    this.times = data.settings.times;
+    for (const n of data.nodes)
+      this.pens.set(n.id, {
+        ...n,
+        end: day(n.end),
+        due: day(n.due),
+        target: day(n.target),
+        until: day(n.until),
+        skip: day(n.skip),
+      });
+    for (const p of this.pens.values()) {
+      const l = this.kids.get(p.parent);
+      if (l) l.push(p.id);
+      else this.kids.set(p.parent, [p.id]);
+    }
+    const own = new Map([...this.pens.values()].map((p) => [p.id, p.color]));
+    const turn = (parent: string | null) => {
+      let i = 0;
+      for (const id of this.children(parent)) {
+        const p = this.pens.get(id)!;
+        if (parent && own.get(id) === own.get(parent))
+          p.color = turnHue(this.pens.get(parent)!.color, TURNS[i++ % TURNS.length]!);
+        turn(id);
+      }
+    };
+    turn(null);
+    for (const [id, l] of data.painted)
+      if (this.pens.has(id)) this.painted.set(id, new Set([...l].map(N)));
+  }
+
+  pen(id: string): Pen {
+    return this.pens.get(id)!;
+  }
+  children(id: string | null): string[] {
+    return this.kids.get(id) ?? [];
+  }
+  roots(): string[] {
+    return this.children(null);
+  }
+  parent(id: string | null): string | null {
+    return (id && this.pens.get(id)?.parent) || null;
+  }
+  /** Itself and the ones at its side; in a project, that project is alone. */
+  brothers(id: string): string[] {
+    return id === this.root ? [id] : this.children(this.parent(id));
+  }
+  /** Itself and everything inside. */
+  branch(id: string): string[] {
+    const out = [id];
+    for (let i = 0; i < out.length; i++) out.push(...this.children(out[i]!));
+    return out;
+  }
+  /** Itself and who is above it. */
+  line(id: string): string[] {
+    const out: string[] = [];
+    for (let a: string | null = id; a && out.length < 30; a = this.parent(a)) out.push(a);
+    return out;
+  }
+  /** «Polimi, 3 anno»: where a project is */
+  where(id: string): string {
+    return this.line(id)
+      .slice(1)
+      .reverse()
+      .map((x) => this.pen(x).name)
+      .join(', ');
+  }
+
+  highlighted(id: string): ReadonlySet<number> {
+    return this.painted.get(id) ?? NONE;
+  }
+  /** The days when it repeats, from today on, between two days. */
+  private repeats(id: string, a: number, b: number, out: Set<number>) {
+    const p = this.pens.get(id);
+    if (!p?.week) return;
+    for (let d = Math.max(a, this.today); d <= Math.min(b, p.until ?? b); d++)
+      if (p.week[dow(d)]! > 0 && d !== p.skip) out.add(d);
+  }
+  repeatsOn(id: string, d: number): boolean {
+    const s = new Set<number>();
+    this.repeats(id, d, d, s);
+    return s.size > 0;
+  }
+  /**
+   * The days of a project that are seen: the highlighted ones, and those when it (or a sub-project) repeats. `draft` = the days of the
+   * stroke being made, that are not saved yet.
+   */
+  days(id: string, a: number, b: number, draft?: { days: ReadonlySet<number>; add: boolean }) {
+    const out = new Set<number>();
+    for (const d of this.highlighted(id))
+      if (d >= a && d <= b && !(draft && !draft.add && draft.days.has(d))) out.add(d);
+    if (draft?.add) for (const d of draft.days) if (d >= a && d <= b) out.add(d);
+    for (const x of this.branch(id)) this.repeats(x, a, b, out);
+    return out;
+  }
+
+  /* ---------------- the time ---------------- */
+
+  /** The seven minutes of before, when nothing was chosen: working days, week-ends, a day of rest. */
+  usual(): number[] {
+    const s = this.data.settings;
+    const l = [0, 1, 2, 3, 4, 5, 6].map((i) => (i < 5 ? s.weekdayEff : s.weekendEff));
+    if (s.restDow) l[s.restDow - 1] = 0;
+    return l;
+  }
+  /** The seven minutes that count on a day; `without` = as if the week (or the month) had not been changed. */
+  weekAt(d: number, times = this.times, without?: 'w' | 'm'): number[] {
+    const w = times.w[I(d - dow(d))];
+    if (!without && w) return w;
+    const m = times.m[I(d).slice(0, 7)];
+    if (without !== 'm' && m) return m;
+    return times.a ?? this.usual();
+  }
+  /** The free minutes of a day. */
+  freeOn(d: number): number {
+    const x = this.data.settings.overrides[I(d)];
+    if (x !== undefined) return x;
+    return Math.max(0, this.weekAt(d)[dow(d)]! - this.busyOn(d));
+  }
+  busyOn(d: number): number {
+    return this.data.busy.get(I(d)) ?? 0;
+  }
+  doneOn(d: number): number {
+    let n = 0;
+    for (const m of this.data.done.get(I(d))?.values() ?? []) n += m;
+    return n;
+  }
+  /** All the time there is, from today up to where the ink is looked at. */
+  allTime(): number {
+    let n = 0;
+    for (let d = this.today; d <= this.until; d++)
+      n += d === this.today ? Math.max(0, this.freeOn(d) - this.doneOn(d)) : this.freeOn(d);
+    return n;
+  }
+
+  /* ---------------- the ink ---------------- */
+
+  hours(id: string, draft?: InkDraft): number {
+    return draft?.get(id) ?? this.pen(id).hours;
+  }
+  /** What is left to a project: its own, or the sum of its parts if they have more. */
+  left(id: string, draft?: InkDraft): number {
+    const h = this.hours(id, draft);
+    // hours given now start from now: what was done before does not count
+    const done = this.pen(id).hours ? this.pen(id).done : 0;
+    return Math.max(h ? Math.max(0, h - done) : 0, this.leftInside(id, draft));
+  }
+  leftInside(id: string | null, draft?: InkDraft): number {
+    return this.children(id).reduce((n, k) => n + this.left(k, draft), 0);
+  }
+  used(draft?: InkDraft): number {
+    return this.leftInside(null, draft);
+  }
+  /** What repeats and has no hours of its own (nor above it), up to where the ink is looked at. */
+  repeated(draft?: InkDraft): number {
+    let n = 0;
+    for (const p of this.pens.values()) {
+      if (!p.week || this.line(p.id).some((a) => this.hours(a, draft))) continue;
+      for (let d = this.today; d <= Math.min(this.until, p.until ?? this.until); d++)
+        if (d !== p.skip) n += p.week[dow(d)]!;
+    }
+    return n;
+  }
+  /** What is left of the time; under zero = too many hours. */
+  spare(draft?: InkDraft): number {
+    return this.allTime() - this.used(draft) - this.repeated(draft);
+  }
+  /**
+   * New hours left to a project. If they go under those given to its parts, the parts shrink in proportion. Gives back the hours of
+   * everybody that changes.
+   */
+  pour(id: string, minutes: number, draft: InkDraft = new Map()): Map<string, number> {
+    const out = new Map(draft);
+    const set = (x: string, m: number) => {
+      const p = this.pen(x);
+      const inside = this.leftInside(x, out);
+      out.set(x, m > 0 ? (p.hours ? p.done : 0) + m : 0);
+      if (inside > m)
+        for (const k of this.children(x)) {
+          const l = this.left(k, out);
+          if (l) set(k, Math.floor((l * m) / inside));
+        }
+    };
+    set(id, minutes);
+    return out;
+  }
+
+  /* ---------------- the plan ---------------- */
+
+  /** The minutes of a project on a day, from its block or from what repeats. */
+  minutesOn(id: string, d: number): number {
+    const b = this.data.plan.get(I(d))?.get(id);
+    if (b) return b;
+    return this.repeatsOn(id, d) ? this.pen(id).week![dow(d)]! : 0;
+  }
+  /** What there is on a day: what was studied if it is gone, the blocks if it has to come. The most first. */
+  agenda(d: number): { id: string; minutes: number }[] {
+    const past = d < this.today;
+    const ids = new Set<string>();
+    const from = (past ? this.data.done : this.data.plan).get(I(d));
+    for (const id of from?.keys() ?? []) if (this.pens.has(id)) ids.add(id);
+    if (!past) {
+      for (const p of this.pens.values()) if (this.repeatsOn(p.id, d)) ids.add(p.id);
+      // highlighted but with no minutes: the lowest of the branch is seen
+      for (const p of this.pens.values())
+        if (
+          this.highlighted(p.id).has(d) &&
+          !this.branch(p.id).some((x) => ids.has(x) || (x !== p.id && this.highlighted(x).has(d)))
+        )
+          ids.add(p.id);
+    }
+    return [...ids]
+      .map((id) => ({ id, minutes: past ? from!.get(id)! : this.minutesOn(id, d) }))
+      .sort((a, b) => b.minutes - a.minutes);
+  }
+  todo(): (ToDo & { pen: Pen })[] {
+    return this.data.todo.flatMap((x) => {
+      const pen = this.pens.get(x.project);
+      return pen ? [{ ...x, pen }] : [];
+    });
+  }
+
+  /** The flags: 2 = a deadline or a very important date (red), 1 = a target or an important one (yellow). */
+  flags(id: string | null): Map<number, 1 | 2> {
+    const out = new Map<number, 1 | 2>();
+    const mine = id ? new Set(this.branch(id)) : null;
+    const put = (d: number, f: 1 | 2) => out.set(d, Math.max(out.get(d) ?? 0, f) as 1 | 2);
+    for (const p of this.pens.values()) {
+      if (mine && !mine.has(p.id)) continue;
+      if (p.due !== null) put(p.due, 2);
+      if (p.target !== null) put(p.target, 1);
+    }
+    for (const e of this.data.events) {
+      if (mine && !(e.project && mine.has(e.project))) continue;
+      const from = N(e.from);
+      for (let d = from; d <= N(e.to) && d < from + 60; d++) put(d, e.high ? 2 : 1);
+    }
+    return out;
+  }
+  eventsOn(d: number): CalEvent[] {
+    const x = I(d);
+    return this.data.events.filter((e) => e.from <= x && e.to >= x);
+  }
+
+  /** Who is seen big first when no pen is taken: who has hours or days, the musts, who has more hours, who only repeats last. */
+  inOrder(ids: string[]): string[] {
+    const key = new Map(
+      ids.map((id, i) => {
+        const l = this.left(id);
+        return [
+          id,
+          [l || this.highlighted(id).size ? 0 : 1, this.pen(id).prio === 'must' ? 0 : 1, -l, i],
+        ];
+      }),
+    );
+    return [...ids].sort((a, b) => {
+      const x = key.get(a)!;
+      const y = key.get(b)!;
+      const i = x.findIndex((v, k) => v !== y[k]);
+      return i < 0 ? 0 : x[i]! - y[i]!;
+    });
+  }
+
+  /** The hours fit, but one has too few days: who. */
+  tooFewDays(): Pen | null {
+    if (this.spare() < 0) return null;
+    return (
+      this.roots()
+        .map((id) => this.pen(id))
+        .filter(
+          (p) =>
+            p.short >= 30 &&
+            this.branch(p.id).some((x) => [...this.highlighted(x)].some((d) => d >= this.today)),
+        )
+        .sort((a, b) => b.short - a.short)[0] ?? null
+    );
+  }
+
+  /**
+   * Who changes with some days: highlighting a sub-project highlights who is above it, clearing a project clears who is inside.
+   * `id` null = everybody (only to clear). Days that would not change are left out.
+   */
+  marks(id: string | null, days: Iterable<number>, add: boolean) {
+    const ids = add ? (id ? this.line(id) : []) : id ? this.branch(id) : [...this.pens.keys()];
+    const list = [...days];
+    return ids.flatMap((x) => {
+      const has = this.highlighted(x);
+      const l = list.filter((d) => has.has(d) !== add).map(I);
+      return l.length ? [{ id: x, add: add ? l : [], remove: add ? [] : l }] : [];
+    });
+  }
+}
+
+/* ---------------- how it is written ---------------- */
+
+/** 95 → «1h 35m» */
+export function hm(m: number): string {
+  const x = Math.max(0, Math.round(m));
+  const h = Math.floor(x / 60);
+  const r = x % 60;
+  return h ? (r ? `${h}h ${r}m` : `${h}h`) : `${r}m`;
+}
+/** Round hours for the ink: 9h; under an hour the minutes */
+export const hoursText = (m: number) =>
+  m <= 0 ? '0h' : m < 60 ? `${Math.round(m)}m` : `${Math.round(m / 60)}h`;
+
+/** The steps of the minutes of a day: 5 up to an hour, then a quarter, then half an hour. */
+const SCALE = [
+  ...Array.from({ length: 13 }, (_, i) => i * 5),
+  ...Array.from({ length: 12 }, (_, i) => 75 + i * 15),
+  ...Array.from({ length: 24 }, (_, i) => 270 + i * 30),
+];
+export function nextStep(m: number, by: 1 | -1): number {
+  if (by > 0) return SCALE.find((x) => x > m) ?? m;
+  return [...SCALE].reverse().find((x) => x < m) ?? 0;
+}

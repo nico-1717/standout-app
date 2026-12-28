@@ -1,0 +1,700 @@
+import { useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { useTranslation } from 'react-i18next';
+
+import { useApp } from '@/core/app/AppProvider';
+import type { SqlDb } from '@/core/db/sqldb';
+import { getState, setState } from '@/core/sync/engine';
+import { useToast } from '@/features/pomodoro/ChoiceSheet';
+import { LowSheet } from '@/features/projects/LowSheet';
+import { useScrollBridge } from '@/features/projects/ScrollBridge';
+import { Text } from '@/ui/CappedText';
+import { useFloatingDock } from '@/ui/floatingDock';
+import { haptic } from '@/ui/motion';
+
+import { boardHeight, layMonths, VIEWS, type MonthsSeen, type Tool } from '../calGrid';
+import {
+  CalModel,
+  firstOf,
+  hm,
+  hoursText,
+  I,
+  mix,
+  monthOf,
+  N,
+  wordColor,
+  type Pen,
+} from '../calModel';
+import { CalContext, useCalActions, type CalApi, type CalPage } from './api';
+import { CalBoard } from './CalBoard';
+import {
+  DateWindow,
+  DayWindow,
+  DeadlineWindow,
+  PickWindow,
+  PriorityWindow,
+  TodayWindow,
+  UntilWindow,
+} from './DayWindows';
+import { ForMeWindow } from './ForMe';
+import { Bottle, InkClock } from './Ink';
+import { InkWindow } from './InkWindow';
+import { useCl } from './look';
+import { OverviewWindow } from './Overview';
+import { Arrow, Go, Ic } from './parts';
+import { Pens, TRAY_H } from './Pens';
+import { TimelineWindow } from './Timeline';
+import { TimeWindow } from './TimeWindow';
+import { useCalWords } from './words';
+
+const VIEW_KEY = 'calendar.months';
+const EDGE = 20;
+/** the measures of the page: today's line, the month's name, the names of the days, the line under the month */
+const TODAY_H = 66;
+const TITLE_H = 50;
+const DAYS_H = 32;
+/** how much of the plan is read around the month one looks at */
+const AROUND = 14;
+/** the longest Pomodoro */
+const MOST = 600;
+
+const yearOf = (month: number) => Math.floor(month / 12);
+
+const savedView = (db: SqlDb): MonthsSeen => {
+  const v = Number(getState(db, VIEW_KEY));
+  return VIEWS.find((x) => x === v) ?? 1;
+};
+
+function Window({ page, top }: { page: CalPage; top: boolean }) {
+  switch (page.kind) {
+    case 'today':
+      return <TodayWindow />;
+    case 'day':
+      return <DayWindow day={page.day} />;
+    case 'pick':
+      return <PickWindow none={page.none} onPick={page.onPick} />;
+    case 'date':
+      return <DateWindow day={page.day} project={page.project} event={page.event} />;
+    case 'ink':
+      return <InkWindow of={page.of} />;
+    case 'until':
+      return <UntilWindow />;
+    case 'time':
+      return <TimeWindow />;
+    case 'overview':
+      return <OverviewWindow />;
+    case 'timeline':
+      return <TimelineWindow />;
+    case 'deadline':
+      return <DeadlineWindow id={page.id} which={page.which} />;
+    case 'forme':
+      return <ForMeWindow top={top} />;
+    case 'priority':
+      return <PriorityWindow />;
+  }
+}
+
+/** Today in a line: what is left, what comes first, and a bar for each thing to do. */
+function TodayLine({ api }: { api: CalApi }) {
+  const c = useCl();
+  const { t } = useTranslation();
+  const { model } = api;
+  const list = model.todo();
+  const left = list.reduce((n, x) => n + x.left, 0);
+  const next = list.find((x) => x.left);
+  const bars = [...list].sort((a, b) => b.done / b.goal - a.done / a.goal);
+  return (
+    <Pressable
+      testID="cal-recap"
+      accessibilityRole="button"
+      onPress={() => api.open({ kind: 'today' })}
+      style={{ height: TODAY_H }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 }}>
+        <Text style={{ color: c.t2, fontSize: 15, fontWeight: '600' }}>{t('cal.oggi')}</Text>
+        <Text style={{ flex: 1, color: c.t, fontSize: 15, fontWeight: '700' }} numberOfLines={1}>
+          {!list.length
+            ? t('cal.oggi_niente')
+            : left
+              ? t('cal.resta_oggi', { h: hm(left) })
+              : t('cal.oggi_fatto')}
+        </Text>
+        {next ? (
+          <>
+            <Text
+              numberOfLines={1}
+              style={{
+                flexShrink: 1,
+                color: wordColor(next.pen.color, c.dark),
+                fontSize: 15,
+                fontWeight: '600',
+              }}
+            >
+              {next.pen.name}, {hm(next.left)}
+            </Text>
+            <Go
+              testID="cal-recap-go"
+              color={next.pen.color}
+              label={t('cal.avvia', { n: next.pen.name })}
+              onPress={() => api.start(next.project, next.left)}
+            />
+          </>
+        ) : null}
+      </View>
+      {list.length ? (
+        <View style={{ flexDirection: 'row', gap: 3, marginTop: 4 }}>
+          {bars.map((x) => (
+            <View
+              key={x.project}
+              style={{
+                flex: x.goal,
+                minWidth: 6,
+                height: 6,
+                borderRadius: 3,
+                overflow: 'hidden',
+                backgroundColor: mix(x.pen.color, c.bg, 0.36),
+              }}
+            >
+              <View
+                style={{
+                  width: `${x.left ? (x.done / x.goal) * 100 : 100}%`,
+                  height: 6,
+                  backgroundColor: mix(x.pen.color, c.dark ? '#ffffff' : '#000000', 0.92),
+                }}
+              />
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
+
+/** What is said of the pen taken, or of everybody: the hours left, on how many days. */
+function pencilText(
+  model: CalModel,
+  pen: Pen | null,
+  t: (k: string, v?: Record<string, unknown>) => string,
+): { title: string; hours?: string; sub: string; bad?: boolean; good?: boolean } {
+  if (!pen) {
+    if (!model.pens.size) return { title: '', sub: t('cal.vuoto') };
+    const few = model.tooFewDays();
+    const spare = model.spare();
+    return {
+      title: few
+        ? `${few.name}, ${t('cal.ore_corto', { h: hoursText(few.short) })}`
+        : t(spare < 0 ? 'cal.non_ci_sta' : 'cal.ci_sta'),
+      bad: spare < 0 || !!few,
+      good: spare >= 0 && !few,
+      sub: t('cal.da_fare_tempo', {
+        a: hoursText(model.used() + model.repeated()),
+        b: hoursText(model.allTime()),
+      }),
+    };
+  }
+  const left = model.left(pen.id);
+  let days = 0;
+  for (const d of model.highlighted(pen.id))
+    if (d >= model.today && (pen.end === null || d < pen.end)) days++;
+  const hours = left ? hoursText(left) : undefined;
+  // if it does not all fit, that is the thing to know
+  if (left && days && pen.short >= 30)
+    return {
+      title: pen.name,
+      hours,
+      bad: true,
+      sub: t('cal.ore_corto', { h: hoursText(pen.short) }),
+    };
+  const sub = left
+    ? !days
+      ? t('cal.evidenzia')
+      : days === 1
+        ? t('cal.un_giorno', { h: hm(left) })
+        : t('cal.giorni', { n: days, h: hm(Math.round(left / days / 5) * 5 || 5) })
+    : !days
+      ? t('cal.dai_ore')
+      : days === 1
+        ? t('cal.uno_giorno')
+        : t('cal.n_giorni', { n: days });
+  return { title: pen.name, hours, sub };
+}
+
+/**
+ * The calendar of the projects, like one on a table with the highlighters (calendario.js on the website). The pens are the projects:
+ * one takes one, passes it over the days, puts it down. Highlighting is enough: the hours of the project are shared among its days
+ * by themselves. In a project (`root`) its pen is already the first.
+ */
+export function Calendar({
+  root,
+  head,
+  screen,
+  pages,
+  onPages,
+}: {
+  root: string | null;
+  /** where the page starts, under what stays still at the top */
+  head: number;
+  /** how high the screen is, down to the bar of the pages */
+  screen: number;
+  /** the windows open, one over the other; the page that hosts the calendar opens some of them too */
+  pages: CalPage[];
+  onPages: (next: CalPage[] | ((old: CalPage[]) => CalPage[])) => void;
+}) {
+  const c = useCl();
+  const { t } = useTranslation();
+  const router = useRouter();
+  const bridge = useScrollBridge();
+  const { services, version, changed } = useApp();
+  const { plan, projects, planner, db } = services!;
+  const window = useWindowDimensions();
+  const [W, setW] = useState(window.width - 2 * EDGE);
+
+  const thisMonth = monthOf(N(plan.today()));
+  const [view, setView] = useState<MonthsSeen>(() => savedView(db));
+  const [month, setMonth] = useState(() =>
+    view === 12 ? thisMonth - (thisMonth % 12) : thisMonth,
+  );
+  /** the month one was looking at before the whole year: there one goes back, not to January */
+  const [before, setBefore] = useState(thisMonth);
+  const [sel, setSel] = useState<string | null>(root);
+  const [tool, setTool] = useState<Tool>(null);
+
+  /* every morning, and after every change, what was not done goes to the days after */
+  useEffect(() => {
+    if (plan.redistribute()) changed();
+  }, [plan, version, changed]);
+
+  const from = Math.min(month, thisMonth) - AROUND;
+  const to = Math.max(month, thisMonth) + 12 + AROUND;
+  const model = useMemo(() => {
+    void version;
+    return new CalModel(plan.calendar(I(firstOf(from)), I(firstOf(to))), root);
+  }, [plan, version, from, to, root]);
+  const words = useCalWords(model.today);
+  // a project that is gone takes its pen away
+  if (sel && !model.pens.has(sel)) setSel(root && model.pens.has(root) ? root : null);
+  const pen = sel ? (model.pens.get(sel) ?? null) : null;
+  const act = useCalActions({ plan, projects, planner }, model, changed);
+
+  /* ---------------- where everything goes ---------------- */
+
+  const [top, setTop] = useState(0);
+  const above = head + top + (root ? 0 : TODAY_H) + TITLE_H;
+  // the website's page is a little longer: there the bar of the pens has the menu in it
+  const tall = screen + 26;
+  const low = Math.max(0, Math.min(44, Math.min(above + DAYS_H, 330) + 582 - tall));
+  const room = Math.max(
+    view === 12 ? 420 : low ? 205 : 250,
+    tall - Math.min(above + (view === 1 ? DAYS_H : 0), 330) - (view === 1 ? 332 : 262) + low,
+  );
+  const quads = useMemo(() => layMonths(W, view, month, room), [W, view, month, room]);
+
+  /** with a tool in hand the whole month has to be seen: if the pens cover a part of it, the page goes up */
+  const inSight = () => {
+    const y = above - head - TITLE_H; // where the name of the month is, in the page
+    const end =
+      y + TITLE_H + (view === 1 ? DAYS_H : 0) + boardHeight(quads) + (view === 1 ? 74 : 0);
+    const now = bridge.offset();
+    const hidden = head + end - now - (screen - TRAY_H + low);
+    const up = Math.min(hidden, y - now - 2);
+    if (up > 4) bridge.scrollTo(now + up, true);
+  };
+
+  const go = (by: number) => {
+    haptic.select();
+    setMonth(view === 12 ? yearOf(month) * 12 + by * 12 : month + by * view);
+  };
+  const seeMonths = (v: MonthsSeen, which?: number) => {
+    setState(db, VIEW_KEY, String(v));
+    if (v === 12 && view !== 12) setBefore(month);
+    const m = which ?? (view === 12 && yearOf(before) === yearOf(month) ? before : month);
+    setView(v);
+    setMonth(v === 12 ? yearOf(m) * 12 : m);
+  };
+
+  /* ---------------- the windows and what they can do ---------------- */
+
+  const toast = useToast(pages.length ? 24 : 60);
+  const { show: say } = toast;
+  const start = useCallback(
+    (id: string, minutes: number) => {
+      onPages([]);
+      router.push({
+        pathname: '/pomodoro',
+        params: {
+          project: id,
+          ...(minutes ? { min: String(Math.max(1, Math.min(MOST, minutes))), auto: '1' } : {}),
+        },
+      });
+    },
+    [onPages, router],
+  );
+  const api = useMemo(
+    (): CalApi => ({
+      model,
+      repo: plan,
+      act,
+      words,
+      sel,
+      open: (p) => onPages((l) => [...l, p]),
+      swap: (p) => onPages((l) => [...l.slice(0, -1), p]),
+      back: () => onPages((l) => l.slice(0, -1)),
+      close: () => onPages([]),
+      show: (id, day) => {
+        onPages([]);
+        setSel(id);
+        setTool(null);
+        if (day !== undefined && view !== 12) setMonth(monthOf(day));
+      },
+      start,
+      say,
+    }),
+    [model, plan, act, words, sel, onPages, view, start, say],
+  );
+
+  const pick = (key: string) => {
+    if (key === '*all') {
+      setSel(null);
+      setTool(null);
+      return;
+    }
+    if (key === '*me') {
+      setTool(null);
+      api.open({ kind: 'forme' });
+      return;
+    }
+    let next: Tool = 'pen';
+    if (key === '*eraser' || key === '*date') {
+      const k = key.slice(1) as 'eraser' | 'date';
+      next = tool === k ? null : k;
+    } else if (key === sel) next = tool === 'pen' ? null : 'pen';
+    else setSel(key);
+    setTool(next);
+    if (next) inSight();
+  };
+
+  const stroke = (days: number[], add: boolean): boolean => {
+    if (act.mark(sel, days, add)) return true;
+    // the eraser on days that only repeat: they are changed where they are made
+    if (!add) {
+      const again = (sel ? model.branch(sel) : [...model.pens.keys()]).find((id) =>
+        days.some((d) => model.repeatsOn(id, d)),
+      );
+      if (again) say(t('cal.si_ripete', { n: model.pen(again).name }));
+    }
+    return false;
+  };
+
+  /* ---------------- the page ---------------- */
+
+  const hint =
+    view === 12
+      ? t('cal.m_anno')
+      : tool === 'pen' && pen
+        ? t('cal.m_penna', { n: pen.name })
+        : tool === 'eraser'
+          ? pen
+            ? t('cal.m_gomma', { n: pen.name })
+            : t('cal.m_gomma_tutti')
+          : tool === 'date'
+            ? t('cal.m_data')
+            : t('cal.m_niente');
+  const trayW = Math.min(W + 2 * 12, window.width);
+  useFloatingDock(
+    <>
+      <Pens
+        key={root ?? 'all'}
+        model={model}
+        sel={sel}
+        tool={tool}
+        width={trayW}
+        low={low}
+        hint={hint}
+        onPick={pick}
+        onUndo={view !== 1 && act.canUndo ? act.undo : null}
+      />
+      {pages.length ? null : toast.node}
+    </>,
+    true,
+  );
+
+  const last = month + view - 1;
+  const year = yearOf(month);
+  const name =
+    view === 1
+      ? words.month(month)
+      : view === 2
+        ? `${words.month(month, true)}, ${words.month(last, true)}`
+        : view === 4
+          ? t('cal.da_a', { a: words.month(month, true), b: words.month(last, true) })
+          : String(year);
+  const nameRoom = W - 128 - 68 - 12;
+  const said = pencilText(model, pen, (k, v) => String(t(k as 'cal.oggi', v as never)));
+  const spare = model.spare();
+  const all = model.allTime();
+
+  return (
+    <CalContext.Provider value={api}>
+      <View
+        testID="calendar"
+        onLayout={(e) => {
+          setTop(e.nativeEvent.layout.y);
+          setW(Math.floor(e.nativeEvent.layout.width) - 2 * EDGE);
+        }}
+        style={{ paddingHorizontal: EDGE, paddingBottom: TRAY_H - low - 70 }}
+      >
+        {root ? null : <TodayLine api={api} />}
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 4,
+            height: TITLE_H,
+            paddingTop: 4,
+          }}
+        >
+          <Text
+            testID="cal-month"
+            accessibilityRole="header"
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.65}
+            style={{ flex: 1, color: c.t, fontSize: 29, fontWeight: '800', letterSpacing: -1.45 }}
+          >
+            {name}
+            {view === 1 && name.length * 15 + 46 <= nameRoom ? (
+              <Text style={{ color: c.t3, fontSize: 16, fontWeight: '500', letterSpacing: -0.3 }}>
+                {' '}
+                {year}
+              </Text>
+            ) : null}
+          </Text>
+          <View
+            accessibilityLabel={t('cal.mesi')}
+            style={{ flexDirection: 'row', padding: 2, borderRadius: 18, backgroundColor: c.soft }}
+          >
+            {VIEWS.map((v) => {
+              const on = v === view;
+              return (
+                <Pressable
+                  key={v}
+                  testID={`cal-months-${v}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(v === 1 ? 'cal.un_mese' : 'cal.n_mesi', { n: v })}
+                  accessibilityState={{ selected: on }}
+                  hitSlop={{ top: 6, bottom: 6 }}
+                  onPress={() => {
+                    haptic.select();
+                    seeMonths(v);
+                  }}
+                  style={{
+                    width: 30,
+                    height: 32,
+                    borderRadius: 16,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: on ? c.t : 'transparent',
+                  }}
+                >
+                  <Text
+                    maxFontSizeMultiplier={1}
+                    style={{ color: on ? c.bg : c.t2, fontSize: 13.5, fontWeight: '700' }}
+                  >
+                    {v}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Arrow testID="cal-before" to="left" onPress={() => go(-1)} />
+          <Arrow testID="cal-after" to="right" onPress={() => go(1)} />
+        </View>
+        {view === 1 ? (
+          <View
+            accessibilityElementsHidden
+            style={{ flexDirection: 'row', height: DAYS_H, alignItems: 'center' }}
+          >
+            {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+              <Text
+                key={i}
+                maxFontSizeMultiplier={1}
+                style={{
+                  flex: 1,
+                  color: c.t3,
+                  fontSize: 11.5,
+                  fontWeight: '600',
+                  textAlign: 'center',
+                }}
+              >
+                {words.weekday(i)}
+              </Text>
+            ))}
+          </View>
+        ) : null}
+        <CalBoard
+          model={model}
+          quads={quads}
+          view={view}
+          sel={sel}
+          tool={tool}
+          words={words}
+          hold={bridge.lock}
+          onStroke={stroke}
+          onDay={(d) =>
+            api.open(
+              tool === 'date' ? { kind: 'date', day: d, project: sel } : { kind: 'day', day: d },
+            )
+          }
+          onMonth={(m) => seeMonths(1, m)}
+        />
+        {view === 1 ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              minHeight: 62,
+              marginTop: 8,
+              paddingTop: 9,
+              borderTopWidth: 1,
+              borderTopColor: c.line,
+            }}
+          >
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text
+                testID="cal-said"
+                numberOfLines={2}
+                style={{
+                  color: pen ? wordColor(pen.color, c.dark) : said.bad ? c.no : c.yes,
+                  fontSize: 16,
+                  fontWeight: '700',
+                }}
+              >
+                {said.title}
+                {said.hours ? (
+                  <Text style={{ color: c.t, fontWeight: '600' }}>{`  ${said.hours}`}</Text>
+                ) : null}
+              </Text>
+              <Text
+                style={{
+                  marginTop: 1,
+                  color: pen && said.bad ? c.no : c.t2,
+                  fontSize: 13,
+                  lineHeight: 17,
+                  fontWeight: '500',
+                }}
+              >
+                {said.sub}
+              </Text>
+            </View>
+            <Pressable
+              testID="cal-undo"
+              accessibilityRole="button"
+              accessibilityLabel={t('cal.disfa')}
+              accessibilityState={{ disabled: !act.canUndo }}
+              disabled={!act.canUndo}
+              onPress={() => {
+                haptic.tap();
+                act.undo();
+              }}
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: 21,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: c.soft,
+                opacity: act.canUndo ? 1 : 0.35,
+              }}
+            >
+              <Ic name="undo" size={19} width={2} color={c.t} />
+            </Pressable>
+            <Pressable
+              testID="cal-bottle"
+              accessibilityRole="button"
+              accessibilityLabel={t('cal.tuo_ink')}
+              onPress={() => api.open({ kind: 'ink', of: null })}
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                height: 44,
+                paddingLeft: 11,
+                paddingRight: 15,
+                borderRadius: 22,
+                backgroundColor: c.soft,
+                transform: [{ scale: pressed ? 0.95 : 1 }],
+              })}
+            >
+              <InkClock>
+                <Bottle
+                  minutes={Math.max(0, spare)}
+                  cap={Math.max(60, all) * 0.5}
+                  w={26}
+                  h={36}
+                  font={0}
+                  dark={c.dark}
+                  text={c.t}
+                />
+              </InkClock>
+              <View>
+                <Text
+                  style={{
+                    color: spare < 0 ? c.no : c.t,
+                    fontSize: 17,
+                    fontWeight: '800',
+                    letterSpacing: -0.5,
+                    lineHeight: 19,
+                  }}
+                >
+                  {hoursText(Math.abs(spare))}
+                </Text>
+                <Text style={{ color: c.t2, fontSize: 11.5, fontWeight: '600' }}>
+                  {t(spare < 0 ? 'cal.troppo' : 'cal.rimasto')}
+                </Text>
+              </View>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+      {pages.length ? (
+        <LowSheet
+          testID="cal-sheet"
+          label={t('cal.calendario')}
+          least={pages.some((p) => p.kind === 'pick') ? screen * 0.78 : undefined}
+          onClose={api.close}
+        >
+          {/* inside a window the gestures need their own root */}
+          <GestureHandlerRootView style={{ flexGrow: 0, flexShrink: 1 }}>
+            {pages.map((p, i) => {
+              const over = i === pages.length - 1;
+              return (
+                <View
+                  // a window stays as it was while another one is over it
+                  key={`${i}-${p.kind}-${p.kind === 'ink' ? p.of : ''}`}
+                  style={over ? { flexShrink: 1 } : { display: 'none' }}
+                >
+                  <ScrollView
+                    showsVerticalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                    automaticallyAdjustKeyboardInsets={false}
+                    contentContainerStyle={{
+                      paddingTop: 14,
+                      paddingHorizontal: EDGE,
+                      paddingBottom: 24,
+                    }}
+                  >
+                    <Window page={p} top={over} />
+                  </ScrollView>
+                </View>
+              );
+            })}
+          </GestureHandlerRootView>
+          {toast.node}
+        </LowSheet>
+      ) : null}
+    </CalContext.Provider>
+  );
+}

@@ -17,7 +17,6 @@ import type { QuickNoteStore } from '@/features/notes/quickNote';
 import type { PlannerRepo } from '@/features/planner/repo';
 import type { PillsRepo } from '@/features/pills/repo';
 import type { PlanRepo } from '@/features/plan/repo';
-import { todayView } from '@/features/plan/view';
 import type { PomodoroRepo } from '@/features/pomodoro/repo';
 import type { ProjectsRepo } from '@/features/projects/repo';
 import { elapsedSeconds } from '@/features/pomodoro/logic';
@@ -622,7 +621,7 @@ export type ProjectsSnapshot = {
 };
 
 /**
- * The projects of today's plan (the same blocks as the plan's "Today"), each with its direct sub-projects;
+ * The projects of today's plan (the same as the calendar's «Today» and the Pomodoro page), each with its direct sub-projects;
  * without a plan for today, the projects in progress (favourites first). Sub-projects finished today stay,
  * ticked, so a tap on the widget does not make them disappear.
  */
@@ -642,15 +641,16 @@ export function projectsSnapshot(
   const groups: ProjectGroup[] = [];
   if (plan) {
     try {
-      for (const b of todayView(plan, all).blocks) {
-        if (groups.some((g) => g.id === b.project)) continue;
+      for (const b of plan.toDo(plan.today())) {
+        const p = byId.get(b.project);
+        if (!p) continue;
         groups.push({
-          id: b.project,
-          name: b.name,
-          color: b.color || '#8E8E93',
-          minutes: b.minutes,
+          id: p.uuid,
+          name: p.name,
+          color: p.color || '#8E8E93',
+          minutes: b.goal,
           doneMinutes: b.done,
-          subs: childrenOf(b.project),
+          subs: childrenOf(p.uuid),
         });
         if (groups.length >= maxGroups) break;
       }

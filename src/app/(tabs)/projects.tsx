@@ -1,16 +1,15 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, ScrollView, View, type ScrollViewInstance } from 'react-native';
+import { Alert, Dimensions, ScrollView, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
 import { localToday, visibleTasks } from '@/features/tasks/groups';
-import { DockHost } from '@/features/plan/dockHost';
-import { PlanLink } from '@/features/plan/PlanLink';
-import { PlanPanel } from '@/features/plan/PlanPanel';
-import { ProjectPlanCard } from '@/features/plan/ProjectPlanCard';
+import { DockHost } from '@/ui/floatingDock';
+import type { CalPage } from '@/features/plan/cal/api';
+import { Calendar } from '@/features/plan/cal/Calendar';
 import { TrackerTab } from '@/features/tracker/TrackerTab';
 import {
   PageNames,
@@ -40,14 +39,14 @@ import type { ProjectOptions } from '@/features/projects/options';
 import type { StatusSnapshot } from '@/features/projects/repo';
 
 type AllTab = 'list' | 'cal';
-type ProjectTab = 'list' | 'cal' | 'plan' | 'tracker';
+type ProjectTab = 'list' | 'cal' | 'tracker';
 const toProjectTab = (pp: string | undefined): ProjectTab =>
-  pp === 'plan' || pp === 'cal' || pp === 'tracker' ? pp : 'list';
+  pp === 'tracker' ? pp : pp === 'cal' || pp === 'plan' ? 'cal' : 'list';
 
 /**
  * Progetti (progetti.php): in alto «Tutti» e i progetti principali come schede. «Tutti» mostra l'elenco (preferiti e
- * progetti con la barra di avanzamento) o il calendario del Piano; un progetto mostra la sua scheda grande e sotto
- * Elenco (i sotto-progetti), Calendario e Piano. I tre puntini aprono colore, date, nota, attività, spostamento, eliminazione.
+ * progetti con la barra di avanzamento) o il calendario con le penne; un progetto mostra la sua scheda grande e sotto
+ * Elenco (i sotto-progetti), Calendario e Tracker. I tre puntini aprono colore, date, nota, attività, spostamento, eliminazione.
  */
 const NO_WEEKS: number[] = new Array<number>(12).fill(0);
 /** how long a project just completed stays before it hides (ms) */
@@ -58,7 +57,7 @@ export default function ProjectsScreen() {
   const { t, i18n } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { services, version, changed, pomodoroSettings, account } = useApp();
+  const { services, version, changed, account } = useApp();
   const params = useLocalSearchParams<{ id?: string; view?: string; pp?: string }>();
 
   const [sel, setSel] = useState<string | null>(typeof params.id === 'string' ? params.id : null);
@@ -77,7 +76,11 @@ export default function ProjectsScreen() {
   const [making, setMaking] = useState<{ parent: string | null; name: string } | null>(null);
   // the first page starts from the project opened last
   const [last, setLast] = useState<string | null>(null);
-  const [timeOpen, setTimeOpen] = useState(false);
+  /** the windows of the calendar that are open, one over the other */
+  const [calPages, setCalPages] = useState<CalPage[]>([]);
+  /** where the page starts under its top, and how high the screen is */
+  const [pageTop, setPageTop] = useState(100);
+  const [screenH, setScreenH] = useState(() => Dimensions.get('window').height - 84);
   const [collapsedState, setCollapsedState] = useState<Set<string> | null>(null);
   // un progetto appena completato resta in vista qualche secondo prima di nascondersi (se i completati sono nascosti)
   const [lingering, setLingering] = useState<ReadonlySet<string>>(new Set());
@@ -101,7 +104,7 @@ export default function ProjectsScreen() {
   const bridge = useMemo<ScrollBridge>(
     () => ({
       offset: () => scrolled.current,
-      scrollTo: (y) => scroller.current?.scrollTo({ y, animated: false }),
+      scrollTo: (y, animated = false) => scroller.current?.scrollTo({ y, animated }),
       lock: setHeld,
     }),
     [],
@@ -114,6 +117,16 @@ export default function ProjectsScreen() {
     if (typeof params.id === 'string') {
       setSel(params.id);
       setProjectTab(toProjectTab(params.pp));
+    }
+  }
+
+  // and so does a link to the calendar of all the projects
+  const [seenView, setSeenView] = useState(params.view);
+  if (params.view !== seenView) {
+    setSeenView(params.view);
+    if (params.view === 'cal') {
+      setSel(null);
+      setAllTab('cal');
     }
   }
 
@@ -284,12 +297,14 @@ export default function ProjectsScreen() {
       : null;
   };
 
-  const lang = i18n.language || 'it';
   const showTags = opts.mostra_tag;
 
   return (
     <DropZonesContext.Provider value={zones}>
-      <View style={{ flex: 1, backgroundColor: th.bg }}>
+      <View
+        style={{ flex: 1, backgroundColor: th.bg }}
+        onLayout={(e) => setScreenH(e.nativeEvent.layout.height)}
+      >
         {me ? (
           <ProjectTop
             crumbs={crumbs}
@@ -316,6 +331,7 @@ export default function ProjectsScreen() {
           <ScrollView
             ref={scroller}
             scrollEnabled={!held}
+            onLayout={(e) => setPageTop(e.nativeEvent.layout.y)}
             scrollEventThrottle={16}
             onScroll={(e) => {
               scrolled.current = e.nativeEvent.contentOffset.y;
@@ -346,6 +362,22 @@ export default function ProjectsScreen() {
                     { id: 'list', label: t('cal.elenco') },
                     { id: 'cal', label: t('cal.calendario') },
                   ]}
+                  links={
+                    allTab === 'cal'
+                      ? [
+                          {
+                            id: 'overview',
+                            label: t('cal.panoramica'),
+                            onPress: () => setCalPages([{ kind: 'overview' }]),
+                          },
+                          {
+                            id: 'timeline',
+                            label: t('cal.linea'),
+                            onPress: () => setCalPages([{ kind: 'timeline' }]),
+                          },
+                        ]
+                      : undefined
+                  }
                 />
                 {allTab === 'list' ? (
                   <FirstPage
@@ -363,14 +395,13 @@ export default function ProjectsScreen() {
                     onNew={() => setMaking({ parent: null, name: '' })}
                   />
                 ) : (
-                  <View style={{ paddingHorizontal: 16 }}>
-                    <PlanPanel
-                      scope={null}
-                      timeOpen={timeOpen}
-                      onTimeOpen={() => setTimeOpen(true)}
-                      onTimeClose={() => setTimeOpen(false)}
-                    />
-                  </View>
+                  <Calendar
+                    root={null}
+                    head={pageTop + 4}
+                    screen={screenH}
+                    pages={calPages}
+                    onPages={setCalPages}
+                  />
                 )}
               </View>
             ) : (
@@ -391,7 +422,7 @@ export default function ProjectsScreen() {
                       : null
                   }
                   todayDone={data.todayDone.has(me.uuid)}
-                  tab={projectTab === 'plan' ? 'cal' : projectTab}
+                  tab={projectTab}
                   onTab={setProjectTab}
                   onRename={(name) => {
                     repo.update(me.uuid, { name });
@@ -404,7 +435,19 @@ export default function ProjectsScreen() {
                   onDate={(which) => setMenu(which)}
                   onTasks={() => openNote('tasks')}
                   onNote={() => openNote('note')}
+                  onOverview={() => setCalPages([{ kind: 'overview' }])}
+                  onTimeline={() => setCalPages([{ kind: 'timeline' }])}
                 />
+                {projectTab === 'cal' ? (
+                  <Calendar
+                    key={`cal-${me.uuid}`}
+                    root={me.uuid}
+                    head={pageTop}
+                    screen={screenH}
+                    pages={calPages}
+                    onPages={setCalPages}
+                  />
+                ) : null}
                 {projectTab === 'list' ? (
                   <SubProjects
                     key={`sub-${me.uuid}`}
@@ -461,44 +504,6 @@ export default function ProjectsScreen() {
                     />
                   </View>
                 ) : null}
-                <View
-                  style={{
-                    paddingHorizontal: 16,
-                    paddingTop: projectTab === 'cal' || projectTab === 'plan' ? 14 : 0,
-                  }}
-                >
-                  {projectTab === 'cal' ? (
-                    <PlanPanel
-                      scope={me.uuid}
-                      initialSel={me.uuid}
-                      headRight={<PlanLink onPress={() => setProjectTab('plan')} />}
-                      timeOpen={timeOpen}
-                      onTimeOpen={() => setTimeOpen(true)}
-                      onTimeClose={() => setTimeOpen(false)}
-                    />
-                  ) : null}
-                  {projectTab === 'plan' && services.plan ? (
-                    <ProjectPlanCard
-                      repo={services.plan}
-                      projects={all}
-                      project={me.uuid}
-                      lang={lang}
-                      pomodoroMinutes={pomodoroSettings.last_pomodoro_duration_min}
-                      changed={changed}
-                      onCalendar={() => setProjectTab('cal')}
-                      onPomodoro={(min, auto) =>
-                        router.push({
-                          pathname: '/pomodoro',
-                          params: {
-                            project: me.uuid,
-                            min: String(min),
-                            ...(auto ? { auto: '1' } : {}),
-                          },
-                        })
-                      }
-                    />
-                  ) : null}
-                </View>
               </>
             )}
           </ScrollView>

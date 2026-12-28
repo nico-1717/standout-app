@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import type { ReactElement } from 'react';
 
 import { memoryDb } from '@/core/db/__tests__/testDb';
 import { migrate } from '@/core/db/migrations';
@@ -6,274 +7,371 @@ import '@/core/i18n';
 import { ThemeProvider } from '@/core/theme/ThemeProvider';
 import { FlashcardsRepo } from '@/features/flashcards/repo';
 import { PlanRepo } from '@/features/plan/repo';
+import { NO_TIMES } from '@/features/plan/time';
+import { PlannerRepo } from '@/features/planner/repo';
 import { PomodoroRepo } from '@/features/pomodoro/repo';
 import { ProjectOptionsStore } from '@/features/projects/options';
 import { ProjectsRepo } from '@/features/projects/repo';
 
-import PlanScreen from '../plan';
-import ProjectScreen from '../(tabs)/projects';
+import PlanRedirect from '../plan';
+import ProjectsScreen from '../(tabs)/projects';
 
-const TODAY = new Date(2030, 2, 4, 10, 0, 0); // lunedì 4 marzo 2030
+const TODAY = new Date(2030, 2, 4, 10, 0, 0); // Monday 4 March 2030
 
 let mockServices: unknown;
-let mockVersion = 0;
 let mockParams: Record<string, string> = {};
 const mockPush = jest.fn();
-const mockBack = jest.fn();
-const mockChanged = jest.fn(() => {
-  mockVersion += 1;
-});
+const mockRedirect = jest.fn();
+/** the gestures as they are made: the last one is what is on the screen now */
+const mockPans: Record<string, (e: unknown) => void>[] = [];
 
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: mockPush, back: mockBack }),
+  useRouter: () => ({ push: mockPush, back: jest.fn() }),
   useLocalSearchParams: () => mockParams,
+  Redirect: ({ href }: { href: unknown }) => {
+    mockRedirect(href);
+    return null;
+  },
 }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-jest.mock('@/core/app/AppProvider', () => ({
-  useApp: () => ({
-    services: mockServices,
-    version: mockVersion,
-    changed: mockChanged,
-    pomodoroSettings: { last_pomodoro_duration_min: 25 },
-    authState: { status: 'signedIn', user: { username: 'nico' } },
-  }),
+jest.mock('react-native-gesture-handler', () => ({
+  GestureHandlerRootView: ({ children }: { children: unknown }) => children,
+  GestureDetector: ({ children }: { children: unknown }) => children,
+  usePanGesture: (c: Record<string, (e: unknown) => void>) => {
+    if (c.minDistance !== undefined) mockPans.push(c);
+    return {};
+  },
+  usePinchGesture: () => ({}),
 }));
+jest.mock('@/core/app/AppProvider', () => {
+  const React = jest.requireActual<typeof import('react')>('react');
+  let version = 0;
+  const all = new Set<() => void>();
+  const changed = () => {
+    version += 1;
+    all.forEach((f) => f());
+  };
+  return {
+    useApp: () => ({
+      services: mockServices,
+      version: React.useSyncExternalStore(
+        (f) => (all.add(f), () => void all.delete(f)),
+        () => version,
+      ),
+      changed,
+      pomodoroSettings: { last_pomodoro_duration_min: 25 },
+      authState: { status: 'signedIn', user: { username: 'nico' } },
+    }),
+  };
+});
 
 function setup() {
-  mockVersion = 0;
   mockParams = {};
   mockPush.mockClear();
-  mockBack.mockClear();
+  mockRedirect.mockClear();
+  mockPans.length = 0;
   const db = memoryDb();
   migrate(db);
   let n = 0;
   const ids = () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
-  const projects = new ProjectsRepo(db, () => '2030-03-04T09:00:00Z', ids);
-  const plan = new PlanRepo(
-    db,
-    7,
-    () => TODAY,
-    () => '2030-03-04T09:00:00Z',
-    ids,
-  );
-  plan.saveSettings({
-    weekdayMin: 120,
-    weekendMin: 60,
-    restDow: 0,
-    bufferDays: 0,
-    floorMin: 15,
-    maxSubjects: 3,
-    reviews: false,
-    overrides: {},
-  });
+  const iso = () => '2030-03-04T09:00:00Z';
+  const projects = new ProjectsRepo(db, iso, ids);
+  const plan = new PlanRepo(db, 7, () => TODAY, iso, ids);
+  plan.saveTimes({ ...NO_TIMES, a: [120, 120, 120, 120, 120, 60, 0] });
+  const flashcards = new FlashcardsRepo(db);
+  const planner = new PlannerRepo(db);
   mockServices = {
     db,
     projects,
     plan,
-    flashcards: new FlashcardsRepo(db),
+    planner,
+    flashcards,
     pomodoro: new PomodoroRepo(db, 7),
     projectOptions: new ProjectOptionsStore(db),
   };
-  return {
-    db,
-    projects,
-    plan,
-    flashcards: (mockServices as { flashcards: FlashcardsRepo }).flashcards,
-  };
+  return { db, projects, plan, flashcards, planner };
 }
-const tree = (el: React.ReactElement) => <ThemeProvider>{el}</ThemeProvider>;
+const tree = (el: ReactElement) => <ThemeProvider>{el}</ThemeProvider>;
+const press = async (id: string) => fireEvent.press(screen.getByTestId(id));
 
-describe('plan screen', () => {
-  test('Today lists the blocks and the play button opens the timer with the minutes left', async () => {
-    const { projects, plan } = setup();
-    const a = projects.create({ name: 'Analisi' })!;
-    plan.saveGoal(a, { minutes: 300 });
-    plan.setDay(a, '2030-03-04', 60);
-    await render(tree(<PlanScreen />));
-    expect(screen.getByTestId(`block-${a}`)).toBeTruthy();
-    await fireEvent.press(screen.getByTestId(`block-play-${a}`));
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: '/pomodoro',
-      params: { project: a, min: '60' },
-    });
+/** March 2030 on the test's screen, 750 wide: the month starts on a Friday, the rows are as high as they can be. */
+const W = 710;
+const place = (day: number) => {
+  const at = day - 1 + 4;
+  return { x: ((at % 7) + 0.5) * (W / 7), y: (Math.floor(at / 7) + 0.5) * 62 };
+};
+const stroke = async (from: number, to = from) => {
+  const pan = mockPans[mockPans.length - 1]!;
+  await act(async () => {
+    pan.onBegin!(place(from));
+    if (to !== from) pan.onUpdate!(place(to));
   });
-
-  test('an every-day block asks first: start the timer (auto) or say it is done', async () => {
-    const { projects, plan } = setup();
-    const a = projects.create({ name: 'Podcast' })!;
-    plan.saveGoal(a, { kind: 'daily', minutes: 10 });
-    plan.autoplan(null, true);
-    await render(tree(<PlanScreen />));
-    await fireEvent.press(screen.getByTestId(`block-play-${a}`));
-    expect(screen.getByTestId('daily-sheet')).toBeTruthy();
-    expect(mockPush).not.toHaveBeenCalled();
-    await fireEvent.press(screen.getByTestId('daily-start'));
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: '/pomodoro',
-      params: { project: a, min: '10', auto: '1' },
-    });
+  await act(async () => pan.onFinalize!({}));
+};
+const tapDay = async (day: number) => {
+  const { x, y } = place(day);
+  await fireEvent.press(screen.getByTestId('cal-grid'), {
+    nativeEvent: { locationX: x, locationY: y },
   });
+};
+const day = (n: number) => `2030-03-${String(n).padStart(2, '0')}`;
+const total = (plan: PlanRepo, id: string) =>
+  [...plan.compute({ onlyPainted: true }).rows.values()].reduce(
+    (n, per) => n + (per.get(id)?.study ?? 0),
+    0,
+  );
 
-  test('a skipped block can be moved to the day with room', async () => {
-    const { projects, plan, db } = setup();
-    const a = projects.create({ name: 'A' })!;
-    plan.saveGoal(a, { minutes: 300 });
-    plan.setDay(a, '2030-03-03', 60);
-    await render(tree(<PlanScreen />));
-    await fireEvent.press(screen.getByTestId(`skip-move-${a}`));
-    expect(mockChanged).toHaveBeenCalled();
-    const rows = db.all<{ day: string; minutes: number }>(
-      'SELECT day, minutes FROM plan_days WHERE project_uuid = ? ORDER BY day',
-      [a],
+describe('the calendar of the projects', () => {
+  test('a pen highlights days and the hours go on them by themselves; again on a day takes it away', async () => {
+    const { projects, plan } = setup();
+    const p = projects.create({ name: 'Fisica' })!;
+    plan.ink([{ id: p, minutes: 300 }]);
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    expect(screen.getByTestId('cal-month')).toHaveTextContent(/^March/);
+    expect(screen.getByText('Tap a pen to pick it up, or a day to look at it.')).toBeTruthy();
+
+    await press(`cal-pen-${p}`);
+    expect(screen.getByTestId('cal-said')).toHaveTextContent(/Fisica\s+5h/);
+    expect(screen.getByTestId('cal-hint')).toHaveTextContent(
+      /Drag over the days to highlight Fisica/,
     );
-    expect(rows.map((r) => r.day)).toContain('2030-03-04');
+    await stroke(5, 8);
+    expect(plan.painted(day(1)).get(p)).toEqual(new Set([day(5), day(6), day(7), day(8)]));
+    expect(total(plan, p)).toBe(300);
+    await stroke(8);
+    expect(plan.painted(day(1)).get(p)!.has(day(8))).toBe(false);
+    expect(total(plan, p)).toBe(300);
+
+    // one step back, then another
+    await press('cal-undo');
+    expect(plan.painted(day(1)).get(p)!.size).toBe(4);
+    await press('cal-undo');
+    expect(plan.painted(day(1)).has(p)).toBe(false);
+    expect(screen.getByTestId('cal-undo').props.accessibilityState).toMatchObject({
+      disabled: true,
+    });
   });
 
-  test('the tabs switch between Calendar, Timeline and Overview', async () => {
-    setup();
-    await render(tree(<PlanScreen />));
-    await fireEvent.press(screen.getByTestId('plan-tab-line'));
-    expect(screen.getByTestId('tl-empty')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('plan-tab-plan'));
-    expect(screen.getByTestId('ov-empty-title')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('plan-tab-cal'));
-    expect(screen.queryByTestId('ov-empty-title')).toBeNull();
-  });
-
-  test('with a project in the link only its calendar shows, with no tabs', async () => {
-    const { projects } = setup();
-    const a = projects.create({ name: 'Tesi' })!;
-    mockParams = { project: a };
-    await render(tree(<PlanScreen />));
-    expect(screen.queryByTestId('plan-tab-today')).toBeNull();
-    expect(screen.getAllByText('Tesi').length).toBeGreaterThan(0);
-  });
-
-  test('the Timeline draws a bar for days in a row and opens the project when tapped', async () => {
+  test('a sub-project highlights its father too, and the eraser on the father clears both', async () => {
     const { projects, plan } = setup();
-    const a = projects.create({ name: 'Analisi' })!;
-    plan.paint(a, 'add', ['2030-03-05', '2030-03-06']);
-    plan.saveGoal(a, { minutes: 120 });
-    plan.setDay(a, '2030-03-07', 60);
-    await render(tree(<PlanScreen />));
-    await fireEvent.press(screen.getByTestId('plan-tab-line'));
-    expect(screen.queryByTestId('tl-empty')).toBeNull();
-    await fireEvent.press(screen.getByTestId(`tl-bar-${a}-1`));
-    expect(mockPush).toHaveBeenCalledWith({ pathname: '/projects', params: { id: a } });
+    const a = projects.create({ name: 'Polimi' })!;
+    const b = projects.create({ name: 'Reti', parent: a })!;
+    const other = projects.create({ name: 'English' })!;
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    expect(screen.queryByTestId(`cal-pen-${b}`)).toBeNull();
+    await press(`cal-pen-${a}`);
+    // its parts come out, the brothers stay
+    await press(`cal-pen-${b}`);
+    await stroke(12, 13);
+    const both = new Set([day(12), day(13)]);
+    expect(plan.painted(day(1)).get(b)).toEqual(both);
+    expect(plan.painted(day(1)).get(a)).toEqual(both);
+    // back to the father
+    await press(`cal-pen-${a}`);
+    expect(screen.getByTestId(`cal-pen-${other}`)).toBeTruthy();
+    await press('cal-pen-*eraser');
+    await stroke(12);
+    expect(plan.painted(day(1)).get(b)).toEqual(new Set([day(13)]));
+    expect(plan.painted(day(1)).get(a)).toEqual(new Set([day(13)]));
   });
 
-  test('Calendar: pick a project, tap days to highlight them, undo, and look at a day', async () => {
+  test('the eraser on days that only repeat says where they are changed', async () => {
     const { projects, plan } = setup();
-    const a = projects.create({ name: 'Analisi' })!;
-    plan.saveGoal(a, { minutes: 120 });
-    await render(tree(<PlanScreen />));
-    await fireEvent.press(screen.getByTestId('plan-tab-cal'));
-    await fireEvent.press(screen.getByTestId(`cal-chip-${a}`));
-    await fireEvent.press(screen.getByTestId('cal-day-2030-03-06'));
-    await fireEvent.press(screen.getByTestId('cal-day-2030-03-07'));
-    expect([...(plan.painted('2030-03-01', '2030-03-31').get(a) ?? [])].sort()).toEqual([
-      '2030-03-06',
-      '2030-03-07',
-    ]);
-    await fireEvent.press(screen.getByTestId('cal-undo'));
-    expect([...(plan.painted('2030-03-01', '2030-03-31').get(a) ?? [])]).toEqual(['2030-03-06']);
-    await fireEvent.press(screen.getByTestId('cal-tool-look'));
-    await fireEvent.press(screen.getByTestId('cal-day-2030-03-06'));
-    expect(screen.getByTestId('day-sheet')).toBeTruthy();
+    const p = projects.create({ name: 'Podcast' })!;
+    plan.saveRepeat(p, Array(7).fill(20), null, null);
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    await press('cal-pen-*eraser');
+    await stroke(12);
+    expect(screen.getByText(/^Podcast repeats/)).toBeTruthy();
+    expect(plan.repeats()).toHaveLength(1);
   });
 
-  test('the free-time sheet saves the new hours', async () => {
-    const { plan } = setup();
-    await render(tree(<PlanScreen />));
-    await fireEvent.press(screen.getByTestId('plan-time'));
-    expect(screen.getByTestId('time-sheet')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('time-save'));
-    expect(plan.settings().weekdayEff).toBe(120);
-  });
-
-  test('Plan for me shows the preview and applying it fills the calendar', async () => {
+  test('with nothing in hand a tap opens the day: its minutes, a day off, another project', async () => {
     const { projects, plan } = setup();
-    const a = projects.create({ name: 'A' })!;
-    plan.saveGoal(a, { minutes: 240, kind: 'exam', deadline: '2030-03-20' });
-    await render(tree(<PlanScreen />));
-    await fireEvent.press(screen.getByTestId('plan-tab-plan'));
-    await fireEvent.press(screen.getByTestId('ov-autoplan'));
-    expect(screen.getByTestId('autoplan-sheet')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('autoplan-apply'));
-    expect(plan.blocks('2030-03-04', '2030-03-31').reduce((s, b) => s + b.minutes, 0)).toBe(240);
+    const p = projects.create({ name: 'Fisica' })!;
+    const q = projects.create({ name: 'Reti' })!;
+    plan.ink([{ id: p, minutes: 240 }]);
+    plan.mark([{ id: p, add: [day(5), day(6), day(7)], remove: [] }]);
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    // opening it has shared the hours
+    expect(total(plan, p)).toBe(240);
+    await tapDay(5);
+    expect(screen.getByText('Tuesday 5')).toBeTruthy();
+    expect(plan.manual(day(4)).size).toBe(0);
+    await press(`cal-min-${p}-more`);
+    const chosen = plan.manual(day(4)).get(day(5))!.get(p)!;
+    expect(chosen).toBeGreaterThan(80);
+    // the others share what is left
+    expect(total(plan, p) + chosen).toBe(240);
+
+    await press('cal-day-add');
+    await press(`cal-pick-${q}`);
+    expect(plan.painted(day(1)).get(q)).toEqual(new Set([day(5)]));
+
+    await fireEvent(screen.getByTestId('cal-day-off'), 'valueChange', true);
+    expect(plan.settings().overrides[day(5)]).toBe(0);
+    await fireEvent(screen.getByTestId('cal-day-off'), 'valueChange', false);
+    expect(plan.settings().overrides).toEqual({});
   });
-});
 
-describe('project Plan card', () => {
-  const openPlan = async () => {
-    await fireEvent.press(screen.getByTestId('proj-tab-cal'));
-    await fireEvent.press(screen.getByTestId('plan-link'));
-  };
-
-  test('Plan opens from a button inside Calendar, with only three tabs', async () => {
-    const { projects } = setup();
-    const a = projects.create({ name: 'Fisica' })!;
-    mockParams = { id: a };
-    await render(tree(<ProjectScreen />));
-    expect(screen.queryByTestId('proj-tab-plan')).toBeNull();
-    expect(screen.getByTestId('proj-tab-tracker')).toBeTruthy();
-    await openPlan();
-    expect(screen.getByTestId('plan-goal-input')).toBeTruthy();
+  test('the date pen: a tap on a day writes an important date in the planner', async () => {
+    const { planner, projects } = setup();
+    projects.create({ name: 'Fisica' });
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    await press('cal-pen-*date');
+    await tapDay(20);
+    expect(screen.getByText('20 March')).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId('cal-date-title'), 'Exam');
+    await press('cal-sheet-done');
+    const [e] = planner.eventsInRange(day(20), day(20));
+    expect(e).toMatchObject({ title: 'Exam', importance: 'highest' });
+    // it is on the timeline too
+    await press('proj-all-tab-timeline');
+    expect(screen.getByText('Exam')).toBeTruthy();
   });
 
-  test('typing the hours saves them by themselves, and the type and priority pills too', async () => {
+  test('more months at once, and from the year back to the month one was looking at', async () => {
     const { projects, plan } = setup();
-    const a = projects.create({ name: 'Fisica' })!;
-    mockParams = { id: a };
-    await render(tree(<ProjectScreen />));
-    await openPlan();
-    await fireEvent.changeText(screen.getByTestId('plan-goal-input'), '1.5');
-    await fireEvent.press(screen.getByTestId('plan-kind-exam'));
-    await fireEvent.press(screen.getByTestId('plan-prio-must'));
-    await waitFor(() => expect(plan.goals().get(a)?.minutes).toBe(90));
-    expect(plan.goals().get(a)?.kind).toBe('exam');
-    expect(plan.goals().get(a)?.priority).toBe('must');
+    const p = projects.create({ name: 'Fisica' })!;
+    plan.mark([{ id: p, add: [day(5)], remove: [] }]);
+    mockParams = { view: 'cal' };
+    const view = await render(tree(<ProjectsScreen />));
+    await press('cal-after');
+    expect(screen.getByTestId('cal-month')).toHaveTextContent(/^April/);
+    await press('cal-months-2');
+    expect(screen.getByTestId('cal-month')).toHaveTextContent('Apr, May');
+    await press('cal-months-4');
+    expect(screen.getByTestId('cal-month')).toHaveTextContent('Apr to Jul');
+    await press('cal-months-12');
+    expect(screen.getByTestId('cal-month')).toHaveTextContent('2030');
+    await press('cal-months-1');
+    expect(screen.getByTestId('cal-month')).toHaveTextContent(/^April/);
+    await press('cal-months-12');
+    // a tap on a month opens it: the second of the first line
+    await fireEvent.press(screen.getByTestId('cal-grid'), {
+      nativeEvent: { locationX: W * 0.4, locationY: 40 },
+    });
+    expect(screen.getByTestId('cal-month')).toHaveTextContent(/^February/);
+    // how many months are seen is remembered
+    await press('cal-months-2');
+    await view.unmount();
+    await render(tree(<ProjectsScreen />));
+    expect(screen.getByTestId('cal-month')).toHaveTextContent('Mar, Apr');
   });
 
-  test('the back chip returns to the calendar tab', async () => {
-    const { projects } = setup();
-    const a = projects.create({ name: 'Fisica' })!;
-    mockParams = { id: a };
-    await render(tree(<ProjectScreen />));
-    await openPlan();
-    await fireEvent.press(screen.getByTestId('plan-card-calendar'));
-    expect(screen.queryByTestId('plan-card-calendar')).toBeNull();
-    expect(screen.getByTestId('cal-title')).toBeTruthy();
-  });
-
-  test('a project with sub-projects splits its time among them', async () => {
+  test('today: what is left, and the start of a focus with its minutes', async () => {
     const { projects, plan } = setup();
-    const a = projects.create({ name: 'Esame' })!;
-    const k1 = projects.create({ name: 'Cap 1', parent: a })!;
-    const k2 = projects.create({ name: 'Cap 2', parent: a })!;
-    plan.saveGoal(a, { minutes: 240 });
-    plan.resplit(a, 240);
-    mockParams = { id: a };
-    await render(tree(<ProjectScreen />));
-    await openPlan();
-    expect(screen.getByTestId('plan-card-split')).toBeTruthy();
-    expect((plan.goals().get(k1)?.minutes ?? 0) + (plan.goals().get(k2)?.minutes ?? 0)).toBe(240);
-  });
-
-  test('an every-day project offers the focus button', async () => {
-    const { projects, plan } = setup();
-    const a = projects.create({ name: 'Podcast' })!;
-    plan.saveGoal(a, { kind: 'daily', minutes: 10 });
-    mockParams = { id: a };
-    await render(tree(<ProjectScreen />));
-    await openPlan();
-    await fireEvent.press(screen.getByTestId('plan-card-focus'));
-    await fireEvent.press(screen.getByTestId('daily-start'));
+    const p = projects.create({ name: 'Podcast' })!;
+    plan.saveRepeat(p, Array(7).fill(20), null, null);
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    expect(screen.getByTestId('cal-recap')).toHaveTextContent(/20m left.*Podcast, 20m/);
+    await press('cal-recap');
+    await press(`cal-today-go-${p}`);
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/pomodoro',
-      params: { project: a, min: '10', auto: '1' },
+      params: { project: p, min: '20', auto: '1' },
+    });
+    // the window goes away with it
+    expect(screen.queryByTestId('cal-today')).toBeNull();
+  });
+
+  test('the ink: a pen is filled, the time of a week is changed, until when', async () => {
+    const { projects, plan } = setup();
+    const p = projects.create({ name: 'Fisica' })!;
+    plan.ink([{ id: p, minutes: 120 }]);
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    await press('cal-bottle');
+    await fireEvent(screen.getByTestId(`cal-ink-${p}`), 'accessibilityAction', {
+      nativeEvent: { actionName: 'increment' },
+    });
+    expect(plan.goals().get(p)!.minutes).toBe(180);
+
+    await press('cal-ink-time');
+    await fireEvent(screen.getByTestId('cal-time-0'), 'accessibilityAction', {
+      nativeEvent: { actionName: 'decrement' },
+    });
+    expect(plan.settings().times.a![0]).toBe(105);
+    await press('cal-time-mode-w');
+    await fireEvent(screen.getByTestId('cal-time-1'), 'accessibilityAction', {
+      nativeEvent: { actionName: 'increment' },
+    });
+    expect(plan.settings().times.w[day(4)]).toEqual([105, 135, 120, 120, 120, 60, 0]);
+    await press('cal-time-usual');
+    expect(plan.settings().times.w).toEqual({});
+  });
+
+  test('«for me»: the days it would highlight, kept with one tap and undone with another', async () => {
+    const { projects, plan, db } = setup();
+    const p = projects.create({ name: 'Fisica' })!;
+    db.run('UPDATE projects SET due_date = ? WHERE uuid = ?', [day(20), p]);
+    plan.ink([{ id: p, minutes: 600 }]);
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    await press('cal-pen-*me');
+    expect(plan.painted(day(1)).size).toBe(0);
+    await press('cal-forme-keep');
+    expect(plan.painted(day(1)).get(p)!.size).toBeGreaterThanOrEqual(5);
+    expect(total(plan, p)).toBe(600);
+    await press('cal-undo');
+    expect(plan.painted(day(1)).size).toBe(0);
+  });
+
+  test('«for me» when it does not fit: how much is short and what can be done', async () => {
+    const { projects, plan, db } = setup();
+    const p = projects.create({ name: 'Fisica' })!;
+    db.run('UPDATE projects SET due_date = ? WHERE uuid = ?', [day(8), p]);
+    plan.ink([{ id: p, minutes: 6000 }]);
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    await press('cal-pen-*me');
+    expect(screen.getByText(/short/)).toBeTruthy();
+    await press('cal-forme-time');
+    expect(screen.getByText('How much can you study?')).toBeTruthy();
+  });
+
+  test('inside a project: its pen is already the first, and only its things are there', async () => {
+    const { projects, plan } = setup();
+    const a = projects.create({ name: 'Polimi' })!;
+    const b = projects.create({ name: 'Reti', parent: a })!;
+    const other = projects.create({ name: 'English' })!;
+    plan.ink([
+      { id: a, minutes: 600 },
+      { id: b, minutes: 300 },
+      { id: other, minutes: 300 },
+    ]);
+    mockParams = { id: a, pp: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    expect(screen.getByTestId(`cal-pen-${a}`)).toBeTruthy();
+    expect(screen.getByTestId(`cal-pen-${b}`)).toBeTruthy();
+    expect(screen.queryByTestId(`cal-pen-${other}`)).toBeNull();
+    expect(screen.queryByTestId('cal-recap')).toBeNull();
+    expect(screen.getByTestId('cal-said')).toHaveTextContent(/Polimi\s+10h/);
+    await press('proj-cal-overview');
+    expect(screen.getByTestId(`cal-overview-${a}`)).toBeTruthy();
+    expect(screen.queryByTestId(`cal-overview-${other}`)).toBeNull();
+  });
+
+  test('the old address of the plan opens the calendar', async () => {
+    setup();
+    await render(<PlanRedirect />);
+    expect(mockRedirect).toHaveBeenLastCalledWith({
+      pathname: '/projects',
+      params: { view: 'cal' },
+    });
+    mockParams = { project: 'p1' };
+    await render(<PlanRedirect />);
+    expect(mockRedirect).toHaveBeenLastCalledWith({
+      pathname: '/projects',
+      params: { id: 'p1', pp: 'cal' },
     });
   });
 });
@@ -286,7 +384,7 @@ describe('project linked deck', () => {
     const deck = flashcards.createDeck({ name: 'Physics' })!;
     flashcards.linkDeck(b, deck);
     mockParams = { id: a };
-    await render(tree(<ProjectScreen />));
+    await render(tree(<ProjectsScreen />));
     await fireEvent.press(screen.getByTestId('proj-menu'));
     expect(screen.getByTestId('menu-deck')).toHaveTextContent('Missing link');
     await fireEvent.press(screen.getByTestId('menu-deck'));
