@@ -22,6 +22,7 @@ import {
   rollFrom,
   scrollFor,
   shareDays,
+  stepLayers,
   strokeHeight,
   strokePath,
   titleLines,
@@ -761,5 +762,60 @@ describe('the days of the pen taken', () => {
     ]);
     // a part without parts is one plain stroke
     expect(draw(x.reti).filter((s) => s.color === strokeColor(color(x.reti)))).toHaveLength(1);
+  });
+});
+
+describe('the time of a day', () => {
+  const see = (m: CalModel, d: number) => {
+    const { total, parts } = m.dayTime(d, (id) => m.highlighted(id));
+    return [total, parts.map((p) => [p.id, p.minutes])];
+  };
+  it('is of the parts highlighted, of what repeats, and free', () => {
+    const x = setup();
+    x.plan.saveRepeat(x.english, [30, 30, 30, 30, 30, 30, 30], null, null);
+    x.mark(x.reti, [D(5)]);
+    x.plan.redistribute();
+    const m = x.model();
+    // once each: not for who is above too
+    expect(see(m, D(5))).toEqual([
+      120,
+      [
+        [x.reti, 90],
+        [x.english, 30],
+      ],
+    ]);
+    expect(see(m, D(6))).toEqual([
+      120,
+      [
+        [null, 90],
+        [x.english, 30],
+      ],
+    ]);
+    // Sunday there is no time
+    expect(m.dayTime(D(10), (id) => m.highlighted(id)).total).toBe(0);
+  });
+  it('what a project has not given to its parts is of the project', () => {
+    const x = setup();
+    x.mark(x.reti, [D(5)]);
+    const id = x.reti;
+    x.plan.saveTimes({ ...x.model().times, s: { [id]: { [I(D(5))]: 750 } } });
+    expect(see(x.model(), D(5))).toEqual([
+      120,
+      [
+        [id, 90],
+        [x.polimi, 30],
+      ],
+    ]);
+  });
+  it('the colours of a step are one over the other', () => {
+    const l = stepLayers(
+      { w: 50, h: 40, day: 3, x: 0, y: 0 },
+      [
+        { color: 'a', minutes: 30 },
+        { color: 'b', minutes: 90 },
+      ],
+      'bg',
+    );
+    expect(l.map((s) => s.color)).toEqual(['a', 'bg', 'b']);
   });
 });

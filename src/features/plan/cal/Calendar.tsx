@@ -62,6 +62,7 @@ import { useCalWords, type CalWords } from './words';
 const VIEW_KEY = 'calendar.months';
 const LEFTOVERS_KEY = 'calendar.leftovers';
 const REST_KEY = 'calendar.rest';
+const TIME_KEY = 'calendar.time';
 const EDGE = 20;
 /** the measures of the page: today's line, the month's name, the names of the days, the line under the month */
 const TODAY_H = 66;
@@ -476,6 +477,8 @@ export function Calendar({
   const [tool, setTool] = useState<Tool>(null);
   /** the month shows the hours of the highlighted days */
   const [hours, setHours] = useState(false);
+  /** the clock near the tank: all the time of each day, until it is tapped again */
+  const [time, setTime] = useState(() => getState(db, TIME_KEY) === '1');
   /** what the Rest pen puts to rest: the last choice stays */
   const [restOf, setRestOf] = useState<RestOf>(() =>
     getState(db, REST_KEY) === 'repeats' ? 'repeats' : 'all',
@@ -504,6 +507,7 @@ export function Calendar({
   // a project that is gone takes its pen away
   if (sel && !model.pens.has(sel)) setSel(root && model.pens.has(root) ? root : null);
   const pen = sel ? (model.pens.get(sel) ?? null) : null;
+  const allTime = time && view === 1 && !(hours && pen);
   const act = useCalActions({ plan, projects, planner }, model, changed);
 
   /* ---------------- where everything goes ---------------- */
@@ -892,6 +896,39 @@ export function Calendar({
           <Ic name="undo" size={19} width={2} color={c.t} />
         </Pressable>
         <Pressable
+          testID="cal-time"
+          accessibilityRole="button"
+          accessibilityLabel={t('cal.vedi_tempo')}
+          accessibilityState={{ selected: allTime }}
+          onPress={() => {
+            haptic.tap();
+            setHours(false);
+            setTime(!allTime);
+            setState(db, TIME_KEY, allTime ? '0' : '1');
+            // the hours are written in the days only with one month at a time
+            if (!allTime && view !== 1) seeMonths(1);
+          }}
+          style={({ pressed }) => ({
+            width: 42,
+            height: 42,
+            borderRadius: 21,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: allTime ? c.t : c.soft,
+            transform: [{ scale: pressed ? 0.95 : 1 }],
+          })}
+        >
+          <Svg width={20} height={20} viewBox="0 0 24 24">
+            <Path
+              d="M12 3a9 9 0 1 0 .01 0zM12 7v5l3 2"
+              stroke={allTime ? c.bg : c.t}
+              strokeWidth={2.3}
+              strokeLinecap="round"
+              fill="none"
+            />
+          </Svg>
+        </Pressable>
+        <Pressable
           testID="cal-bottle"
           accessibilityRole="button"
           accessibilityLabel={t('cal.tuo_ink')}
@@ -1035,7 +1072,7 @@ export function Calendar({
           sel={sel}
           tool={tool}
           restOf={restOf}
-          hours={hours && !!pen}
+          hours={hours && pen ? 'pen' : time ? 'all' : null}
           words={words}
           onStroke={stroke}
           onStart={() => setBubble(false)}

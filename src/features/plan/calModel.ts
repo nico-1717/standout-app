@@ -526,6 +526,50 @@ export class CalModel {
     const mine = this.branch(id).reduce((n, x) => n + this.minutesOn(x, d), 0);
     return Math.max(m, this.partOn(id, d, id) + mine);
   }
+  /**
+   * All the time of a day and who takes it: the projects highlighted (the parts furthest inside) and what repeats; what is missing is free
+   * (id null). The biggest first. Of a day gone by, what was done. (tempoDi() on the website)
+   */
+  dayTime(
+    d: number,
+    days: (id: string) => ReadonlySet<number>,
+  ): { total: number; parts: { id: string | null; minutes: number }[] } {
+    const bigFirst = (l: { id: string | null; minutes: number }[]) =>
+      l.sort((a, b) => b.minutes - a.minutes);
+    if (d < this.today) {
+      const parts = [...(this.data.done.get(I(d)) ?? [])]
+        .filter(([id]) => this.pens.has(id))
+        .map(([id, minutes]) => ({ id, minutes }));
+      return { total: parts.reduce((n, p) => n + p.minutes, 0), parts: bigFirst(parts) };
+    }
+    if (this.rest.has(d)) return { total: 0, parts: [] };
+    const total = Math.max(this.freeOn(d), d === this.today ? this.doneOn(d) : 0);
+    const seen = new Set<string>();
+    let parts: { id: string | null; minutes: number }[] = [];
+    for (const root of this.roots()) {
+      if (!days(root).has(d)) continue;
+      const mine = this.lowestOn(root, d, days);
+      let left = this.hoursOn(root, d);
+      for (const id of mine) {
+        const minutes = this.hoursOn(id, d);
+        for (const x of this.branch(id)) seen.add(x);
+        for (const x of this.line(id)) if (!this.pen(x).week) seen.add(x);
+        left -= minutes;
+        parts.push({ id, minutes });
+      }
+      for (const x of this.branch(root)) if (!seen.has(x)) left -= this.minutesOn(x, d);
+      // what the project has not given to its parts yet
+      if (left >= 5 && !mine.includes(root)) parts.push({ id: root, minutes: left });
+    }
+    for (const id of this.pens.keys())
+      if (!seen.has(id)) parts.push({ id, minutes: this.minutesOn(id, d) });
+    parts = parts.filter((p) => p.minutes >= 1);
+    const taken = parts.reduce((n, p) => n + p.minutes, 0);
+    if (taken > total)
+      parts = parts.map((p) => ({ id: p.id, minutes: (p.minutes * total) / taken }));
+    else if (total - taken >= 1) parts.push({ id: null, minutes: total - taken });
+    return { total, parts: bigFirst(parts) };
+  }
   /** The time of a project on a day, to be shared among its parts. */
   timeOn(id: string, d: number): number {
     return this.partOn(id, d, id) + this.minutesOn(id, d);

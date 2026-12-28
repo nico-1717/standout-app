@@ -617,6 +617,24 @@ describe('the calendar of the projects', () => {
     expect(plan.settings().times.s).toEqual({});
   });
 
+  test('the clock near the tank: the time of every day, and it stays', async () => {
+    const { projects } = setup();
+    projects.create({ name: 'Fisica' });
+    mockParams = { view: 'cal' };
+    const first = await render(tree(<ProjectsScreen />));
+    const on = () => screen.getByTestId('cal-time').props.accessibilityState.selected;
+    expect(on()).toBe(false);
+    expect(screen.queryAllByTestId(/^cal-hour-/)).toHaveLength(0);
+    await press('cal-time');
+    expect(on()).toBe(true);
+    expect(screen.queryAllByTestId(/^cal-hour-/).length).toBeGreaterThan(20);
+    await first.unmount();
+    await render(tree(<ProjectsScreen />));
+    expect(on()).toBe(true);
+    await press('cal-time');
+    expect(screen.queryAllByTestId(/^cal-hour-/)).toHaveLength(0);
+  });
+
   test('undo in the free hours: only what was changed in there, the usual week too', async () => {
     const { projects, plan } = setup();
     const p = projects.create({ name: 'Fisica' })!;

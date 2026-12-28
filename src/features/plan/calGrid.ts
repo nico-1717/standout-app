@@ -413,6 +413,49 @@ export function partStroke(
 }
 export const strokeEdge = (h: number) => (h > 20 ? 3 : 1.6);
 
+/**
+ * Where the small number of a step in more colours goes: on the biggest one (the last), if there is room over the hours; or else at the
+ * top. (suGrande() on the website)
+ */
+export function numberOn(h: number, parts: { minutes: number }[], top: number): number {
+  const low = (h * parts.at(-1)!.minutes) / parts.reduce((n, p) => n + p.minutes, 0);
+  return low >= 28 ? Math.max(top, h - low + 2.5) : top;
+}
+
+/** A step in more colours, one over the other, each as tall as its time; from the top to the bottom. (aStrati() on the website) */
+export function stepLayers(
+  s: { w: number; h: number; day: number; x: number; y: number },
+  parts: { color: string; minutes: number }[],
+  bg: string,
+): Stroke[] {
+  const W = s.w - 4;
+  const { up, down } = strokeSides(W, s.h, s.day);
+  const at = { x: s.x + 2, y: s.y };
+  const sl = (7 * s.h) / 34;
+  const edge = strokeEdge(s.h);
+  const all = parts.reduce((n, p) => n + p.minutes, 0);
+  const out: Stroke[] = [{ d: closed([...up, ...down], at), color: parts[0]!.color, edge }];
+  let y = 0;
+  for (let i = 1; i < parts.length; i++) {
+    y += (parts[i - 1]!.minutes / all) * s.h;
+    if (y < 1.5) {
+      // what is over it is too little to be seen: it starts from the top
+      out.push({ ...out[0]!, color: parts[i]!.color });
+      continue;
+    }
+    if (s.h - y < 1.5) break;
+    const from = (top: number) => {
+      const k = (s.h - 1.5 - top) / (s.h - 3);
+      return closed([[1 + (sl - 1) * k, top], [W - sl + (sl - 2) * k, top], ...down], at);
+    };
+    const top = Math.min(s.h - 2, y + edge / 2);
+    // a thin line of the page between one and the other
+    out.push({ d: from(Math.max(2, top - 1.4)), color: bg, edge });
+    out.push({ d: from(top), color: parts[i]!.color, edge });
+  }
+  return out;
+}
+
 /** A moon, 24 wide: the tip of the Rest pen, and where the rest days end. */
 export const MOON = 'M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z';
 
@@ -697,9 +740,11 @@ export function hourSteps(
   days: ReadonlySet<number>,
   hours: (d: number) => number,
   flags: { has(d: number): boolean },
+  /** the time that is as tall as it can be; if it is not said, the one of the fullest day */
+  top?: number,
 ): Step[] {
   const all = new Map([...days].map((d) => [d, hours(d)]));
-  const most = Math.max(180, ...all.values());
+  const most = top ?? Math.max(180, ...all.values());
   const out: Step[] = [];
   for (const q of quads) {
     const first = firstOf(q.month);

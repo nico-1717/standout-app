@@ -14,6 +14,8 @@ import {
   drawLayers,
   flagTop,
   hourSteps,
+  numberOn,
+  stepLayers,
   lightMoons,
   linesNear,
   NUMBER_UP,
@@ -106,8 +108,19 @@ const DayNumber = memo(function DayNumber(p: {
   );
 });
 
+const OVER_TOP = 24;
+export type HoursSeen = 'pen' | 'all' | null;
+const NO_LITTLE: ReadonlyMap<number, never[]> = new Map();
+
 /** The hours of a highlighted day, with its number small in the corner. */
-const HourText = memo(function HourText({ of }: { of: Step }) {
+const HourText = memo(function HourText({
+  of,
+  parts,
+}: {
+  of: Step;
+  /** the colours of the step, from the top to the bottom */
+  parts?: { minutes: number }[];
+}) {
   // to the five minutes: «1h10», with the letters smaller
   const m = Math.round(of.minutes / 5) * 5;
   const [, big, unit, rest] = /^(\d+)([hm])(\d*)$/.exec(m ? shortHours(m) : '0h')!;
@@ -121,7 +134,7 @@ const HourText = memo(function HourText({ of }: { of: Step }) {
         style={{
           position: 'absolute',
           left: 8.5,
-          top: of.flag ? 8 : 1.5,
+          top: parts ? numberOn(of.h, parts, of.flag ? 8 : 1.5) : of.flag ? 8 : 1.5,
           color: '#ffffff',
           opacity: 0.9,
           fontSize: 8.5,
@@ -178,8 +191,8 @@ export function MonthsDrawn({
   extra?: ReadonlyMap<string, ReadonlySet<number>>;
   /** a preview: the flags stay small */
   small?: boolean;
-  /** the hours of the highlighted days in place of their number */
-  hours?: boolean;
+  /** in place of the number of a day, its hours: the ones of the pen taken, or all of them */
+  hours?: HoursSeen;
 }) {
   const a = firstOf(quads[0]!.month);
   const b = firstOf(quads[quads.length - 1]!.month + 1) - 1;
@@ -203,7 +216,19 @@ export function MonthsDrawn({
       }
       return s;
     };
-    return drawLayers(model, quads, sel, days, { dark: c.dark, bg: c.bg }, !small, hours);
+    if (hours === 'all') {
+      const time = new Map<number, ReturnType<CalModel['dayTime']>>();
+      for (const q of quads)
+        for (let d = firstOf(q.month); d < firstOf(q.month + 1); d++) {
+          const x = model.dayTime(d, days);
+          if (x.total >= 1) time.set(d, x);
+        }
+      return { strokes: [], thin: [], lit: NOBODY, little: NO_LITTLE, mine: time, time };
+    }
+    return {
+      ...drawLayers(model, quads, sel, days, { dark: c.dark, bg: c.bg }, !small, hours === 'pen'),
+      time: null,
+    };
   }, [model, quads, sel, stroke, draft?.add, rest, extra, a, b, c.dark, c.bg, small, hours]);
   const flags = useMemo(() => model.flags(sel), [model, sel]);
   const alone = useMemo(() => (sel ? NOBODY : model.alone()), [model, sel]);
@@ -233,8 +258,36 @@ export function MonthsDrawn({
   );
   const steps = useMemo(
     () =>
-      layers.mine && sel ? hourSteps(quads, layers.mine, (d) => model.hoursOn(sel, d), titles) : [],
+      layers.time
+        ? hourSteps(
+            quads,
+            new Set(layers.time.keys()),
+            (d) => layers.time!.get(d)!.total,
+            titles,
+            Math.max(180, ...(model.times.a ?? model.usual())),
+          )
+        : layers.mine && sel
+          ? hourSteps(quads, new Set(layers.mine.keys()), (d) => model.hoursOn(sel, d), titles)
+          : [],
     [layers, quads, model, sel, titles],
+  );
+  /** the time of each day in the colours of who takes it, from the top: the biggest is at the bottom, under the hours; what is free is grey */
+  const split = useMemo(
+    () =>
+      new Map(
+        [...(layers.time ?? [])].map(([d, { parts }]) => [
+          d,
+          [...parts].reverse().map((p) => ({
+            color: p.id ? strokeColor(model.pen(p.id).color) : c.dark ? '#36363C' : '#8E8E98',
+            minutes: p.minutes,
+          })),
+        ]),
+      ),
+    [layers, model, c.dark],
+  );
+  const bands = useMemo(
+    () => (layers.time ? steps.flatMap((s) => stepLayers(s, split.get(s.day)!, c.bg)) : []),
+    [layers, steps, split, c.bg],
   );
   const ink = sel ? strokeColor(model.pen(sel).color) : '';
   /** the numbers go up a little when something repeats */
@@ -248,7 +301,13 @@ export function MonthsDrawn({
   const z = FLAG[view];
   return (
     <View pointerEvents="none" style={{ height }}>
-      <Svg width={width} height={height} style={{ position: 'absolute', left: 0, top: 0 }}>
+      {/* the tallest hours of the first row go over it */}
+      <Svg
+        width={width}
+        height={height + OVER_TOP}
+        viewBox={`0 ${-OVER_TOP} ${width} ${height + OVER_TOP}`}
+        style={{ position: 'absolute', left: 0, top: -OVER_TOP }}
+      >
         {layers.strokes.map((s, i) => (
           <Path
             key={i}
@@ -260,7 +319,17 @@ export function MonthsDrawn({
             strokeLinejoin="round"
           />
         ))}
-        {steps.map((s) => (
+        {bands.map((s, i) => (
+          <Path
+            key={`time-${i}`}
+            d={s.d}
+            fill={s.color}
+            stroke={s.color}
+            strokeWidth={s.edge}
+            strokeLinejoin="round"
+          />
+        ))}
+        {(layers.time ? [] : steps).map((s) => (
           <Path
             key={s.day}
             d={s.d}
@@ -433,7 +502,7 @@ export function MonthsDrawn({
         );
       })}
       {steps.map((s) => (
-        <HourText key={s.day} of={s} />
+        <HourText key={s.day} of={s} parts={split.get(s.day)} />
       ))}
       {marks.length || moons.length ? (
         <Svg
@@ -500,7 +569,7 @@ const LineDrawn = memo(function LineDrawn({
   words: CalWords;
   c: Cl;
   draft: StrokeDraft | null;
-  hours: boolean;
+  hours: HoursSeen;
 }) {
   const year = Math.floor(line.first / 12);
   return (
@@ -583,7 +652,7 @@ export function CalBoard({
   jump,
   place,
   sel,
-  hours = false,
+  hours = null,
   tool,
   restOf = 'all',
   words,
@@ -598,8 +667,8 @@ export function CalBoard({
   jump: { to: number; n: number };
   place: BoardPlace;
   sel: string | null;
-  /** the hours of the highlighted days in place of their number */
-  hours?: boolean;
+  /** in place of the number of a day, its hours: the ones of the pen taken, or all of them */
+  hours?: HoursSeen;
   tool: Tool;
   /** what the Rest pen puts to rest */
   restOf?: RestOf;
@@ -841,7 +910,7 @@ export function CalBoard({
             words={words}
             c={c}
             draft={now && [...now.days].some((d) => inLine(l, d)) ? now : null}
-            hours={hours && view === 1}
+            hours={view === 1 ? hours : null}
           />
         ))}
         {drawing ? null : (
