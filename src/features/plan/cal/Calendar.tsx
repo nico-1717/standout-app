@@ -284,10 +284,10 @@ export function Calendar({
   const above = head + top + (root ? 0 : TODAY_H) + TITLE_H;
   // the website's page is a little longer: there the bar of the pens has the menu in it
   const tall = screen + 26;
-  const low = Math.max(0, Math.min(44, Math.min(above + DAYS_H, 330) + 582 - tall));
+  const low = Math.max(0, Math.min(44, Math.min(above + DAYS_H, 380) + 582 - tall));
   const room = Math.max(
-    view === 12 ? 420 : low ? 205 : 250,
-    tall - Math.min(above + (view === 1 ? DAYS_H : 0), 330) - (view === 1 ? 332 : 262) + low,
+    view === 12 ? 420 : low || root ? 205 : 250,
+    tall - Math.min(above + (view === 1 ? DAYS_H : 0), 380) - (view === 1 ? 332 : 262) + low,
   );
   const quads = useMemo(() => layMonths(W, view, month, room), [W, view, month, room]);
 

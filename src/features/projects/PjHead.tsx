@@ -320,8 +320,8 @@ export function SearchResults({
 /* ---------------- the page of a project ---------------- */
 
 /**
- * «‹ Projects / Polimi», the star and the three dots. The projects above are also where a dragged row can be left: it goes inside
- * them.
+ * The arrow that goes up one level, who is above in small («Projects», or «Polimi / 2 anno»), the star and the three dots. The
+ * projects above are also where a dragged row can be left: it goes inside them. The brothers are under it (BrotherTabs).
  */
 export function ProjectTop({
   crumbs,
@@ -341,6 +341,7 @@ export function ProjectTop({
   const c = usePj();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const up = crumbs[crumbs.length - 1];
   return (
     <View
       style={{
@@ -348,7 +349,7 @@ export function ProjectTop({
         alignItems: 'center',
         gap: 4,
         paddingTop: insets.top + 8,
-        paddingLeft: 14,
+        paddingLeft: 8,
         paddingRight: 10,
         backgroundColor: c.bg,
       }}
@@ -357,20 +358,29 @@ export function ProjectTop({
         horizontal
         showsHorizontalScrollIndicator={false}
         style={{ flex: 1 }}
-        contentContainerStyle={{ alignItems: 'center', gap: 8, height: 48 }}
+        contentContainerStyle={{ alignItems: 'center', gap: 7, height: 40 }}
       >
         <Pressable
-          testID="proj-home"
+          testID="proj-back"
           accessibilityRole="button"
-          accessibilityLabel={`${t('prima.indietro')}, ${t('prima.progetti')}`}
-          onPress={onHome}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 3, minHeight: 44 }}
+          accessibilityLabel={`${t('prima.indietro')}, ${up?.name ?? t('prima.progetti')}`}
+          onPress={() => (up ? onOpen(up.uuid) : onHome())}
+          style={{ width: 34, height: 40, alignItems: 'center', justifyContent: 'center' }}
         >
           <PjGlyph name="left" color={c.t} size={20} width={2.4} />
-          <Text style={crumbText(c.t)}>{t('prima.progetti')}</Text>
         </Pressable>
+        {up ? null : (
+          <Pressable
+            testID="proj-home"
+            accessibilityRole="button"
+            onPress={onHome}
+            style={{ height: 40, justifyContent: 'center' }}
+          >
+            <Text style={crumbText(c.t3)}>{t('prima.progetti')}</Text>
+          </Pressable>
+        )}
         {crumbs.map((x, i) => (
-          <Crumb key={x.uuid} x={x} last={i === crumbs.length - 1} onOpen={onOpen} />
+          <Crumb key={x.uuid} x={x} first={!i} last={x === up} onOpen={onOpen} />
         ))}
       </ScrollView>
       <Tool testID="proj-star" label={t('prima.preferito')} selected={favourite} onPress={onStar}>
@@ -391,17 +401,28 @@ export function ProjectTop({
 
 const crumbText = (color: string) => ({
   color,
-  fontSize: 16.5,
+  fontSize: 14.5,
   fontWeight: '700' as const,
-  letterSpacing: -0.16,
 });
 
-function Crumb({ x, last, onOpen }: { x: Project; last: boolean; onOpen: (id: string) => void }) {
+function Crumb({
+  x,
+  first,
+  last,
+  onOpen,
+}: {
+  x: Project;
+  first: boolean;
+  last: boolean;
+  onOpen: (id: string) => void;
+}) {
   const c = usePj();
   const { lit, attach } = useDropZone(`crumb:${x.uuid}`, x.uuid, x.name, true);
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      <Text style={{ color: c.t3, opacity: 0.6, fontSize: 16.5, fontWeight: '500' }}>/</Text>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+      {first ? null : (
+        <Text style={{ color: c.t3, opacity: 0.6, fontSize: 14.5, fontWeight: '500' }}>/</Text>
+      )}
       <Pressable
         ref={attach}
         collapsable={false}

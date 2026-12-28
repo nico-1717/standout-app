@@ -12,6 +12,10 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-na
 import { dotsShown } from './family';
 import type { Project } from './logic';
 
+type DrawHead = (at: number, to: (i: number) => void) => ReactNode;
+const Head = ({ at, to, draw }: { at: number; to: (i: number) => void; draw: DrawHead }) =>
+  draw(at, to);
+
 /**
  * The projects side by side, one at a time: a swipe goes to the one next to it, the dots say where one is. On the first page
  * they are the big projects; on the page of a project they are its brothers.
@@ -25,13 +29,14 @@ export function SideStrip({
   follow = false,
   near = false,
   dots = true,
+  head,
   onMove,
   onSettle,
   children,
 }: {
   testID: string;
   /** each dot is `${dotID}-${its place}` */
-  dotID: string;
+  dotID?: string;
   items: Project[];
   /** the one it starts from (`follow`: the strip goes there again whenever it changes) */
   first: string | null;
@@ -40,6 +45,8 @@ export function SideStrip({
   /** only the ones next to the one looked at are drawn */
   near?: boolean;
   dots?: boolean;
+  /** what goes above the slides: it knows which one is looked at, and can go to another */
+  head?: DrawHead;
   /** it has started to move to another one */
   onMove?: () => void;
   /** it has stopped on one */
@@ -99,8 +106,14 @@ export function SideStrip({
     const r = items[Math.round(x)];
     if (r && Math.abs(x - Math.round(x)) < 0.02 && r.uuid !== first) onSettle?.(r.uuid);
   };
+  const to = (i: number) => {
+    strip.current?.scrollTo({ x: i * w, animated: true });
+    go(i);
+    if (items[i] && items[i].uuid !== first) onSettle?.(items[i].uuid);
+  };
   return (
     <>
+      {head ? <Head at={at} to={to} draw={head} /> : null}
       <Animated.View style={[{ overflow: 'hidden' }, fit]}>
         <ScrollView
           ref={strip}
@@ -151,11 +164,7 @@ export function SideStrip({
               accessibilityRole="button"
               accessibilityLabel={items[i]!.name}
               accessibilityState={{ selected: i === at }}
-              onPress={() => {
-                strip.current?.scrollTo({ x: i * w, animated: true });
-                go(i);
-                if (items[i]!.uuid !== first) onSettle?.(items[i]!.uuid);
-              }}
+              onPress={() => to(i)}
               style={{ minWidth: 15, height: 34, alignItems: 'center', justifyContent: 'center' }}
             >
               <View

@@ -15,6 +15,7 @@ import { hm, nameColor, tint } from './look';
 import { noteText } from './notes';
 import { StatusRing } from './PjIcons';
 import { BigName, PjGlyph, PlayRound, usePj, type LookIcon, type Pj } from './PjLook';
+import { BrotherTabs } from './BrotherTabs';
 import { SideStrip } from './SideStrip';
 
 export type ProjectTab = 'list' | 'cal' | 'tracker';
@@ -86,13 +87,15 @@ export function ProjectHead(p: {
     <View onLayout={(e) => setW(Math.round(e.nativeEvent.layout.width) || 0)}>
       <SideStrip
         testID="proj-brothers"
-        dotID="proj-brother"
         items={p.row}
         first={me.uuid}
         w={W}
         follow
         near
-        dots={tab !== 'cal'}
+        dots={false}
+        head={(at, to) =>
+          p.row.length > 1 ? <BrotherTabs row={p.row} at={at} onPick={to} c={c} /> : null
+        }
         onSettle={(id) => {
           haptic.select();
           p.onBrother(id);

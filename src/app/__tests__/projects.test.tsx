@@ -158,6 +158,10 @@ describe('Projects › All', () => {
     expect(projects.get(k1)!.status).not.toBe('completed');
     await fireEvent.press(screen.getByTestId('bubble-out'));
     expect(screen.queryByTestId('proj-bubble')).toBeNull();
+    // the wave is the project's; a name on it is the sub-project's
+    await fireEvent.press(screen.getByTestId(`proj-field-${a}`));
+    expect(nameShown()).toBe('Alpha');
+    await fireEvent.press(screen.getByTestId('proj-back'));
     await fireEvent.press(screen.getByTestId(`proj-piece-${k2}`));
     expect(nameShown()).toBe('Kid 2');
   });
@@ -317,7 +321,9 @@ describe('Projects › page', () => {
     expect(screen.getByTestId(`proj-next-${parts[0]!}`)).toHaveTextContent(/Part 1/);
     expect(screen.getByTestId(`proj-more-${b}`)).toHaveTextContent('5 more');
     await fireEvent.press(screen.getByTestId(`proj-more-${b}`));
-    // the dots do the same, and the tab stays
+    // the names at the top do the same, and the tab stays
+    expect(screen.getByTestId('proj-brother-1')).toHaveTextContent('Beta');
+    expect(screen.getByTestId('proj-brother-1').props.accessibilityState.selected).toBe(true);
     await fireEvent.press(screen.getByTestId('proj-tab-tracker'));
     await fireEvent.press(screen.getByTestId('proj-brother-2'));
     expect(nameShown()).toBe('Gamma');
@@ -329,6 +335,11 @@ describe('Projects › page', () => {
     // here the brothers are those of the same parent
     expect(screen.getByTestId('proj-brother-1')).toBeTruthy();
     expect(screen.queryByTestId('proj-brother-2')).toBeNull();
+    // the arrow goes up one level at a time
+    await fireEvent.press(screen.getByTestId('proj-back'));
+    expect(nameShown()).toBe('Alpha');
+    await fireEvent.press(screen.getByTestId('proj-back'));
+    expect(screen.getByTestId('first-page')).toBeTruthy();
   });
 
   test('the settings open from the sub-projects too, even when all of them are hidden', async () => {

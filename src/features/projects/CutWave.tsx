@@ -89,6 +89,7 @@ export function CutWave({
     <View style={{ height: h, overflow: 'hidden' }}>
       {onField ? (
         <Pressable
+          testID={`proj-field-${r.uuid}`}
           accessible={false}
           onPress={onField}
           style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
@@ -99,44 +100,54 @@ export function CutWave({
         ? kids.map((k, i) => {
             const lit = isDone(k) || isDone(r);
             return (
-              <Pressable
+              // the name opens the sub-project; the wave around it is the project's
+              <View
                 key={k.uuid}
-                testID={`proj-piece-${k.uuid}`}
-                accessibilityRole="button"
-                onPress={() => onOpen(k.uuid)}
+                pointerEvents="box-none"
                 style={{
                   position: 'absolute',
                   top: 0,
                   bottom: 0,
                   left: (i * w) / kids.length,
                   width: w / kids.length,
-                  flexDirection: 'row',
-                  alignItems: 'flex-end',
-                  justifyContent: 'center',
-                  gap: 4,
-                  paddingHorizontal: 5,
-                  paddingBottom: 17,
+                  alignItems: 'center',
+                  justifyContent: 'flex-end',
+                  paddingBottom: 3,
                   borderLeftWidth: i ? 1.5 : 0,
                   borderLeftColor: cut,
                 }}
               >
-                {isDone(k) ? (
-                  <View style={{ marginBottom: 2 }}>
-                    <PjGlyph name="ok" color={lit ? '#fff' : soft} size={13} width={3.4} />
-                  </View>
-                ) : null}
-                <Text
-                  numberOfLines={1}
+                <Pressable
+                  testID={`proj-piece-${k.uuid}`}
+                  accessibilityRole="button"
+                  onPress={() => onOpen(k.uuid)}
                   style={{
-                    flexShrink: 1,
-                    color: lit ? '#fff' : soft,
-                    fontSize: 14,
-                    fontWeight: lit ? '800' : '700',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 4,
+                    minWidth: 44,
+                    maxWidth: '100%',
+                    minHeight: 44,
+                    paddingHorizontal: 5,
                   }}
                 >
-                  {k.name}
-                </Text>
-              </Pressable>
+                  {isDone(k) ? (
+                    <PjGlyph name="ok" color={lit ? '#fff' : soft} size={13} width={3.4} />
+                  ) : null}
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      flexShrink: 1,
+                      color: lit ? '#fff' : soft,
+                      fontSize: 14,
+                      fontWeight: lit ? '800' : '700',
+                    }}
+                  >
+                    {k.name}
+                  </Text>
+                </Pressable>
+              </View>
             );
           })
         : kids.slice(1).map((k, i) => (
