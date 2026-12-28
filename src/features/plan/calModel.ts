@@ -703,16 +703,20 @@ export class CalModel {
   }
   /** The important dates from today on. (dateInArrivo() on the website) */
   comingDates(most = 8): ComingDate[] {
+    return this.datesIn(this.today, Infinity).slice(0, most);
+  }
+  /** The important dates between two days; one that has already started is on the first of them. (dateFra() on the website) */
+  datesIn(from: number, to: number): ComingDate[] {
     const mine = this.root ? new Set(this.branch(this.root)) : null;
     const out: ComingDate[] = [];
     for (const e of this.data.events) {
       const project = e.project && this.pens.has(e.project) ? e.project : null;
-      if ((mine && !(project && mine.has(project))) || N(e.to) < this.today) continue;
+      if ((mine && !(project && mine.has(project))) || N(e.to) < from || N(e.from) > to) continue;
       out.push({
-        day: Math.max(N(e.from), this.today),
+        day: Math.max(N(e.from), from),
         title: e.title,
         high: e.high,
-        alone: !project,
+        alone: !project && N(e.to) >= this.today,
         project,
         event: e,
         which: null,
@@ -722,7 +726,7 @@ export class CalModel {
       if (!mine || mine.has(p.id))
         for (const which of ['due', 'target'] as const) {
           const day = p[which];
-          if (day !== null && day >= this.today)
+          if (day !== null && day >= from && day <= to)
             out.push({
               day,
               title: p.name,
@@ -733,7 +737,7 @@ export class CalModel {
               which,
             });
         }
-    return out.sort((a, b) => a.day - b.day).slice(0, most);
+    return out.sort((a, b) => a.day - b.day);
   }
   /** How much of some steps is for a project (with who is inside and above it) before a day. */
   plannedBefore(id: string, day: number, steps: NextStep[]): number {

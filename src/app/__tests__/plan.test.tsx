@@ -426,6 +426,36 @@ describe('the calendar of the projects', () => {
     expect(screen.getByTestId('cal-deadline')).toBeTruthy();
   });
 
+  test('the week has the flags of its dates: one opens its date, more open the day', async () => {
+    const { planner, projects } = setup();
+    const p = projects.create({ name: 'Reti' })!;
+    projects.update(p, { due_date: day(13), target_date: day(15) });
+    planner.create({ title: 'Exam', date: day(11), allDay: true, importance: 'highest' });
+    planner.create({ title: 'Dentist', date: day(13), allDay: true, importance: 'high' });
+    planner.create({ title: 'Far', date: day(20), allDay: true, importance: 'high' });
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    await press('cal-open-timeline');
+    await press('cal-timeline-week');
+    // this week has none: it is as it was
+    expect(screen.queryByTestId('cal-week-flags')).toBeNull();
+    await press('cal-week-after');
+    expect(screen.getAllByTestId(/^cal-week-flag-/).map((x) => x.props.testID)).toEqual([
+      'cal-week-flag-0',
+      'cal-week-flag-2',
+      'cal-week-flag-4',
+    ]);
+    expect(screen.getByTestId('cal-week-flag-0')).toHaveTextContent('Exam');
+    // the deadline comes before an important date
+    expect(screen.getByTestId('cal-week-flag-2')).toHaveTextContent('Reti');
+    await press('cal-week-flag-0');
+    expect(screen.getByTestId('cal-date-title').props.value).toBe('Exam');
+    await press('cal-sheet-done');
+    // back on the same week
+    await press('cal-week-flag-4');
+    expect(screen.getByTestId('cal-deadline')).toBeTruthy();
+  });
+
   test('more months at once, and from the year back to the month one was looking at', async () => {
     const { projects, plan } = setup();
     const p = projects.create({ name: 'Fisica' })!;

@@ -27,6 +27,8 @@ import {
   titleLines,
 } from '../calGrid';
 import { strokeOf } from '../cal/strokeOf';
+import { weekFlags } from '../cal/Timeline';
+import type { CalEvent } from '../calendar';
 import {
   dow,
   CalModel,
@@ -887,5 +889,32 @@ describe('the time of a day', () => {
     // and a pen inside a pen is not turned twice
     expect(m.pen(x.reti).color).toBe(turnHue(m.pen(x.reti).own, -24));
     expect(m.pen(deep).color).toBe(turnHue(m.pen(deep).own, 26));
+  });
+});
+
+describe('the dates of a week', () => {
+  const event = (title: string, from: number, to: number, high: boolean, project: string | null) =>
+    ({ id: title, title, from: I(D(from)), to: I(D(to)), high, project }) as unknown as CalEvent;
+  it('one that has already started is on the first day, the others on theirs; the most important first', () => {
+    const { model, projects, reti } = setup();
+    projects.update(reti, { due_date: I(D(13)), target_date: I(D(18)) });
+    const m = model();
+    m.data.events.push(
+      event('Trip', 9, 12, false, null),
+      event('Lab', 13, 13, false, null),
+      event('Exam', 17, 17, true, reti),
+      event('After', 18, 18, true, null),
+      event('Before', 9, 10, true, null),
+    );
+    const week = weekFlags(m.datesIn(D(11), D(17)), D(11));
+    expect(week.map((l) => l.map((x) => x.title))).toEqual([
+      ['Trip'],
+      [],
+      ['Reti', 'Lab'],
+      [],
+      [],
+      [],
+      ['Exam'],
+    ]);
   });
 });

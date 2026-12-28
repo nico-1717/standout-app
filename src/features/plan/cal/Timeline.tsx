@@ -1,14 +1,23 @@
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 
-import { dow, hm, monthOf, N, strokeColor, wordColor, type Pen } from '../calModel';
+import {
+  dow,
+  hm,
+  monthOf,
+  N,
+  strokeColor,
+  wordColor,
+  type ComingDate,
+  type Pen,
+} from '../calModel';
 import type { CalEvent } from '../calendar';
 import { useCal } from './api';
-import { RED, useCl, YELLOW } from './look';
+import { RED, TitleFlag, useCl, YELLOW } from './look';
 import { Arrow, Ic, Link, Nothing, Sub } from './parts';
 
 type When = 'all' | 'past' | 'today' | 'next';
@@ -57,6 +66,60 @@ export function weekLines(pens: Pen[], minutes: (id: string, i: number) => numbe
     else lines.push([b]);
   }
   return lines;
+}
+
+/** The dates of a week on their days, the most important first (then the one without a project). (bandiereSett() on the website) */
+export const weekFlags = (dates: ComingDate[], monday: number): ComingDate[][] =>
+  [0, 1, 2, 3, 4, 5, 6].map((i) =>
+    dates
+      .filter((x) => x.day === monday + i)
+      .sort((a, b) => Number(b.high) - Number(a.high) || Number(b.alone) - Number(a.alone)),
+  );
+
+/** The flags of a week under their days, as on the month. A tap opens the date, or the day if there are more. */
+function WeekFlags({ monday }: { monday: number }) {
+  const { model, words, open } = useCal();
+  const c = useCl();
+  const window = useWindowDimensions();
+  const [width, setWidth] = useState(window.width - 40);
+  const dates = model.datesIn(monday, monday + 6);
+  if (!dates.length) return null;
+  return (
+    <View
+      testID="cal-week-flags"
+      // under another window it is hidden, and has no width
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width || width)}
+      style={{ flexDirection: 'row', marginTop: 4, height: 40 }}
+    >
+      {weekFlags(dates, monday).map((l, i) => {
+        const x = l[0];
+        if (!x) return <View key={i} style={{ flex: 1 }} />;
+        return (
+          <Pressable
+            key={i}
+            testID={`cal-week-flag-${i}`}
+            accessibilityRole="button"
+            accessibilityLabel={[...l.map((y) => y.title), words.date(x.day)].join(', ')}
+            hitSlop={{ top: 0, bottom: 4 }}
+            onPress={() =>
+              l.length > 1
+                ? open({ kind: 'day', day: x.day })
+                : x.event
+                  ? open({ kind: 'date', day: x.day, project: x.event.project, event: x.event })
+                  : open({ kind: 'deadline', id: x.project!, which: x.which! })
+            }
+            style={{ flex: 1, paddingLeft: 1, paddingTop: 2 }}
+          >
+            <TitleFlag
+              of={{ title: x.title, high: x.high, alone: x.alone, n: l.length }}
+              w={Math.min(62, width / 7)}
+              on={c.sheet}
+            />
+          </Pressable>
+        );
+      })}
+    </View>
+  );
 }
 
 /**
@@ -410,6 +473,7 @@ export function TimelineWindow() {
               );
             })}
           </View>
+          <WeekFlags monday={monday} />
           {lines.length ? (
             <View style={{ gap: 6, marginTop: 8 }}>
               {lines.map((l, k) => (
