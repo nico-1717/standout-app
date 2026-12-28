@@ -6,6 +6,10 @@ import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
+import { CalendarSheet } from '@/features/planner/CalendarSheet';
+import { DayIcon } from '@/features/planner/DateMarks';
+import { LineIcon } from '@/features/planner/PlannerIcons';
+import type { Calendar } from '@/features/planner/repo';
 import { BookSections } from '@/features/planner/BookSections';
 import { plannerTheme } from '@/features/planner/plannerTheme';
 
@@ -31,7 +35,7 @@ export default function PlannerManage() {
   const pt = plannerTheme(uiStyle, th, plannerSettings.palette, plannerSettings.contrast_level);
   const repo = services?.planner ?? null;
   const book = services?.book ?? null;
-  const [newCal, setNewCal] = useState('');
+  const [calSheet, setCalSheet] = useState<{ calendar: Calendar | null } | null>(null);
   const [newCat, setNewCat] = useState('');
   const [words, setWords] = useState<Record<string, string>>({});
 
@@ -140,94 +144,63 @@ export default function PlannerManage() {
       >
         <Text style={heading}>{t('planner.calendari')}</Text>
         {data.cals.map((c) => (
-          <View key={c.uuid} style={card}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <Pressable
-                hitSlop={11}
-                testID={`cal-vis-${c.uuid}`}
-                accessibilityRole="switch"
-                accessibilityState={{ checked: !!c.is_visible }}
-                onPress={() => {
-                  repo.updateCalendar(c.uuid, { is_visible: !c.is_visible });
-                  changed();
-                }}
-                style={{
-                  width: 22,
-                  height: 22,
-                  borderRadius: 11,
-                  borderWidth: 2,
-                  borderColor: c.color ?? pt.accent,
-                  backgroundColor: c.is_visible ? (c.color ?? pt.accent) : 'transparent',
-                }}
-              />
-              <TextInput
-                testID={`cal-name-${c.uuid}`}
-                defaultValue={c.name}
-                style={input}
-                onEndEditing={(e) => {
-                  const n = e.nativeEvent.text.trim();
-                  if (n && n !== c.name) {
-                    repo.updateCalendar(c.uuid, { name: n });
-                    changed();
-                  }
-                }}
-              />
+          <View key={c.uuid} style={{ ...card, flexDirection: 'row', alignItems: 'center' }}>
+            <Pressable
+              hitSlop={11}
+              testID={`cal-vis-${c.uuid}`}
+              accessibilityRole="switch"
+              accessibilityLabel={c.name}
+              accessibilityState={{ checked: !!c.is_visible }}
+              onPress={() => {
+                repo.updateCalendar(c.uuid, { is_visible: !c.is_visible });
+                changed();
+              }}
+              style={{
+                width: 22,
+                height: 22,
+                borderRadius: 11,
+                borderWidth: 2,
+                borderColor: c.color ?? pt.accent,
+                backgroundColor: c.is_visible ? (c.color ?? pt.accent) : 'transparent',
+              }}
+            />
+            <Pressable
+              testID={`cal-open-${c.uuid}`}
+              accessibilityRole="button"
+              accessibilityHint={t('planner.cal_modifica')}
+              onPress={() => setCalSheet({ calendar: c })}
+              style={{
+                flex: 1,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+                minHeight: 30,
+              }}
+            >
+              <Text
+                numberOfLines={1}
+                style={{ flex: 1, color: pt.ink, fontSize: 16, fontFamily: pt.sans }}
+              >
+                {c.name}
+              </Text>
               {c.is_default ? (
                 <Text style={{ color: pt.ink3, fontSize: 12 }}>{t('planner.pre_principale')}</Text>
-              ) : (
-                <Pressable
-                  testID={`cal-del-${c.uuid}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('planner.elimina')}
-                  onPress={() =>
-                    Alert.alert(t('planner.togliere_calendario', { nome: c.name }), undefined, [
-                      { text: t('comune.annulla'), style: 'cancel' },
-                      {
-                        text: t('planner.elimina'),
-                        style: 'destructive',
-                        onPress: () => {
-                          repo.removeCalendar(c.uuid);
-                          changed();
-                        },
-                      },
-                    ])
-                  }
-                >
-                  <Text style={{ color: '#B4645F', fontSize: 14 }}>{t('planner.elimina')}</Text>
-                </Pressable>
-              )}
-            </View>
-            {swatches(
-              c.color,
-              (col) => repo.updateCalendar(c.uuid, { color: col }),
-              `cal-color-${c.uuid}`,
-            )}
+              ) : null}
+              {c.icon ? <DayIcon name={c.icon} color={c.color ?? pt.ink2} size={20} /> : null}
+              <LineIcon name="right" color={pt.ink3} size={15} />
+            </Pressable>
           </View>
         ))}
-        <View style={{ ...card, flexDirection: 'row', alignItems: 'center' }}>
-          <TextInput
-            testID="cal-new"
-            value={newCal}
-            onChangeText={setNewCal}
-            placeholder={t('planner.nuovo_calendario')}
-            placeholderTextColor={pt.ink3}
-            style={input}
-          />
-          <Pressable
-            testID="cal-add"
-            accessibilityRole="button"
-            accessibilityLabel={t('comune.aggiungi')}
-            onPress={() => {
-              const n = newCal.trim();
-              if (!n) return;
-              repo.addCalendar(n, SWATCHES[data.cals.length % SWATCHES.length]!);
-              setNewCal('');
-              changed();
-            }}
-          >
-            <Text style={{ color: pt.accentInk, fontSize: 22 }}>＋</Text>
-          </Pressable>
-        </View>
+        <Pressable
+          testID="cal-new"
+          accessibilityRole="button"
+          onPress={() => setCalSheet({ calendar: null })}
+          style={{ ...card, alignItems: 'center' }}
+        >
+          <Text style={{ color: pt.accentInk, fontSize: 16, fontFamily: pt.sans }}>
+            ＋ {t('planner.nuovo_calendario')}
+          </Text>
+        </Pressable>
 
         <Text style={{ ...heading, marginTop: 10 }}>{t('planner.categorie')}</Text>
         <Text style={{ color: pt.ink2, fontSize: 13, fontFamily: pt.sans }}>
@@ -380,6 +353,18 @@ export default function PlannerManage() {
           />
         ) : null}
       </ScrollView>
+      {calSheet ? (
+        <CalendarSheet
+          pt={pt}
+          repo={repo}
+          calendar={calSheet.calendar}
+          onClose={() => setCalSheet(null)}
+          onSaved={() => {
+            setCalSheet(null);
+            changed();
+          }}
+        />
+      ) : null}
     </View>
   );
 }

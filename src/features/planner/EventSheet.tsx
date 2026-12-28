@@ -15,6 +15,7 @@ import { Text } from '@/ui/CappedText';
 import type { Project } from '@/features/projects/logic';
 
 import { Pick, dayDiff } from './Pick';
+import { CalendarSheet } from './CalendarSheet';
 import { categoryHints } from './categoryHints';
 import { EVENT_COLORS } from './eventColors';
 import { NOTIFY_MINUTES } from './durationInput';
@@ -57,6 +58,9 @@ import {
 export type SheetTarget =
   | { mode: 'new'; date: string; start?: string; end?: string; category?: string }
   | { mode: 'edit'; view: EventView };
+
+/** l'ultima voce dei calendari: ne crea uno e lo sceglie */
+const NEW_CALENDAR = '__new';
 
 type Importance = 'normal' | 'high' | 'highest';
 type Lock = 'auto' | 'chiuso' | 'aperto';
@@ -189,7 +193,9 @@ export function EventSheet(p: {
   );
   const [contacts, setContacts] = useState<Contact[]>(() => book?.contacts() ?? []);
   const [places, setPlaces] = useState<Place[]>(() => book?.places() ?? []);
-  const [subSheet, setSubSheet] = useState<'project' | 'places' | 'contacts' | null>(null);
+  const [subSheet, setSubSheet] = useState<'project' | 'places' | 'contacts' | 'calendar' | null>(
+    null,
+  );
   // il luogo scelto; 'keep' = non toccato (resta quello che l'evento ha già)
   const [place, setPlace] = useState<PickedPlace | null | 'keep'>('keep');
   const search = usePlaceSearch(p.places, p.lang ?? 'en');
@@ -827,7 +833,7 @@ export function EventSheet(p: {
             {/* calendario e categoria affiancati (nel planner la categoria da sola); sotto, le proposte */}
             <Field pt={pt} gap={17}>
               <View style={{ flexDirection: 'row', gap: 9 }}>
-                {!inPlanner && calChoices.length > 1 ? (
+                {!inPlanner && calChoices.length ? (
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <FieldLabel pt={pt} color={pt.label}>
                       {t('planner.calendario')}
@@ -839,12 +845,19 @@ export function EventSheet(p: {
                       testID="cal"
                       title={t('planner.calendario')}
                       value={activeCal}
-                      options={calChoices.map((c) => ({
-                        id: c.uuid,
-                        label: c.name,
-                        dot: c.color ?? pt.accent,
-                      }))}
-                      onChange={(v) => set('calendar', v)}
+                      options={[
+                        ...calChoices.map((c) => ({
+                          id: c.uuid,
+                          label: c.name,
+                          dot: c.color ?? pt.accent,
+                        })),
+                        { id: NEW_CALENDAR, label: `＋ ${t('planner.nuovo_calendario')}` },
+                      ]}
+                      onChange={(v) => {
+                        if (v !== NEW_CALENDAR) return set('calendar', v);
+                        // su iPhone una finestra si apre solo quando quella dell'elenco ha finito di chiudersi
+                        setTimeout(() => setSubSheet('calendar'), 350);
+                      }}
                     />
                   </View>
                 ) : null}
@@ -1102,6 +1115,19 @@ export function EventSheet(p: {
                 title: chosen && !s.title.trim() ? chosen.name : s.title,
               }));
               setSubSheet(null);
+            }}
+          />
+        ) : null}
+        {subSheet === 'calendar' ? (
+          <CalendarSheet
+            pt={page}
+            repo={p.repo}
+            calendar={null}
+            onClose={() => setSubSheet(null)}
+            onSaved={(uuid) => {
+              setSubSheet(null);
+              p.onChanged();
+              set('calendar', uuid);
             }}
           />
         ) : null}

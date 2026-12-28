@@ -68,10 +68,10 @@ describe('Planner calendars and categories', () => {
   test('adds a calendar and a category, hides a calendar, recolours a category', async () => {
     const repo = setup();
     await renderIt();
-    await fireEvent.changeText(screen.getByTestId('cal-new'), 'Work');
-    await fireEvent.press(screen.getByTestId('cal-add'));
-    const work = repo.calendars().find((c) => c.name === 'Work')!;
-    expect(work).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('cal-new'));
+    await fireEvent.changeText(screen.getByTestId('calsheet-name'), 'Work');
+    await fireEvent.press(screen.getByTestId('calsheet-save'));
+    expect(repo.calendars().find((c) => c.name === 'Work')).toMatchObject({ look: 'plain' });
     await fireEvent.press(screen.getByTestId('cal-vis-cal-main'));
     expect(repo.calendars().find((c) => c.uuid === 'cal-main')!.is_visible).toBeFalsy();
 
@@ -106,10 +106,41 @@ describe('Planner calendars and categories', () => {
       buttons?.find((b) => b.style === 'destructive')?.onPress?.();
     });
     await renderIt();
-    expect(screen.queryByTestId('cal-del-cal-main')).toBeNull();
-    await fireEvent.press(screen.getByTestId(`cal-del-${other}`));
+    await fireEvent.press(screen.getByTestId('cal-open-cal-main'));
+    expect(screen.queryByTestId('calsheet-delete')).toBeNull();
+    await fireEvent.press(screen.getByTestId('calsheet-cancel'));
+    await fireEvent.press(screen.getByTestId(`cal-open-${other}`));
+    await fireEvent.press(screen.getByTestId('calsheet-delete'));
     expect(alert).toHaveBeenCalled();
     expect(repo.calendars().map((c) => c.uuid)).toEqual(['cal-main']);
     await act(async () => {});
+  });
+
+  test('a calendar can colour the whole day, with its icon; the name alone may be enough', async () => {
+    const repo = setup();
+    await renderIt();
+    const add = async (name: string, then?: () => Promise<unknown>) => {
+      await fireEvent.press(screen.getByTestId('cal-new'));
+      await fireEvent.changeText(screen.getByTestId('calsheet-name'), name);
+      await then?.();
+      await fireEvent.press(screen.getByTestId('calsheet-save'));
+      return repo.calendars().find((c) => c.name === name)!;
+    };
+    expect(await add('Work transfer')).toMatchObject({ look: 'day', icon: 'brief' });
+    const lab = await add('Lab', async () => {
+      await fireEvent.press(screen.getByTestId('calsheet-look-day'));
+      await fireEvent.press(screen.getByTestId('calsheet-icon-plane'));
+      await fireEvent.press(screen.getByTestId('calsheet-color-#F7B267'));
+    });
+    expect(lab).toMatchObject({ look: 'day', icon: 'plane', color: '#F7B267' });
+  });
+
+  test('changing only the name leaves the colour as it is', async () => {
+    const repo = setup();
+    await renderIt();
+    await fireEvent.press(screen.getByTestId('cal-open-cal-main'));
+    await fireEvent.changeText(screen.getByTestId('calsheet-name'), 'Mine');
+    await fireEvent.press(screen.getByTestId('calsheet-save'));
+    expect(repo.calendars()[0]).toMatchObject({ name: 'Mine', color: null });
   });
 });

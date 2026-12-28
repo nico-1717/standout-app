@@ -61,9 +61,14 @@ export function CalendarSheet(p: {
   const { t } = useTranslation();
   const { pt: page, calendar } = p;
   const [name, setName] = useState(calendar?.name ?? '');
-  const [color, setColor] = useState(() =>
-    longHex(calendar?.color, EVENT_COLORS[p.repo.calendars().length % EVENT_COLORS.length]!.hex),
+  // senza un colore suo il calendario ha quello dell'app: finché non se ne sceglie uno resta così
+  const [startColor] = useState(() =>
+    longHex(
+      calendar ? (calendar.color ?? page.accent) : null,
+      EVENT_COLORS[p.repo.calendars().length % EVENT_COLORS.length]!.hex,
+    ),
   );
+  const [color, setColor] = useState(startColor);
   const [picked, setPicked] = useState<CalendarStyle | null>(
     calendar ? { look: calendar.look ?? 'plain', icon: calendar.icon ?? null } : null,
   );
@@ -75,8 +80,8 @@ export function CalendarSheet(p: {
     const n = name.trim();
     if (!n) return;
     const uuid = calendar?.uuid ?? p.repo.addCalendar(n, color);
-    if (calendar && (n !== calendar.name || color !== calendar.color))
-      p.repo.updateCalendar(uuid, { name: n, color });
+    if (calendar && n !== calendar.name) p.repo.updateCalendar(uuid, { name: n });
+    if (calendar && color !== startColor) p.repo.updateCalendar(uuid, { color });
     if (picked) p.repo.setCalendarStyle(uuid, picked);
     p.onSaved(uuid);
   };

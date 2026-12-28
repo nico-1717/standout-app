@@ -42,3 +42,4 @@ Risposte date da Nico nel tabellone «Standout Decision Board» (26 schede). Qui
 - Si fa **prima nell'app**; il sito resta com'è finché tutto non è a posto.
 - Giornate tipo: per ultime, con la prima proposta.
 - Feste, compleanni e date nel calendario: proposta «Dates 2», ognuno con la sua forma. Le vacanze e i viaggi colorano per intero tutti i loro giorni.
+- Foglio «nuovo calendario» approvato: colore, come si vedono i suoi eventi (normale, tutto il giorno, compleanno, bandierina) e disegno; si apre anche dal popup dell'evento.
