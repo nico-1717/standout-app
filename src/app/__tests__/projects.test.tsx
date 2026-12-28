@@ -7,6 +7,7 @@ import { nextBatch } from '@/core/sync/outbox';
 import { ThemeProvider } from '@/core/theme/ThemeProvider';
 import { FlashcardsRepo } from '@/features/flashcards/repo';
 import { PlanRepo } from '@/features/plan/repo';
+import { LanguagesRepo } from '@/features/languages/repo';
 import { PomodoroRepo } from '@/features/pomodoro/repo';
 import { ProjectOptionsStore } from '@/features/projects/options';
 import { ProjectsRepo } from '@/features/projects/repo';
@@ -685,6 +686,68 @@ describe('Projects › the … menu', () => {
     await fireEvent.press(screen.getByTestId('menu-deck'));
     await fireEvent.press(screen.getByTestId('menu-deck-remove'));
     expect(cards.linkedDeck(a)).toBeNull();
+  });
+
+  test('flashcards: a language too, in place of the deck; even when a sub-project has a deck', async () => {
+    const { db, projects } = setup();
+    const cards = new FlashcardsRepo(db);
+    const languages = new LanguagesRepo(db, 7, projects);
+    Object.assign(mockServices as object, { flashcards: cards, languages });
+    const a = projects.create({ name: 'Alpha' })!;
+    const k = projects.create({ name: 'Kid', parent: a })!;
+    const mine = cards.createDeck({ name: 'Mine' } as never) as string;
+    const kids = cards.createDeck({ name: 'Of the kid' } as never) as string;
+    const de = languages.addCourse('it', 'de', 'en') as string;
+    languages.addWord(languages.createDeck(de, { name: 'Food' })!, { word: 'Brot' });
+    cards.linkDeck(a, mine);
+    mockParams = { id: a };
+    const view = await renderPage();
+    const menuPage = async () => {
+      mockVersion += 1;
+      await redraw(view);
+      await openMenu();
+      await fireEvent.press(screen.getByTestId('menu-deck'));
+    };
+    await menuPage();
+    await fireEvent.press(screen.getByTestId('menu-deck-other'));
+    await swapped();
+    await fireEvent.press(screen.getByTestId(`deck-pick-${de}`));
+    expect(cards.linkedDeck(a)).toBeNull();
+    expect(languages.course(de)!.project_uuid).toBe(a);
+
+    // its page: the words, play and open go to the language
+    await menuPage();
+    expect(screen.getByTestId('menu-deck-name')).toHaveTextContent('German');
+    expect(screen.getByText('1 words')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('menu-deck-play'));
+    await swapped();
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: '/fc-setup', params: { course: de } });
+    await menuPage();
+    await fireEvent.press(screen.getByTestId('menu-deck-open'));
+    await swapped();
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: '/lang-course', params: { id: de } });
+    await menuPage();
+    await fireEvent.press(screen.getByTestId('menu-deck-remove'));
+    expect(languages.course(de)!.project_uuid).toBeNull();
+
+    // a deck in a sub-project: here only a language can be chosen
+    cards.linkDeck(k, kids);
+    await menuPage();
+    await swapped();
+    await fireEvent.press(screen.getByTestId(`deck-pick-${mine}`));
+    expect(screen.getByTestId('proj-deck-problem')).toHaveTextContent(/sub-projects/);
+    expect(cards.linkedDeck(a)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`deck-pick-${de}`));
+    expect(languages.course(de)!.project_uuid).toBe(a);
+
+    // and a deck takes the place of the language
+    cards.linkDeck(k, null);
+    await menuPage();
+    await fireEvent.press(screen.getByTestId('menu-deck-other'));
+    await swapped();
+    await fireEvent.press(screen.getByTestId(`deck-pick-${mine}`));
+    expect(cards.linkedDeck(a)).toBe(mine);
+    expect(languages.course(de)!.project_uuid).toBeNull();
   });
 });
 

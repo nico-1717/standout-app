@@ -7,7 +7,10 @@ import { Sheet } from '@/features/habits/Sheet';
 import { habitsTheme } from '@/features/habits/habitsTheme';
 import type { Project } from '@/features/projects/logic';
 
-import { DeckPicker } from './DeckPicker';
+import { langName } from '@/features/languages/langs';
+import type { LanguagesRepo } from '@/features/languages/repo';
+
+import { DeckPicker, type PickLang } from './DeckPicker';
 import type { FlashcardsRepo } from './repo';
 
 export const CONFLICT_KEY = {
@@ -32,22 +35,42 @@ export function deckOfProject(
   return null;
 }
 
-/** Chooses the deck of a project; a deck already of another project says so. */
+/** The languages as they are chosen next to the decks. */
+export const pickLangs = (repo: LanguagesRepo | null | undefined, ui: 'it' | 'en'): PickLang[] =>
+  (repo?.courses() ?? []).map((c) => ({
+    uuid: c.uuid,
+    name: langName(c.learn_lang, ui, false),
+    lang: c.learn_lang,
+  }));
+
+/**
+ * Chooses the flashcards of a project: a deck (already of another project, it says so) or a whole language, which leaves the
+ * project it had. A project has one or the other.
+ */
 export function DeckLinkSheet(p: {
   repo: FlashcardsRepo;
+  languages?: LanguagesRepo | null;
+  /** some sub-projects have a deck: only a language can be chosen here */
+  below?: boolean;
   projects: Project[];
   project: string;
   changed: () => void;
   onClose: () => void;
 }) {
   const th = useTheme();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const ht = useMemo(() => habitsTheme(th.scheme, undefined, th.style), [th.scheme, th.style]);
   const [problem, setProblem] = useState<string | null>(null);
   const decks = p.repo.decks();
   const own = p.repo.linkedDeck(p.project);
+  const language = p.languages?.ofProject(p.project) ?? null;
+  const langs = pickLangs(p.languages, i18n.language === 'en' ? 'en' : 'it');
   const pick = (deck: string | null) => {
     setProblem(null);
+    if (deck !== null && p.below) {
+      setProblem(t('progetti.deck_nei_figli'));
+      return;
+    }
     if (deck !== null) {
       const c = p.repo.deckLinkConflict(deck, p.project);
       if (c) {
@@ -61,9 +84,16 @@ export function DeckLinkSheet(p: {
       }
     }
     if (p.repo.linkDeck(p.project, deck)) {
+      if (language) p.languages?.setProject(language.uuid, null);
       p.changed();
       p.onClose();
     }
+  };
+  const pickLang = (course: string) => {
+    if (p.languages?.setProject(course, p.project, { swap: true }) !== true) return;
+    if (own) p.repo.linkDeck(p.project, null);
+    p.changed();
+    p.onClose();
   };
   return (
     <Sheet
@@ -81,8 +111,10 @@ export function DeckLinkSheet(p: {
         ) : null}
         <DeckPicker
           decks={decks}
-          value={own}
+          value={own ?? language?.uuid ?? null}
           onPick={pick}
+          langs={langs}
+          onLang={pickLang}
           allowRoot
           rootLabel={t('progetti.nessuna_materia')}
         />

@@ -713,6 +713,7 @@ export function NewProject({
         <DeckSheet
           value={deck}
           repo={repos.flashcards ?? null}
+          languages={repos.languages ?? null}
           projects={all}
           onPick={(v) => set({ deck: v })}
           onClose={() => setSheet(null)}

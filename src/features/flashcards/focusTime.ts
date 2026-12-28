@@ -202,6 +202,38 @@ export function markOrphans(db: SqlDb, now: string): void {
   }
 }
 
+/**
+ * A language goes to another project: the time played in it goes too, if it was in the old project or in none. What was
+ * corrected by hand stays (fc_tempo_collega_corso on the website: the server does the same when it receives the language).
+ */
+export function moveCourseTime(
+  db: SqlDb,
+  course: string,
+  from: string | null,
+  to: string,
+  now: string,
+): void {
+  const movable = new Set(
+    db
+      .all<{ uuid: string }>(
+        `SELECT uuid FROM pomodoro_sessions
+          WHERE mode = ${FOCUS_MODE} AND is_manual = 0 AND (project_uuid IS NULL OR project_uuid = ?)`,
+        [from],
+      )
+      .map((r) => r.uuid),
+  );
+  if (!movable.size) return;
+  for (const d of db.all<{ uuid: string }>(
+    `SELECT d.uuid FROM fc_game_durations d JOIN fc_games g ON g.uuid = d.game_uuid
+      WHERE g.kind = 'vocab' AND g.course_uuid = ? AND d.duration_seconds >= ${FOCUS_MIN_SECONDS}`,
+    [course],
+  )) {
+    const session = focusUuid(d.uuid);
+    if (movable.has(session))
+      patchRow(db, 'pomodoro_sessions', session, { project_uuid: to, updated_at: now });
+  }
+}
+
 export interface NamedDeck {
   uuid: string;
   name: string;

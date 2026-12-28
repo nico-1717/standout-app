@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -17,6 +17,7 @@ import {
   learnChoices,
 } from '@/features/languages/langs';
 import type { Course, CourseError } from '@/features/languages/repo';
+import { ProjectSheet } from '@/features/projects/ProjectSheet';
 import { Card, Header, PrimaryButton, SectionLabel, TextButton, titleStyle } from '@/ui/kit';
 
 const ERROR_KEY: Record<CourseError, string> = {
@@ -47,6 +48,8 @@ export default function LanguagesScreen() {
   const [options, setOptions] = useState<string | null>(params.options ?? null);
   const [variantFor, setVariantFor] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  /** the language whose project is being chosen */
+  const [linking, setLinking] = useState<Course | null>(null);
 
   const data = useMemo(() => {
     void version;
@@ -124,6 +127,7 @@ export default function LanguagesScreen() {
 
   const courseCard = (c: Course, i: number) => {
     const st = stats.get(c.uuid) ?? { words: 0, learnt: 0 };
+    const project = c.project_uuid ? services.projects.get(c.project_uuid) : null;
     const pct = st.words ? Math.round((st.learnt / st.words) * 100) : 0;
     const variants = LANGS.filter((l) => langBase(l.code) === langBase(c.learn_lang));
     return (
@@ -178,22 +182,15 @@ export default function LanguagesScreen() {
         </Pressable>
         {options === c.uuid ? (
           <View style={{ paddingHorizontal: 14, paddingBottom: 12, gap: 4 }}>
-            <Pressable
+            <TextButton
               testID={`lang-project-${c.uuid}`}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: !!c.project_uuid }}
-              disabled={!!c.project_uuid}
-              hitSlop={10}
-              onPress={() => {
-                repo.linkProject(c.uuid, ui);
-                changed();
-              }}
-              style={{ alignItems: 'center', padding: 8, opacity: c.project_uuid ? 0.55 : 1 }}
-            >
-              <Text style={{ color: th.brand, fontSize: 15 }}>
-                {t(c.project_uuid ? 'fchub.progetto_collegato' : 'fchub.collega_progetto')}
-              </Text>
-            </Pressable>
+              label={
+                project
+                  ? t('fchub.progetto_di', { nome: project.name })
+                  : t('fchub.collega_progetto')
+              }
+              onPress={() => setLinking(c)}
+            />
             {variants.length > 1 ? (
               <TextButton
                 testID={`lang-variant-${c.uuid}`}
@@ -451,6 +448,29 @@ export default function LanguagesScreen() {
           </Card>
         ) : null}
       </ScrollView>
+      {linking ? (
+        <ProjectSheet
+          visible
+          title={t('fchub.collega_progetto')}
+          testID="lang-project-sheet"
+          projects={services.projects.all()}
+          value={linking.project_uuid}
+          onPick={(project) => {
+            const done = repo.setProject(linking.uuid, project);
+            if (done && done !== true) {
+              Alert.alert(
+                t('fchub.err_progetto_altro', {
+                  lingua: langName(done.other.learn_lang, ui, false),
+                }),
+              );
+              return;
+            }
+            setLinking(null);
+            changed();
+          }}
+          onClose={() => setLinking(null)}
+        />
+      ) : null}
     </View>
   );
 }

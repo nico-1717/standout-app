@@ -4,7 +4,8 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import type { FlashcardsRepo } from '@/features/flashcards/repo';
-import { CONFLICT_KEY } from '@/features/flashcards/DeckLinkSheet';
+import type { LanguagesRepo } from '@/features/languages/repo';
+import { CONFLICT_KEY, pickLangs } from '@/features/flashcards/DeckLinkSheet';
 import { DeckPicker } from '@/features/flashcards/DeckPicker';
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
@@ -348,21 +349,24 @@ export function DateSheet({
 export function DeckSheet({
   value,
   repo,
+  languages,
   projects,
   onPick,
   onClose,
 }: {
   value: Exclude<DeckChoice, null>;
   repo: FlashcardsRepo | null;
+  languages: LanguagesRepo | null;
   projects: Project[];
   onPick: (d: Exclude<DeckChoice, null>) => void;
   onClose: () => void;
 }) {
   const c = useNv();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [choosing, setChoosing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const decks = repo?.decks() ?? [];
+  const langs = pickLangs(languages, i18n.language === 'en' ? 'en' : 'it');
   const tick = <PjGlyph name="ok" color={c.link} size={20} width={2.8} />;
   const take = (d: Exclude<DeckChoice, null>) => {
     onPick(d);
@@ -402,6 +406,10 @@ export function DeckSheet({
               decks={decks}
               value={typeof value === 'object' ? value.uuid : null}
               onPick={choose}
+              langs={langs}
+              onLang={(id) =>
+                take({ uuid: id, name: langs.find((l) => l.uuid === id)?.name ?? '', lang: true })
+              }
             />
           </View>
         ) : (
@@ -413,7 +421,7 @@ export function DeckSheet({
               onPress={() => take('new')}
               right={value === 'new' ? tick : null}
             />
-            {decks.length ? (
+            {decks.length || langs.length ? (
               <Line
                 testID="new-deck-choose"
                 label={typeof value === 'object' ? value.name : t('nuovo.mazzo_scegli')}

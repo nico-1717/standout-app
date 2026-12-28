@@ -279,22 +279,22 @@ export default function ProjectsScreen() {
     if (swap.current) clearTimeout(swap.current);
     swap.current = setTimeout(next, SWAP_MS);
   };
+  /** its own deck, its own language, the deck of a project above, those of the ones below: as on the website */
   const deckLink = (uuid: string): DeckLink => {
     const cards = services.flashcards;
     const found = cards ? deckOfProject(cards, all, uuid) : null;
+    const course = found?.own ? null : services.languages?.ofProject(uuid);
+    if (course)
+      return {
+        kind: 'course',
+        deck: course.uuid,
+        name: langName(course.learn_lang, i18n.language === 'en' ? 'en' : 'it', false),
+      };
     if (cards && found) {
       const name = cards.decks().find((d) => d.uuid === found.deck)?.name ?? '';
       return { kind: found.own ? 'own' : 'above', deck: found.deck, name };
     }
-    if (subtreeIds(all, uuid).some((id) => data.decks.has(id))) return { kind: 'below' };
-    const course = services.languages?.courses().find((c) => c.project_uuid === uuid);
-    return course
-      ? {
-          kind: 'course',
-          deck: course.uuid,
-          name: langName(course.learn_lang, i18n.language === 'en' ? 'en' : 'it', false),
-        }
-      : null;
+    return subtreeIds(all, uuid).some((id) => data.decks.has(id)) ? { kind: 'below' } : null;
   };
 
   const showTags = opts.mostra_tag;
@@ -515,7 +515,8 @@ export default function ProjectsScreen() {
             first={menu}
             parent={crumbs[crumbs.length - 1] ?? null}
             deck={deckLink(me.uuid)}
-            count={(deck) => {
+            count={(deck, language) => {
+              if (language) return services.languages?.count(deck) ?? { cards: 0, review: 0 };
               const s = services.games?.deckStats().get(deck);
               return { cards: s?.total ?? 0, review: s?.hard ?? 0 };
             }}
@@ -529,25 +530,31 @@ export default function ProjectsScreen() {
             onTasks={services.tasks ? () => afterMenu(() => openNote('tasks')) : null}
             onNote={() => afterMenu(() => openNote('note'))}
             onLinkDeck={() => {
-              if (deckLink(me.uuid)?.kind === 'below') {
+              if (deckLink(me.uuid)?.kind === 'below' && !services.languages?.courses().length) {
                 Alert.alert(t('progetti.deck_nei_figli'));
                 return;
               }
               afterMenu(() => setLinking(true));
             }}
             onUnlinkDeck={() => {
-              services.flashcards?.linkDeck(me.uuid, null);
+              const link = deckLink(me.uuid);
+              if (link?.kind === 'course') services.languages?.setProject(link.deck, null);
+              else services.flashcards?.linkDeck(me.uuid, null);
               setMenu(undefined);
               changed();
             }}
-            onOpenDeck={(id) =>
-              afterMenu(() => router.push({ pathname: '/fc-deck', params: { id } }))
+            onOpenDeck={(id, language) =>
+              afterMenu(() =>
+                router.push({ pathname: language ? '/lang-course' : '/fc-deck', params: { id } }),
+              )
             }
-            onPlayDeck={(id) =>
-              afterMenu(() => router.push({ pathname: '/fc-setup', params: { preselect: id } }))
-            }
-            onCourse={(id) =>
-              afterMenu(() => router.push({ pathname: '/lang-course', params: { id } }))
+            onPlayDeck={(id, language) =>
+              afterMenu(() =>
+                router.push({
+                  pathname: '/fc-setup',
+                  params: language ? { course: id } : { preselect: id },
+                }),
+              )
             }
             onMove={() => afterMenu(() => setPageAction({ kind: 'move', id: me.uuid }))}
             onReorder={() => {
@@ -582,6 +589,8 @@ export default function ProjectsScreen() {
         {me && linking && services.flashcards ? (
           <DeckLinkSheet
             repo={services.flashcards}
+            languages={services.languages ?? null}
+            below={deckLink(me.uuid)?.kind === 'below'}
             projects={all}
             project={me.uuid}
             changed={changed}

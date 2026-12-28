@@ -17,6 +17,7 @@ import {
   type Deck,
 } from '@/features/flashcards/logic';
 import { GameRepo, vocabScope, type GameStore } from '@/features/flashcards/game';
+import { moveCourseTime } from '@/features/flashcards/focusTime';
 import { handOver, neverSent, placeAfter } from '@/features/flashcards/restructure';
 import { stamp } from '@/features/flashcards/study';
 import type { ProjectsRepo } from '@/features/projects/repo';
@@ -218,23 +219,43 @@ export class LanguagesRepo {
     return true;
   }
 
-  /** «Collega un progetto» (fc_languages.js): a un corso senza progetto ne dà uno, quello della lingua. Torna l'uuid del progetto, o null se il corso non c'è. */
-  linkProject(uuid: string, ui: 'it' | 'en' = 'it'): string | null {
+  /** The language linked to a project, or null. */
+  ofProject(project: string): Course | null {
+    return this.courses().find((c) => c.project_uuid === project) ?? null;
+  }
+
+  /**
+   * Links the whole language to a project, or to none (fc_tempo_collega_corso on the website). A project has one language
+   * only: if another one is there it says which, unless `swap` (then that one is left without a project). The time already
+   * played goes with the language; without a project it stays where it is. Null = no such language or project.
+   */
+  setProject(
+    uuid: string,
+    project: string | null,
+    { swap = false }: { swap?: boolean } = {},
+  ): true | { other: Course } | null {
     const cur = this.course(uuid);
-    if (!cur) return null;
-    if (cur.project_uuid) return cur.project_uuid;
-    let project: string | null = null;
-    this.db.transaction(() => {
-      project = this.projectFor(cur.learn_lang, ui, uuid);
-      const now = this.clock();
-      patchRow(this.db, 'fc_vocab_courses', uuid, { project_uuid: project, updated_at: now });
+    if (!cur || (project !== null && !this.projects.get(project))) return null;
+    const others =
+      project === null
+        ? []
+        : this.courses().filter((c) => c.project_uuid === project && c.uuid !== uuid);
+    if (others[0] && !swap) return { other: others[0] };
+    const now = this.clock();
+    const write = (course: string, to: string | null) => {
+      patchRow(this.db, 'fc_vocab_courses', course, { project_uuid: to, updated_at: now });
       enqueue(
         this.db,
-        { table: 'fc_vocab_courses', uuid, op: 'upsert', patch: { project_uuid: project } },
+        { table: 'fc_vocab_courses', uuid: course, op: 'upsert', patch: { project_uuid: to } },
         now,
       );
+    };
+    this.db.transaction(() => {
+      for (const c of others) write(c.uuid, null);
+      if (cur.project_uuid !== project) write(uuid, project);
+      if (project !== null) moveCourseTime(this.db, uuid, cur.project_uuid, project, now);
     });
-    return project;
+    return true;
   }
 
   /** Mette il corso tra `before` e `after` (null = in cima / in fondo). */
@@ -315,6 +336,18 @@ export class LanguagesRepo {
       s.words += 1;
       if (learnt.has(d.uuid)) s.learnt += 1;
       out.set(d.course, s);
+    }
+    return out;
+  }
+
+  /** How many words (with the sub-words) a language has and how many are to review. */
+  count(course: string): { cards: number; review: number } {
+    const stats = this.games(course).deckStats();
+    const out = { cards: 0, review: 0 };
+    for (const d of this.decks(course)) {
+      const s = d.parent_uuid ? undefined : stats.get(d.uuid);
+      out.cards += s?.total ?? 0;
+      out.review += s?.hard ?? 0;
     }
     return out;
   }

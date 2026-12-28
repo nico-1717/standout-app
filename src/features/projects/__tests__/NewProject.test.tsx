@@ -6,6 +6,7 @@ import '@/core/i18n';
 import { pickToRead } from '@/core/media/pickImage';
 import { ThemeProvider } from '@/core/theme/ThemeProvider';
 import { FlashcardsRepo } from '@/features/flashcards/repo';
+import { LanguagesRepo } from '@/features/languages/repo';
 import { PlanRepo } from '@/features/plan/repo';
 
 import { partsOf } from '../createTree';
@@ -223,6 +224,19 @@ describe('the «New project» page', () => {
     await fireEvent.press(screen.getByText('Free one'));
     await press('new-done');
     expect(r.flashcards.linkedDeck(onSaved.mock.calls[0]![0])).toBe(free);
+  });
+
+  test('a language can be its flashcards: it leaves the project it had', async () => {
+    const r = setup();
+    const languages = new LanguagesRepo(r.db, 7, r.projects);
+    const de = languages.addCourse('it', 'de', 'en') as string;
+    const { onSaved } = await open(Object.assign(r, { languages }), { name: 'Certificate' });
+    await press('new-deck-field');
+    await press('new-deck-choose');
+    await fireEvent.press(screen.getByTestId(`deck-pick-${de}`));
+    expect(screen.getByTestId('new-deck-field')).toHaveTextContent('German');
+    await press('new-done');
+    expect(languages.course(de)!.project_uuid).toBe(onSaved.mock.calls[0]![0]);
   });
 
   test('leaving asks first, if something is written', async () => {

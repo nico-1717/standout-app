@@ -551,9 +551,10 @@ export default function DeckScreen() {
 
   // il progetto collegato alla categoria (o al primo antenato collegato), come il sito
   const prjChain = [id, ...[...crumbs].reverse().map((c) => c.uuid)];
-  // a language course has one project of its own, not one per category: no project chip there
+  // a language has one project for all its categories
+  const tongue = vocab && course ? services.languages.course(course) : null;
   const prjLink = vocab
-    ? undefined
+    ? { via: false, uuid: tongue?.project_uuid ?? null }
     : prjChain
         .map((u) => ({ via: u !== id, uuid: services.flashcards.linkedProject(u) }))
         .find((x) => x.uuid !== null);
@@ -576,6 +577,19 @@ export default function DeckScreen() {
   };
   const chipText = { color: '#fff', fontSize: 11, fontWeight: '800' as const };
   const pickProject = (uuid: string | null) => {
+    if (tongue) {
+      const done = uuid ? services.languages.setProject(tongue.uuid, uuid) : null;
+      if (done && done !== true)
+        Alert.alert(
+          t('fchub.err_progetto_altro', {
+            lingua: langName(done.other.learn_lang, uiLang, false),
+          }),
+        );
+      if (done !== true) return;
+      changed();
+      setLinkOpen(false);
+      return;
+    }
     // as on the website: the project's «Flashcards» sub-project is the one that gets the deck
     if (uuid && linkDeckInto(services, id, uuid)) {
       changed();
@@ -629,7 +643,7 @@ export default function DeckScreen() {
 
   const tone = catTones(deck.color);
   // the two sides: question and answer for study, the two languages (with their flags) for a language course
-  const langCourse = course ? services.languages.course(course) : null;
+  const langCourse = tongue;
   const sideLabel = (side: 'q' | 'a') => {
     if (!langCourse) return t(side === 'q' ? 'fc.ifc_domanda' : 'fc.ifc_risposta');
     const code = side === 'q' ? langCourse.learn_lang : langCourse.known_lang;
@@ -1231,7 +1245,7 @@ export default function DeckScreen() {
                       {linkedPrj.leaf}
                     </Text>
                   </Pressable>
-                ) : vocab ? null : (
+                ) : (
                   <Pressable
                     testID="fcd-project-link"
                     accessibilityRole="button"

@@ -49,8 +49,8 @@ export function MenuWindow(p: {
   me: Project;
   parent: Project | null;
   deck: DeckLink;
-  /** how many cards the deck has and how many are to review (asked only when its page opens) */
-  count: (deck: string) => { cards: number; review: number };
+  /** how many cards the deck (or words the language) has and how many are to review (asked only when its page opens) */
+  count: (deck: string, language: boolean) => { cards: number; review: number };
   canReorder: boolean;
   today: string;
   first?: MenuPage;
@@ -61,9 +61,8 @@ export function MenuWindow(p: {
   onNote: () => void;
   onLinkDeck: () => void;
   onUnlinkDeck: () => void;
-  onOpenDeck: (deck: string) => void;
-  onPlayDeck: (deck: string) => void;
-  onCourse: (course: string) => void;
+  onOpenDeck: (deck: string, language: boolean) => void;
+  onPlayDeck: (deck: string, language: boolean) => void;
   onMove: () => void;
   onReorder: () => void;
   onDelete: () => void;
@@ -180,10 +179,7 @@ export function MenuWindow(p: {
             label={p.deck.name}
             fill={tint(me.color).full}
             ink={lit}
-            onPress={() => {
-              if (p.deck?.kind === 'course') p.onCourse(p.deck.deck);
-              else setPage('deck');
-            }}
+            onPress={() => setPage('deck')}
           >
             <PjGlyph name="cards" color="#fff" size={21} width={2} />
           </Quick>
@@ -388,7 +384,7 @@ export function MenuWindow(p: {
             colors(close)
           ) : page === 'due' || page === 'target' ? (
             calendar(page, close)
-          ) : page === 'deck' && (p.deck?.kind === 'own' || p.deck?.kind === 'above') ? (
+          ) : page === 'deck' && p.deck && p.deck.kind !== 'below' ? (
             <>
               {head(t('prima.mazzi'), close)}
               <DeckPage {...p} link={p.deck} c={c} />
@@ -542,17 +538,18 @@ function DeckPage({
   onUnlinkDeck,
 }: {
   me: Project;
-  link: { kind: 'own' | 'above'; deck: string; name: string };
+  link: Exclude<DeckLink, null | { kind: 'below' }>;
   c: Pj;
-  count: (deck: string) => { cards: number; review: number };
-  onOpenDeck: (deck: string) => void;
-  onPlayDeck: (deck: string) => void;
+  count: (deck: string, language: boolean) => { cards: number; review: number };
+  onOpenDeck: (deck: string, language: boolean) => void;
+  onPlayDeck: (deck: string, language: boolean) => void;
   onLinkDeck: () => void;
   onUnlinkDeck: () => void;
 }) {
   const { t } = useTranslation();
+  const language = link.kind === 'course';
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const n = useMemo(() => count(link.deck), [link.deck]);
+  const n = useMemo(() => count(link.deck, language), [link.deck, language]);
   return (
     <>
       <View
@@ -581,7 +578,16 @@ function DeckPage({
             {link.name}
           </Text>
           <Text style={{ color: c.t3, fontSize: 13.5, fontWeight: '500' }}>
-            {t(n.review ? 'prima.mazzo_n' : 'prima.mazzo_n0', { n: n.cards, r: n.review })}
+            {t(
+              language
+                ? n.review
+                  ? 'prima.parole_n'
+                  : 'prima.parole_n0'
+                : n.review
+                  ? 'prima.mazzo_n'
+                  : 'prima.mazzo_n0',
+              { n: n.cards, r: n.review },
+            )}
           </Text>
           {link.kind === 'above' ? (
             <Text style={{ color: c.t3, fontSize: 13.5, fontWeight: '500' }}>
@@ -594,17 +600,17 @@ function DeckPage({
           color={me.color}
           size={46}
           label={t('prima.avvia', { n: link.name })}
-          onPress={() => onPlayDeck(link.deck)}
+          onPress={() => onPlayDeck(link.deck, language)}
         />
       </View>
       <Item
         testID="menu-deck-open"
         c={c}
         icon="folder"
-        label={t('prima.apri_mazzo')}
-        onPress={() => onOpenDeck(link.deck)}
+        label={t(language ? 'prima.apri_parole' : 'prima.apri_mazzo')}
+        onPress={() => onOpenDeck(link.deck, language)}
       />
-      {link.kind === 'own' ? (
+      {link.kind !== 'above' ? (
         <>
           <Item
             testID="menu-deck-other"

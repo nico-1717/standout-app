@@ -149,19 +149,31 @@ describe('Languages hub', () => {
     expect(languages.word(w)).toBeNull();
   });
 
-  test('a course without a project can be linked to one, and then says so', async () => {
-    const { languages, db } = setup();
+  test('a language is linked to the project chosen, and then says which', async () => {
+    const { languages, projects, db } = setup();
     const a = languages.addCourse('it', 'en-GB', 'en') as string;
+    const b = languages.addCourse('it', 'de', 'en') as string;
     // un corso arrivato dal sito senza progetto
     db.run('UPDATE fc_vocab_courses SET project_uuid = NULL WHERE uuid = ?', [a]);
     const view = await render(wrap(<LanguagesScreen />));
     await fireEvent.press(screen.getByTestId(`lang-options-${a}`));
-    expect(screen.getByText('Link to a project')).toBeTruthy();
+    expect(screen.getByTestId(`lang-project-${a}`)).toHaveTextContent('Link to a project');
+    const mine = projects.create({ name: 'Certificate' })!;
     await fireEvent.press(screen.getByTestId(`lang-project-${a}`));
-    expect(languages.course(a)!.project_uuid).toBeTruthy();
+    await fireEvent.press(screen.getByTestId(`project-pick-${mine}`));
+    expect(languages.course(a)!.project_uuid).toBe(mine);
+    expect(screen.queryByTestId('lang-project-sheet')).toBeNull();
     await view.rerender(wrap(<LanguagesScreen />));
-    expect(screen.getByText('Project already linked')).toBeTruthy();
-    expect(screen.getByTestId(`lang-project-${a}`).props.accessibilityState?.disabled).toBe(true);
+    expect(screen.getByTestId(`lang-project-${a}`)).toHaveTextContent('Project: Certificate');
+
+    // another language cannot take the same project: it says which one has it
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await fireEvent.press(screen.getByTestId(`lang-options-${b}`));
+    await fireEvent.press(screen.getByTestId(`lang-project-${b}`));
+    await fireEvent.press(screen.getByTestId(`project-pick-${mine}`));
+    expect(alert).toHaveBeenCalledWith('English is already linked to this project');
+    expect(languages.course(b)!.project_uuid).not.toBe(mine);
+    alert.mockRestore();
   });
 
   test('a course opens its page', async () => {

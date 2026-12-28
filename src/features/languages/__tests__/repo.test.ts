@@ -1,10 +1,13 @@
 import { memoryDb } from '@/core/db/__tests__/testDb';
 import { migrate } from '@/core/db/migrations';
 import { nextBatch } from '@/core/sync/outbox';
+import { upsertRow } from '@/core/sync/rows';
 import { learntUuid } from '@/core/sync/uuid5';
 import { ProjectsRepo } from '@/features/projects/repo';
 
 import { isKnownLang, isLearnLang, langFlag, langName, learnChoices } from '../langs';
+import { focusUuid } from '@/features/flashcards/focusTime';
+
 import { LanguagesRepo } from '../repo';
 
 function setup() {
@@ -97,6 +100,85 @@ describe('courses', () => {
     expect(repo.courses().map((x) => x.uuid)).toEqual([a, b, c]);
     repo.reorderCourse(c, null, a);
     expect(repo.courses().map((x) => x.uuid)).toEqual([c, a, b]);
+  });
+
+  test('a language is linked to any project, with the time played; one language only for each project', () => {
+    const { db, repo, projects } = setup();
+    const en = repo.addCourse('it', 'en-GB') as string;
+    const de = repo.addCourse('it', 'de') as string;
+    const first = repo.course(en)!.project_uuid!;
+    const ielts = projects.create({ name: 'IELTS' })!;
+    const elsewhere = projects.create({ name: 'Elsewhere' })!;
+    // six stretches of play: where their time was, and where it must be after the language has moved
+    const cases = [
+      { course: en, was: first, hand: 0, sec: 600, then: ielts },
+      { course: en, was: null, hand: 0, sec: 600, then: ielts },
+      { course: en, was: elsewhere, hand: 0, sec: 600, then: elsewhere },
+      { course: en, was: first, hand: 1, sec: 600, then: first },
+      { course: de, was: null, hand: 0, sec: 600, then: null },
+    ].map((c, i) => {
+      const uuid = `00000000-0000-4000-9000-00000000000${i}`;
+      const game = `00000000-0000-4000-a000-00000000000${i}`;
+      upsertRow(db, 'fc_games', { uuid: game, kind: 'vocab', course_uuid: c.course });
+      upsertRow(db, 'fc_game_durations', {
+        uuid,
+        game_uuid: game,
+        start_time: '2026-12-01 10:00:00',
+        duration_seconds: c.sec,
+      });
+      upsertRow(db, 'pomodoro_sessions', {
+        uuid: focusUuid(uuid),
+        project_uuid: c.was,
+        mode: 2,
+        status: 'archiviato',
+        start_time: '2026-12-01 10:00:00',
+        end_time: '2026-12-01 10:10:00',
+        duration_seconds: c.sec,
+        is_manual: c.hand,
+      });
+      return { ...c, session: focusUuid(uuid) };
+    });
+    const where = () =>
+      cases.map(
+        (c) =>
+          db.all<{ p: string | null }>(
+            'SELECT project_uuid AS p FROM pomodoro_sessions WHERE uuid = ?',
+            [c.session],
+          )[0]!.p,
+      );
+    expect(repo.setProject(en, ielts)).toBe(true);
+    expect(repo.ofProject(ielts)!.uuid).toBe(en);
+    expect(where()).toEqual(cases.map((c) => c.then));
+    // only the language is sent: the server moves the time by itself
+    const out = sent(db);
+    expect(out.every((o) => o.table !== 'pomodoro_sessions')).toBe(true);
+    expect(out.find((o) => o.uuid === en)!.patch).toMatchObject({ project_uuid: ielts });
+
+    // the project has a language already: it says which, and changes nothing until it is told to swap
+    expect(repo.setProject(de, ielts)).toMatchObject({ other: { uuid: en } });
+    expect(repo.ofProject(ielts)!.uuid).toBe(en);
+    expect(repo.setProject(de, ielts, { swap: true })).toBe(true);
+    expect([repo.course(en)!.project_uuid, repo.course(de)!.project_uuid]).toEqual([null, ielts]);
+    expect(where()).toEqual([ielts, ielts, elsewhere, first, ielts]);
+
+    // without a project the time stays where it is
+    expect(repo.setProject(de, null)).toBe(true);
+    expect(repo.course(de)!.project_uuid).toBeNull();
+    expect(where()[4]).toBe(ielts);
+    expect(repo.setProject('nope', ielts)).toBeNull();
+    expect(repo.setProject(de, 'nope')).toBeNull();
+  });
+
+  test('how many words a language has, with the sub-words and the decks inside others', () => {
+    const { repo } = setup();
+    const c = repo.addCourse('it', 'de') as string;
+    expect(repo.count(c)).toEqual({ cards: 0, review: 0 });
+    const top = repo.createDeck(c, { name: 'A' })!;
+    const under = repo.createDeck(c, { name: 'B', parent: top })!;
+    const w = repo.addWord(top, { word: 'Haus' })!;
+    repo.addWord(under, { word: 'Hund' });
+    repo.addChild(w, { word: 'Häuser' });
+    expect(repo.count(c).cards).toBe(3);
   });
 
   test('removing a course removes everything of it; the project stays; sent as one delete', () => {

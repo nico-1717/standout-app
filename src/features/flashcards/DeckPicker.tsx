@@ -4,7 +4,16 @@ import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
 
+import { Flag } from '@/features/languages/Flag';
+
 import { flattenDecks, type Deck } from './logic';
+
+/** A whole language that can be chosen next to the decks. */
+export interface PickLang {
+  uuid: string;
+  name: string;
+  lang: string;
+}
 
 /**
  * La scelta di un mazzo: l'albero dei mazzi attivi con rientri, un pallino del loro colore, e (se `allowRoot`) la riga
@@ -19,6 +28,8 @@ export function DeckPicker({
   rootLabel,
   onCreate,
   withArchived,
+  langs = [],
+  onLang,
 }: {
   decks: Deck[];
   value: string | null;
@@ -30,6 +41,9 @@ export function DeckPicker({
   onCreate?: (name: string, parent: string | null) => string | null;
   /** anche i mazzi archiviati, in fondo (il filtro della cronologia: lì ci sono partite vecchie) */
   withArchived?: boolean;
+  /** the languages, after the decks; `value` can be one of them */
+  langs?: PickLang[];
+  onLang?: (uuid: string) => void;
 }) {
   const { t } = useTranslation();
   const th = useTheme();
@@ -46,6 +60,7 @@ export function DeckPicker({
   const rows = needle
     ? all.filter((r) => r.deck.name.toLowerCase().includes(needle)).map((r) => ({ ...r, depth: 0 }))
     : all;
+  const tongues = needle ? langs.filter((l) => l.name.toLowerCase().includes(needle)) : langs;
   const current = value ? decks.find((d) => d.uuid === value) : undefined;
   const create = () => {
     const n = name.trim();
@@ -61,7 +76,13 @@ export function DeckPicker({
       onPick(id);
     }
   };
-  const row = (id: string | null, label: string, color: string | null, depth: number) => {
+  const row = (
+    id: string | null,
+    label: string,
+    color: string | null,
+    depth: number,
+    lang?: string,
+  ) => {
     const off = id !== null && !!exclude?.has(id);
     const on = value === id;
     return (
@@ -71,7 +92,7 @@ export function DeckPicker({
         accessibilityRole="button"
         accessibilityState={{ selected: on, disabled: off }}
         disabled={off}
-        onPress={() => onPick(id)}
+        onPress={() => (lang && id ? onLang?.(id) : onPick(id))}
         style={{
           flexDirection: 'row',
           alignItems: 'center',
@@ -83,9 +104,15 @@ export function DeckPicker({
           backgroundColor: on ? th.brandSoft : 'transparent',
         }}
       >
-        <View
-          style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: color ?? th.text3 }}
-        />
+        {lang ? (
+          <View style={{ marginLeft: -6, marginRight: -6 }}>
+            <Flag lang={lang} size={22} />
+          </View>
+        ) : (
+          <View
+            style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: color ?? th.text3 }}
+          />
+        )}
         <Text style={{ color: th.text, fontSize: 15, flex: 1 }} numberOfLines={1}>
           {label}
         </Text>
@@ -95,7 +122,7 @@ export function DeckPicker({
   };
   return (
     <View>
-      {all.length > 6 ? (
+      {all.length + langs.length > 6 ? (
         <TextInput
           testID="deck-pick-search"
           value={q}
@@ -120,7 +147,8 @@ export function DeckPicker({
       >
         {allowRoot && !needle ? row(null, rootLabel ?? t('fc.cfc_tutte'), null, 0) : null}
         {rows.map((r) => row(r.deck.uuid, r.deck.name, r.deck.color, r.depth))}
-        {needle && rows.length === 0 ? (
+        {tongues.map((l) => row(l.uuid, l.name, null, 0, l.lang))}
+        {needle && rows.length === 0 && tongues.length === 0 ? (
           <Text testID="deck-pick-none" style={{ color: th.text2, padding: 14 }}>
             {t('fc.cs_nessuna_trovata')}
           </Text>

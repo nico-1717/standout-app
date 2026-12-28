@@ -1,5 +1,6 @@
 import type { SqlDb } from '@/core/db/sqldb';
 import type { FlashcardsRepo } from '@/features/flashcards/repo';
+import type { LanguagesRepo } from '@/features/languages/repo';
 import type { PlanRepo } from '@/features/plan/repo';
 import { weekOf } from '@/features/plan/repeat';
 
@@ -13,6 +14,7 @@ export interface TreeRepos {
   projects: ProjectsRepo;
   plan?: PlanRepo | null;
   flashcards?: FlashcardsRepo | null;
+  languages?: LanguagesRepo | null;
 }
 
 /** So many minutes every day, so many in all, or both (prog_nuovo_tempi on the website). */
@@ -60,7 +62,9 @@ export function createTree(r: TreeRepos, d: Draft): string | null {
       above.push(uuid);
     }
     const deck = deckOf(d);
-    if (r.flashcards && deck !== 'none') {
+    if (typeof deck === 'object' && deck.lang)
+      r.languages?.setProject(deck.uuid, id, { swap: true });
+    else if (r.flashcards && deck !== 'none') {
       const uuid =
         deck === 'new'
           ? r.flashcards.createDeck({
