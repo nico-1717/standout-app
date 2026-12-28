@@ -623,6 +623,13 @@ export function Calendar({
   );
 
   const pick = (key: string) => {
+    // what one has in hand goes back to its place: nothing stays chosen, the month has its own colours again
+    const inHand = tool === 'pen' ? sel : tool ? `*${tool}` : null;
+    if (key === inHand) {
+      setSel(root);
+      setTool(null);
+      return;
+    }
     if (key === '*all') {
       setSel(null);
       setTool(null);
@@ -635,12 +642,10 @@ export function Calendar({
     }
     let next: Tool = 'pen';
     if (key === '*eraser' || key === '*date' || key === '*rest') {
-      const k = key.slice(1) as 'eraser' | 'date' | 'rest';
-      next = tool === k ? null : k;
-    } else if (key === sel) next = tool === 'pen' ? null : 'pen';
-    else setSel(key);
+      next = key.slice(1) as 'eraser' | 'date' | 'rest';
+    } else setSel(key);
     setTool(next);
-    if (next) inSight();
+    inSight();
   };
 
   const stroke = (s: StrokeDraft): boolean => {

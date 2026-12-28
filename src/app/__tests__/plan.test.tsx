@@ -512,6 +512,26 @@ describe('the calendar of the projects', () => {
     expect(free()).toMatchObject({ [day(12)]: 0 });
   });
 
+  test('a tap on the pen in hand puts it away: nothing stays chosen', async () => {
+    const { projects } = setup();
+    const a = projects.create({ name: 'Polimi' })!;
+    const b = projects.create({ name: 'Fisica', parent: a })!;
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    const said = () => screen.getByTestId('cal-said').props.children;
+    const before = JSON.stringify(said());
+    await press(`cal-pen-${a}`);
+    expect(screen.getByTestId(`cal-pen-${b}`)).toBeTruthy();
+    await press(`cal-pen-${a}`);
+    expect(screen.queryByTestId(`cal-pen-${b}`)).toBeNull();
+    expect(JSON.stringify(said())).toBe(before);
+    // the eraser too, also when it was for one project
+    await press(`cal-pen-${a}`);
+    await press('cal-pen-*eraser');
+    await press('cal-pen-*eraser');
+    expect(screen.queryByTestId(`cal-pen-${b}`)).toBeNull();
+  });
+
   test('the ink: a pen is filled, the time of a week is changed, until when', async () => {
     const { projects, plan } = setup();
     const p = projects.create({ name: 'Fisica' })!;
