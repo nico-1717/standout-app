@@ -52,3 +52,35 @@ export function DockHost({ bottom }: { bottom: number }) {
     </View>
   );
 }
+
+const useTop = create<{
+  owner: string | null;
+  node: ReactNode;
+  show: (owner: string, node: ReactNode) => void;
+  hide: (owner: string) => void;
+}>((set, get) => ({
+  owner: null,
+  node: null,
+  show: (owner, node) => set({ owner, node }),
+  hide: (owner) => {
+    if (get().owner === owner) set({ owner: null, node: null });
+  },
+}));
+
+/** The same for something that stays at the top while the page scrolls (the name of the calendar's month). */
+export function useFloatingTop(node: ReactNode) {
+  const id = useId();
+  useEffect(() => {
+    useTop.getState().show(id, node);
+  });
+  useEffect(() => () => useTop.getState().hide(id), [id]);
+}
+export function TopHost() {
+  const node = useTop((s) => s.node);
+  if (!node) return null;
+  return (
+    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, top: 0 }}>
+      {node}
+    </View>
+  );
+}

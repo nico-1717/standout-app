@@ -17,19 +17,28 @@ export interface Quad {
   rows: number;
   /** how big the name of the month is over it; 0 = not written */
   title: number;
+  /** it comes under another month: the days before its first are already there */
+  later?: boolean;
 }
 
 export const rowsOf = (m: number) => Math.ceil((dow(firstOf(m)) + lengthOf(m)) / 7);
 
-/** Where each month goes in a page `W` wide with about `room` of height. */
-export function layMonths(W: number, view: MonthsSeen, month: number, room: number): Quad[] {
+/** Where each month goes in a page `W` wide with about `room` of height. `fixed` = how high a line of days is, whatever the room. */
+export function layMonths(
+  W: number,
+  view: MonthsSeen,
+  month: number,
+  room: number,
+  fixed?: number,
+): Quad[] {
   if (view === 1) {
     const rows = rowsOf(month);
-    const h = Math.max(40, Math.min(62, room / rows));
+    const h = fixed ?? Math.max(40, Math.min(62, room / rows));
     return [{ month, x: 0, y: 0, w: W / 7, h, rows, title: 0 }];
   }
   if (view === 2) {
-    const h = Math.max(25, Math.min(48, (room - 58) / (rowsOf(month) + rowsOf(month + 1))));
+    const h =
+      fixed ?? Math.max(25, Math.min(48, (room - 58) / (rowsOf(month) + rowsOf(month + 1))));
     let y = 0;
     return [month, month + 1].map((m) => {
       const q = { month: m, x: 0, y: y + 25, w: W / 7, h, rows: rowsOf(m), title: 17 };
@@ -58,6 +67,109 @@ export function layMonths(W: number, view: MonthsSeen, month: number, room: numb
 export const boardHeight = (quads: Quad[]) => Math.max(...quads.map((q) => q.y + q.rows * q.h));
 /** how high a stroke is */
 export const strokeHeight = (q: Quad) => Math.round(q.h * 0.64);
+
+/* ---------------- the months one under the other ---------------- */
+
+/** How many months the page goes on for, from the first one: five years. */
+export const ROLL = 60;
+/** the room of a big name between a month (or a year) and the other */
+const NAME_H = 58;
+/** the room over a month for its small name */
+const SMALL: Record<MonthsSeen, number> = { 1: 0, 2: 25, 4: 22, 12: 17 };
+
+/** One line of months: a month alone, or the ones side by side. */
+export interface RollLine {
+  /** the first month of the line */
+  first: number;
+  /** how many months */
+  months: number;
+  /** where it starts and how high it is */
+  y: number;
+  h: number;
+  /** the big name over it (in the last part of the space before it) */
+  name: boolean;
+  /** as if the page started here */
+  quads: Quad[];
+}
+export interface Roll {
+  view: MonthsSeen;
+  lines: RollLine[];
+  height: number;
+}
+
+/**
+ * Five years of months one under the other, from `first` (rotolo() on the website). The lines of days are all as high: as much as it
+ * takes for the first month to be seen whole under what is at the top of the page.
+ */
+export function layRoll(W: number, view: MonthsSeen, first: number, room: number): Roll {
+  const fixed =
+    view === 1
+      ? Math.max(40, Math.min(62, room / Math.max(5, rowsOf(first))))
+      : view === 2
+        ? layMonths(W, 2, first, room)[0]!.h
+        : undefined;
+  const lines: RollLine[] = [];
+  let y = 0;
+  for (let m = first; m < first + ROLL; m += view) {
+    const quads = layMonths(W, view, m, room, fixed);
+    const name = m > first && (view === 1 || view === 12);
+    if (name) y += NAME_H;
+    const tops = [...new Set(quads.map((q) => q.y - SMALL[view]))];
+    tops.forEach((top, i) => {
+      const mine = quads.filter((q) => q.y - SMALL[view] === top);
+      lines.push({
+        first: mine[0]!.month,
+        months: mine.length,
+        y: y + top,
+        h: boardHeight(mine) - top,
+        name: name && !i,
+        quads: mine.map((q) => ({ ...q, y: q.y - top, later: m > first })),
+      });
+    });
+    y += boardHeight(quads) + (view === 1 ? 0 : 4);
+  }
+  return { view, lines, height: y };
+}
+
+/** The lines that can be seen when `at` of the roll is under what stays at the top, and `screen` is how high the screen is. */
+export function linesNear(roll: Roll, at: number, screen: number): [from: number, to: number] {
+  const a = at - 320;
+  const b = at + screen + 260;
+  let from = roll.lines.findIndex((l) => l.y + l.h > a);
+  if (from < 0) from = roll.lines.length - 1;
+  let to = from;
+  while (to + 1 < roll.lines.length && roll.lines[to + 1]!.y - NAME_H < b) to++;
+  return [from, to];
+}
+
+/** The month whose name stays at the top: the last line that has reached it (its own name is already covered). */
+export function monthAtTop(roll: Roll, at: number): number {
+  const early = at + (roll.view === 1 ? 30 : 14);
+  let m = roll.lines[0]!.first;
+  for (const l of roll.lines) {
+    if (l.y > early) break;
+    m = l.first;
+  }
+  return roll.view === 12 ? m - (m % 12) : m;
+}
+
+/** Where the roll has to be for a month to be at the top. */
+export function placeOf(roll: Roll, month: number): number {
+  let y = 0;
+  for (const l of roll.lines) {
+    if (l.first > month) break;
+    y = l.y;
+  }
+  return y;
+}
+
+/** The first month of the roll for a month to be seen: today's, or that one if it comes before, at the start of a line. */
+export function rollFrom(view: MonthsSeen, month: number, today: number): number {
+  let f = Math.min(today, month);
+  if (month >= f + ROLL - 2 * view) f = month;
+  if (view === 12) return f - (f % 12);
+  return view === 4 && (month - f) % 2 ? f - 1 : f;
+}
 
 /** The day under a point, or null. */
 export function dayAt(quads: Quad[], x: number, y: number): number | null {

@@ -8,8 +8,13 @@ import {
   drawLayers,
   layMonths,
   layPens,
+  layRoll,
+  linesNear,
   monthAt,
+  monthAtTop,
+  placeOf,
   restStrokes,
+  rollFrom,
   scrollFor,
   strokePath,
 } from '../calGrid';
@@ -250,5 +255,60 @@ describe('the rest days', () => {
       restStrokes(layMonths(350, 12, MARCH - 2, 600), 12, new Set(REST), new Set())[0]!.moon,
     ).toBeNull();
     expect(restStrokes(quads, 1, new Set(), new Set())).toEqual([]);
+  });
+});
+
+describe('the months one under the other', () => {
+  it('one a line, all with the same height of the days, the first as high as it fits', () => {
+    const r = layRoll(350, 1, MARCH, 300);
+    expect(r.lines).toHaveLength(60);
+    expect(new Set(r.lines.map((l) => l.quads[0]!.h))).toEqual(new Set([60]));
+    // the first has its name at the top of the page, the others over them
+    expect(r.lines.map((l) => l.name).slice(0, 3)).toEqual([false, true, true]);
+    expect(r.lines[1]!.y).toBe(r.lines[0]!.h + 58);
+    expect(r.lines.map((l) => !!l.quads[0]!.later).slice(0, 2)).toEqual([false, true]);
+    expect(r.height).toBe(r.lines[59]!.y + r.lines[59]!.h);
+  });
+
+  it('the name at the top is the one of the month that got there', () => {
+    const r = layRoll(350, 1, MARCH, 300);
+    const april = placeOf(r, MARCH + 1);
+    expect(monthAtTop(r, -200)).toBe(MARCH);
+    expect(monthAtTop(r, april - 40)).toBe(MARCH);
+    expect(monthAtTop(r, april)).toBe(MARCH + 1);
+    // only the lines around the screen are drawn
+    expect(linesNear(r, -200, 800)).toEqual([0, 2]);
+    const [a, b] = linesNear(r, placeOf(r, MARCH + 20), 800);
+    expect([a, b]).toEqual([19, 23]);
+  });
+
+  it('two, four and twelve go on too: a line of months each, the year only over its January', () => {
+    const two = layRoll(350, 2, MARCH, 500);
+    expect(two.lines.slice(0, 3).map((l) => [l.first - MARCH, l.months])).toEqual([
+      [0, 1],
+      [1, 1],
+      [2, 1],
+    ]);
+    const four = layRoll(350, 4, MARCH, 500);
+    expect(four.lines.slice(0, 3).map((l) => [l.first - MARCH, l.months])).toEqual([
+      [0, 2],
+      [2, 2],
+      [4, 2],
+    ]);
+    expect(four.lines[2]!.quads[0]!.y).toBe(four.lines[0]!.quads[0]!.y);
+    const year = MARCH - 2;
+    const all = layRoll(350, 12, year, 600);
+    expect(all.lines.slice(0, 5).map((l) => l.name)).toEqual([false, false, false, false, true]);
+    expect(monthAtTop(all, placeOf(all, year + 6))).toBe(year);
+    expect(monthAtTop(all, placeOf(all, year + 12))).toBe(year + 12);
+  });
+
+  it('starts from today, or from the month looked at if it is before', () => {
+    expect(rollFrom(1, MARCH + 5, MARCH)).toBe(MARCH);
+    expect(rollFrom(1, MARCH - 3, MARCH)).toBe(MARCH - 3);
+    expect(rollFrom(1, MARCH + 200, MARCH)).toBe(MARCH + 200);
+    // with four the month looked at is at the start of a line
+    expect(rollFrom(4, MARCH + 1, MARCH)).toBe(MARCH - 1);
+    expect(rollFrom(12, MARCH, MARCH)).toBe(MARCH - 2);
   });
 });

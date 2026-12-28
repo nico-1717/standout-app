@@ -1,9 +1,10 @@
-import { memo, useId, useMemo, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import { useTranslation } from 'react-i18next';
 import Svg, { ClipPath, Defs, G, Path } from 'react-native-svg';
 
+import { PageMovesContext, useScrollBridge } from '@/features/projects/ScrollBridge';
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 
@@ -11,12 +12,15 @@ import {
   boardHeight,
   dayAt,
   drawLayers,
+  linesNear,
   MOON,
   monthAt,
   restStrokes,
   strokeHeight,
   type MonthsSeen,
   type Quad,
+  type Roll,
+  type RollLine,
   type Tool,
 } from '../calGrid';
 import { dow, firstOf, lengthOf, type CalModel } from '../calModel';
@@ -240,7 +244,7 @@ export function MonthsDrawn({
         const first = firstOf(q.month);
         const off = dow(first);
         const L = lengthOf(q.month);
-        const start = view === 1 ? -off : 0;
+        const start = view === 1 && !q.later ? -off : 0;
         const h = strokeHeight(q) + 2;
         const cells = Array.from({ length: L - start }, (_, k) => k + start);
         const at = (i: number) => ({
@@ -306,30 +310,118 @@ export function MonthsDrawn({
   );
 }
 
+/** One line of months in its place, with the big name over it. It is drawn again only when something in it changes. */
+const LineDrawn = memo(function LineDrawn({
+  line,
+  model,
+  view,
+  sel,
+  words,
+  c,
+  draft,
+}: {
+  line: RollLine;
+  model: CalModel;
+  view: MonthsSeen;
+  sel: string | null;
+  words: CalWords;
+  c: Cl;
+  draft: StrokeDraft | null;
+}) {
+  const year = Math.floor(line.first / 12);
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: line.y }}>
+      {line.name ? (
+        <Text
+          testID={`cal-name-${line.first}`}
+          maxFontSizeMultiplier={1.2}
+          numberOfLines={1}
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            top: -46,
+            color: c.t,
+            fontSize: 29,
+            lineHeight: 34,
+            fontWeight: '800',
+            letterSpacing: -1.45,
+          }}
+        >
+          {view === 12 ? year : words.month(line.first)}
+          {view !== 12 && line.first % 12 === 0 ? (
+            <Text style={{ color: c.t3, fontSize: 16, fontWeight: '500', letterSpacing: -0.3 }}>
+              {' '}
+              {year}
+            </Text>
+          ) : null}
+        </Text>
+      ) : null}
+      <MonthsDrawn
+        model={model}
+        quads={line.quads}
+        view={view}
+        sel={sel}
+        words={words}
+        c={c}
+        draft={draft}
+      />
+    </View>
+  );
+});
+
+const inLine = (l: RollLine, d: number) => d >= firstOf(l.first) && d < firstOf(l.first + l.months);
+
+/** What the board has to know of the page it is on, to see what is under the finger and to make it go on. */
+export interface BoardPlace {
+  /** where the page is when the roll starts to pass under what stays at the top */
+  stick: number;
+  /** how high what stays at the top is, and where the pens (or the line over them) start */
+  roof: number;
+  floor: number;
+  /** how high the screen is */
+  screen: number;
+}
+
+/** Again at every frame, with the milliseconds since the one before, until it says no. */
+const frames = (f: (ms: number) => boolean) => {
+  let last = Date.now();
+  const go = () => {
+    const now = Date.now();
+    const ms = Math.max(1, Math.min(40, now - last));
+    last = now;
+    if (f(ms)) requestAnimationFrame(go);
+  };
+  requestAnimationFrame(go);
+};
+/** how fast the page goes on with the finger at the edge, in points a millisecond: about a month a second */
+const EDGE_SPEED = 0.42;
+
 /**
- * The months one writes on. With the pen or the eraser in hand a finger highlights (or clears) the days it passes over, and the page
- * stays still; with nothing in hand, or with the date, a tap opens the day. With twelve months a tap opens the month.
+ * The months one writes on, one under the other. With nothing in hand, or with the date, the page scrolls as always and a tap opens the
+ * day (with twelve months, the month). With a pen or the eraser in hand one finger highlights (or clears) the days it passes over, two
+ * fingers scroll, and a finger kept near the edge makes the page go on by itself.
  */
 export function CalBoard({
   model,
-  quads,
-  view,
+  roll,
+  jump,
+  place,
   sel,
   tool,
   words,
-  hold,
   onStroke,
   onDay,
   onMonth,
 }: {
   model: CalModel;
-  quads: Quad[];
-  view: MonthsSeen;
+  roll: Roll;
+  /** where the page is about to go at once: the months there are drawn before it moves */
+  jump: { to: number; n: number };
+  place: BoardPlace;
   sel: string | null;
   tool: Tool;
   words: CalWords;
-  /** while the finger draws the page does not scroll */
-  hold: (on: boolean) => void;
   /** false = nothing changed */
   onStroke: (stroke: StrokeDraft) => boolean;
   onDay: (d: number) => void;
@@ -337,32 +429,79 @@ export function CalBoard({
 }) {
   const c = useCl();
   const { t } = useTranslation();
+  const bridge = useScrollBridge();
+  const moves = useContext(PageMovesContext);
+  const { view } = roll;
+  const { stick, roof, floor, screen } = place;
+
+  /* ---------------- which months are drawn ---------------- */
+
+  const [at, setAt] = useState(jump.to);
+  const [jumped, setJumped] = useState(jump.n);
+  if (jump.n !== jumped) {
+    setJumped(jump.n);
+    setAt(jump.to);
+  }
+  useEffect(
+    () =>
+      moves?.listen((y) => {
+        const now = y - stick;
+        setAt((old) => {
+          const a = linesNear(roll, old, screen);
+          const b = linesNear(roll, now, screen);
+          return a[0] === b[0] && a[1] === b[1] ? old : now;
+        });
+      }),
+    [moves, roll, stick, screen],
+  );
+  const [from, to] = linesNear(roll, at, screen);
+  const lines = roll.lines.slice(from, to + 1);
+
+  /* ---------------- the stroke ---------------- */
+
   const [draft, setDraft] = useState<(StrokeDraft & { of: CalModel }) | null>(null);
   const stroke = useRef<{
     days: Set<number>;
     add: boolean;
     rest: boolean;
-    first: number;
     was: boolean;
     x: number;
     y: number;
+    /** where the finger is on the screen, where it started, and where the page was then */
+    finger: { x: number; y: number; page: number };
+    from: number;
+    going: boolean;
   } | null>(null);
+  /** two fingers: they move the page */
+  const pair = useRef<{ n: number; y: number; page: number; at: number } | null>(null);
+  const gliding = useRef(0);
   const drawing =
     view !== 12 && ((tool === 'pen' && !!sel) || tool === 'eraser' || tool === 'rest');
 
+  const dayUnder = (x: number, y: number) => {
+    const l = roll.lines.find((k) => y >= k.y && y < k.y + k.h);
+    return l ? dayAt(l.quads, x, y - l.y) : null;
+  };
+  /** the part of the roll that can be seen now: under the rest there is nothing to touch */
+  const seen = (page: number): [number, number] => {
+    const top = page - stick;
+    return [top + 1, top + floor - roof - 1];
+  };
   const show = () => {
     const s = stroke.current;
     if (s) setDraft({ days: new Set(s.days), add: s.add, rest: s.rest, of: model });
   };
-  const visit = (x: number, y: number) => {
+  const visit = (x: number, y0: number, page: number) => {
     const s = stroke.current;
     if (!s) return;
+    const [top, end] = seen(page);
+    const y = Math.max(top, Math.min(end, y0));
     // a quick finger leaves no holes: from the point before to this one, in small steps
     const far = Math.hypot(x - s.x, y - s.y);
-    const n = Math.max(1, Math.ceil(far / Math.max(6, (quads[0]?.h ?? 40) / 3)));
+    const n = Math.max(1, Math.ceil(far / Math.max(6, (roll.lines[0]!.quads[0]!.h ?? 40) / 3)));
     let more = false;
     for (let k = 1; k <= n; k++) {
-      const d = dayAt(quads, s.x + ((x - s.x) * k) / n, s.y + ((y - s.y) * k) / n);
+      const d = dayUnder(s.x + ((x - s.x) * k) / n, s.y + ((y - s.y) * k) / n);
       if (d === null || s.days.has(d)) continue;
       s.days.add(d);
       more = true;
@@ -374,79 +513,166 @@ export function CalBoard({
       show();
     }
   };
+  /** the finger near the edge: how fast the page goes on (1 = as fast as it can) */
+  const push = (s: NonNullable<typeof stroke.current>) => {
+    // where the finger is under what stays at the top
+    const y = s.finger.y - (s.finger.page - stick);
+    const low = floor - roof - 42;
+    if (y > low && y > s.from + 14) return Math.min(1, (y - low) / 60);
+    if (y < 30 && y < s.from - 14) return -Math.min(1, (30 - y) / 60);
+    return 0;
+  };
+  const goOn = () => {
+    const s = stroke.current;
+    if (!s || s.going || !push(s)) return;
+    s.going = true;
+    let page = bridge.offset();
+    frames((ms) => {
+      const v = stroke.current === s ? push(s) : 0;
+      if (!v) {
+        s.going = false;
+        return false;
+      }
+      page = Math.max(0, Math.min(stick + roll.height, page + v * EDGE_SPEED * ms));
+      bridge.scrollTo(page);
+      visit(s.finger.x, s.finger.y + page - s.finger.page, page);
+      return true;
+    });
+  };
+  /** the fingers are up: the page goes on a little, always slower */
+  const glide = (v: number) => {
+    const mine = ++gliding.current;
+    let speed = v;
+    let page = bridge.offset();
+    if (Math.abs(speed) < 0.05) return;
+    frames((ms) => {
+      if (gliding.current !== mine) return false;
+      page = Math.max(0, page + speed * ms);
+      bridge.scrollTo(page);
+      speed *= 0.996 ** ms;
+      return page > 0 && Math.abs(speed) > 0.02;
+    });
+  };
+  useEffect(
+    () => () => {
+      gliding.current++;
+      stroke.current = null;
+    },
+    [],
+  );
+
   const pan = usePanGesture({
     runOnJS: true,
     enabled: drawing,
-    maxPointers: 1,
     minDistance: 0,
     shouldCancelWhenOutside: false,
     onBegin: (e) => {
-      const d = dayAt(quads, e.x, e.y);
+      gliding.current++;
+      const page = bridge.offset();
+      const [top, end] = seen(page);
+      const d = e.y >= top && e.y <= end ? dayUnder(e.x, e.y) : null;
+      bridge.lock(true);
       if (d === null) return;
-      hold(true);
       const rest = tool === 'rest';
-      // the Rest pen that starts from a rest day takes the rest away
-      const add = rest ? !model.rest.has(d) : tool === 'pen';
       stroke.current = {
         days: new Set([d]),
-        add,
+        // the Rest pen that starts from a rest day takes the rest away
+        add: rest ? !model.rest.has(d) : tool === 'pen',
         rest,
-        first: d,
         was: tool === 'pen' && !!sel && model.highlighted(sel).has(d) && !model.rest.has(d),
         x: e.x,
         y: e.y,
+        finger: { x: e.x, y: e.y, page },
+        from: e.y - (page - stick),
+        going: false,
       };
       haptic.select();
       show();
     },
-    onUpdate: (e) => visit(e.x, e.y),
-    onFinalize: () => {
+    onUpdate: (e) => {
+      const n = (e as { numberOfPointers?: number }).numberOfPointers ?? 1;
+      const two = pair.current;
+      if (n > 1 && !two) {
+        // a second finger: nothing is highlighted, the page scrolls
+        stroke.current = null;
+        setDraft(null);
+        pair.current = { n, y: e.absoluteY, page: bridge.offset(), at: 0 };
+        return;
+      }
+      if (two) {
+        // a finger more or less moves the middle of them: from there on
+        if (two.n === n) {
+          two.page = Math.max(0, two.page + two.y - e.absoluteY);
+          bridge.scrollTo(two.page);
+        } else two.at = Date.now();
+        two.n = n;
+        two.y = e.absoluteY;
+        return;
+      }
+      const s = stroke.current;
+      if (!s) return;
+      const page = bridge.offset();
+      s.finger = { x: e.x, y: e.y, page };
+      visit(e.x, e.y, page);
+      goOn();
+    },
+    onFinalize: (e) => {
+      bridge.lock(false);
+      const two = pair.current;
+      pair.current = null;
+      if (two) {
+        glide(-((e as { velocityY?: number }).velocityY ?? 0) / 1000);
+        return;
+      }
       const s = stroke.current;
       stroke.current = null;
       if (!s) return;
-      hold(false);
       // a tap on a day already highlighted takes it away
       const off = s.add && s.was && s.days.size === 1;
       if (!onStroke({ days: s.days, add: s.add && !off, rest: s.rest }) || off) setDraft(null);
     },
   });
 
-  const months = (
-    <MonthsDrawn
-      model={model}
-      quads={quads}
-      view={view}
-      sel={sel}
-      words={words}
-      c={c}
-      // once it is saved, the days are in the model
-      draft={draft?.of === model ? draft : null}
-    />
-  );
-  if (drawing)
-    return (
-      <GestureDetector gesture={pan}>
-        <View testID="cal-grid" collapsable={false}>
-          {months}
-        </View>
-      </GestureDetector>
-    );
+  // once it is saved, the days are in the model
+  const now = draft?.of === model ? draft : null;
   return (
-    <Pressable
-      testID="cal-grid"
-      accessibilityLabel={t('cal.calendario')}
-      onPress={(e) => {
-        const { locationX: x, locationY: y } = e.nativeEvent;
-        if (view === 12) {
-          const m = monthAt(quads, x, y);
-          if (m !== null) onMonth(m);
-          return;
-        }
-        const d = dayAt(quads, x, y);
-        if (d !== null) onDay(d);
-      }}
-    >
-      {months}
-    </Pressable>
+    <GestureDetector gesture={pan}>
+      <View
+        testID={drawing ? 'cal-grid' : undefined}
+        collapsable={false}
+        style={{ height: roll.height }}
+      >
+        {lines.map((l) => (
+          <LineDrawn
+            key={`${view}-${l.first}`}
+            line={l}
+            model={model}
+            view={view}
+            sel={sel}
+            words={words}
+            c={c}
+            draft={now && [...now.days].some((d) => inLine(l, d)) ? now : null}
+          />
+        ))}
+        {drawing ? null : (
+          <Pressable
+            testID="cal-grid"
+            accessibilityLabel={t('cal.calendario')}
+            style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
+            onPress={(e) => {
+              const { locationX: x, locationY: y } = e.nativeEvent;
+              if (view === 12) {
+                const l = roll.lines.find((k) => y >= k.y && y < k.y + k.h);
+                const m = l ? monthAt(l.quads, x, y - l.y) : null;
+                if (m !== null) onMonth(m);
+                return;
+              }
+              const d = dayUnder(x, y);
+              if (d !== null) onDay(d);
+            }}
+          />
+        )}
+      </View>
+    </GestureDetector>
   );
 }

@@ -1,7 +1,10 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { useReducedMotion } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
@@ -9,12 +12,21 @@ import type { SqlDb } from '@/core/db/sqldb';
 import { getState, setState } from '@/core/sync/engine';
 import { useToast } from '@/features/pomodoro/ChoiceSheet';
 import { LowSheet } from '@/features/projects/LowSheet';
-import { useScrollBridge } from '@/features/projects/ScrollBridge';
+import { PageMovesContext, useScrollBridge } from '@/features/projects/ScrollBridge';
 import { Text } from '@/ui/CappedText';
-import { useFloatingDock } from '@/ui/floatingDock';
+import { useFloatingDock, useFloatingTop } from '@/ui/floatingDock';
 import { haptic } from '@/ui/motion';
 
-import { boardHeight, layMonths, VIEWS, type MonthsSeen, type Tool } from '../calGrid';
+import {
+  layRoll,
+  monthAtTop,
+  placeOf,
+  ROLL,
+  rollFrom,
+  VIEWS,
+  type MonthsSeen,
+  type Tool,
+} from '../calGrid';
 import {
   CalModel,
   firstOf,
@@ -48,7 +60,7 @@ import { Pens, TRAY_H } from './Pens';
 import { strokeOf, type StrokeDraft } from './strokeOf';
 import { TimelineWindow } from './Timeline';
 import { TimeWindow } from './TimeWindow';
-import { useCalWords } from './words';
+import { useCalWords, type CalWords } from './words';
 
 const VIEW_KEY = 'calendar.months';
 const EDGE = 20;
@@ -56,8 +68,11 @@ const EDGE = 20;
 const TODAY_H = 66;
 const TITLE_H = 50;
 const DAYS_H = 32;
-/** how much of the plan is read around the month one looks at */
+/** the line over the pens: the pen taken, undo, the bottle */
+const INFO_H = 71;
+/** how much of the plan is read around the month one looks at, and how far one goes before it is read again */
 const AROUND = 14;
+const AWAY = 9;
 /** the longest Pomodoro */
 const MOST = 600;
 
@@ -222,10 +237,131 @@ function pencilText(
   return { title: pen.name, hours, sub };
 }
 
+/** The name of the month, how many are seen, the arrows. It is there twice: in the page, and still at the top while the page scrolls. */
+function MonthBar({
+  name,
+  year,
+  view,
+  still,
+  onView,
+  onGo,
+}: {
+  name: string;
+  /** null = there is no room for it */
+  year: number | null;
+  view: MonthsSeen;
+  still?: boolean;
+  onView: (v: MonthsSeen) => void;
+  onGo: (by: 1 | -1) => void;
+}) {
+  const c = useCl();
+  const { t } = useTranslation();
+  const id = (x: string) => (still ? `cal-top-${x}` : `cal-${x}`);
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        height: TITLE_H,
+        paddingTop: 4,
+      }}
+    >
+      <Text
+        testID={id('month')}
+        accessibilityRole="header"
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.65}
+        style={{ flex: 1, color: c.t, fontSize: 29, fontWeight: '800', letterSpacing: -1.45 }}
+      >
+        {name}
+        {year !== null ? (
+          <Text style={{ color: c.t3, fontSize: 16, fontWeight: '500', letterSpacing: -0.3 }}>
+            {' '}
+            {year}
+          </Text>
+        ) : null}
+      </Text>
+      <View
+        accessibilityLabel={t('cal.mesi')}
+        style={{ flexDirection: 'row', padding: 2, borderRadius: 18, backgroundColor: c.soft }}
+      >
+        {VIEWS.map((v) => {
+          const on = v === view;
+          return (
+            <Pressable
+              key={v}
+              testID={id(`months-${v}`)}
+              accessibilityRole="button"
+              accessibilityLabel={t(v === 1 ? 'cal.un_mese' : 'cal.n_mesi', { n: v })}
+              accessibilityState={{ selected: on }}
+              hitSlop={{ top: 6, bottom: 6 }}
+              onPress={() => {
+                haptic.select();
+                onView(v);
+              }}
+              style={{
+                width: 30,
+                height: 32,
+                borderRadius: 16,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: on ? c.t : 'transparent',
+              }}
+            >
+              <Text
+                maxFontSizeMultiplier={1}
+                style={{ color: on ? c.bg : c.t2, fontSize: 13.5, fontWeight: '700' }}
+              >
+                {v}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <Arrow testID={id('before')} to="left" onPress={() => onGo(-1)} />
+      <Arrow testID={id('after')} to="right" onPress={() => onGo(1)} />
+    </View>
+  );
+}
+
+function WeekDays({ words }: { words: CalWords }) {
+  const c = useCl();
+  return (
+    <View
+      accessibilityElementsHidden
+      style={{ flexDirection: 'row', height: DAYS_H, alignItems: 'center' }}
+    >
+      {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+        <Text
+          key={i}
+          maxFontSizeMultiplier={1}
+          style={{
+            flex: 1,
+            color: c.t3,
+            fontSize: 11.5,
+            fontWeight: '600',
+            textAlign: 'center',
+          }}
+        >
+          {words.weekday(i)}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
+/** For a page that says nothing of how it moves. */
+const NO_MOVES = new Animated.Value(0);
+
 /**
  * The calendar of the projects, like one on a table with the highlighters (calendario.js on the website). The pens are the projects:
  * one takes one, passes it over the days, puts it down. Highlighting is enough: the hours of the project are shared among its days
  * by themselves. In a project (`root`) its pen is already the first.
+ *
+ * The months are one under the other: the page scrolls, what is over them goes away and the name of the month stays at the top; the line
+ * of the pen taken and the pens are always over them.
  */
 export function Calendar({
   root,
@@ -235,7 +371,7 @@ export function Calendar({
   onPages,
 }: {
   root: string | null;
-  /** where the page starts, under what stays still at the top */
+  /** where its part of the page starts */
   head: number;
   /** how high the screen is, down to the bar of the pages */
   screen: number;
@@ -247,6 +383,9 @@ export function Calendar({
   const { t } = useTranslation();
   const router = useRouter();
   const bridge = useScrollBridge();
+  const moves = useContext(PageMovesContext);
+  const insets = useSafeAreaInsets();
+  const still = useReducedMotion();
   const { services, version, changed } = useApp();
   const { plan, projects, planner, db } = services!;
   const window = useWindowDimensions();
@@ -254,9 +393,14 @@ export function Calendar({
 
   const thisMonth = monthOf(N(plan.today()));
   const [view, setView] = useState<MonthsSeen>(() => savedView(db));
+  /** the month at the top, and the one the roll starts from */
   const [month, setMonth] = useState(() =>
     view === 12 ? thisMonth - (thisMonth % 12) : thisMonth,
   );
+  const [first, setFirst] = useState(month);
+  /** the plan is read around this month */
+  const [centre, setCentre] = useState(month);
+  if (Math.abs(month - centre) > AWAY) setCentre(month);
   /** the month one was looking at before the whole year: there one goes back, not to January */
   const [before, setBefore] = useState(thisMonth);
   const [sel, setSel] = useState<string | null>(root);
@@ -267,8 +411,8 @@ export function Calendar({
     if (plan.redistribute()) changed();
   }, [plan, version, changed]);
 
-  const from = Math.min(month, thisMonth) - AROUND;
-  const to = Math.max(month, thisMonth) + 12 + AROUND;
+  const from = Math.min(centre, thisMonth) - AROUND;
+  const to = Math.max(centre, thisMonth) + 24 + AROUND;
   const model = useMemo(() => {
     void version;
     return new CalModel(plan.calendar(I(firstOf(from)), I(firstOf(to))), root);
@@ -282,41 +426,103 @@ export function Calendar({
   /* ---------------- where everything goes ---------------- */
 
   const [top, setTop] = useState(0);
-  const above = head + top + (root ? 0 : TODAY_H) + TITLE_H;
+  /** where the name of the month is in the page */
+  const nameAt = head + top + (root ? 0 : TODAY_H);
+  const above = nameAt + TITLE_H;
   // the website's page is a little longer: there the bar of the pens has the menu in it
   const tall = screen + 26;
   const low = Math.max(0, Math.min(44, Math.min(above + DAYS_H, 380) + 582 - tall));
-  const room = Math.max(
-    view === 12 ? 420 : low || root ? 205 : 250,
-    tall - Math.min(above + (view === 1 ? DAYS_H : 0), 380) - (view === 1 ? 332 : 262) + low,
+  const roomFor = (v: MonthsSeen) =>
+    Math.max(
+      v === 12 ? 420 : low || root ? 205 : 250,
+      tall - Math.min(above + (v === 1 ? DAYS_H : 0), 380) - (v === 1 ? 332 : 262) + low,
+    );
+  const room = roomFor(view);
+  const roll = useMemo(() => layRoll(W, view, first, room), [W, view, first, room]);
+  /** the page is here when the name of the month gets to the top, and stays there */
+  const stick = Math.max(0, nameAt - insets.top);
+  const roof = insets.top + TITLE_H + (view === 1 ? DAYS_H : 0);
+  const floor = screen - TRAY_H + low - (view === 1 ? INFO_H : -30);
+  const place = useMemo(() => ({ stick, roof, floor, screen }), [stick, roof, floor, screen]);
+
+  /* ---------------- going to a month ---------------- */
+
+  const [jump, setJump] = useState({ to: 0, n: 0 });
+  /** where the page has to go as soon as the new months are there */
+  const goal = useRef<number | null>(null);
+  /** while the page is on its way the name is already the one of the month it goes to */
+  const going = useRef<{ month: number; y: number; until: number } | null>(null);
+  const [stuck, setStuck] = useState(false);
+  useEffect(
+    () =>
+      moves?.listen((y) => {
+        setStuck(y >= stick - 0.5);
+        const g = going.current;
+        if (g && (Math.abs(g.y - y) < 2 || Date.now() > g.until)) going.current = null;
+        if (!going.current) setMonth(monthAtTop(roll, y - stick));
+      }),
+    [moves, roll, stick],
   );
-  const quads = useMemo(() => layMonths(W, view, month, room), [W, view, month, room]);
+  useEffect(() => {
+    if (goal.current === null) return;
+    bridge.scrollTo(goal.current);
+    goal.current = null;
+  }, [jump, bridge]);
+  // the page starts from its top, and gives it back when one leaves
+  useEffect(() => {
+    bridge.scrollTo(0);
+    return () => bridge.scrollTo(0);
+  }, [bridge]);
 
-  /** with a tool in hand the whole month has to be seen: if the pens cover a part of it, the page goes up */
-  const inSight = () => {
-    const y = above - head - TITLE_H; // where the name of the month is, in the page
-    const end =
-      y + TITLE_H + (view === 1 ? DAYS_H : 0) + boardHeight(quads) + (view === 1 ? 74 : 0);
-    const now = bridge.offset();
-    const hidden = head + end - now - (screen - TRAY_H + low);
-    const up = Math.min(hidden, y - now - 2);
-    if (up > 4) bridge.scrollTo(now + up, true);
+  /** A month at the top. The first of the roll is seen with the top of the page; before it the roll starts again from there. */
+  const goTo = (which: number, v: MonthsSeen, softly = false) => {
+    const m = v === 12 ? which - (which % 12) : which;
+    const same = v === view;
+    const inside = same && m >= first && m < first + ROLL - 2 * v;
+    const start = inside ? first : same && m < first ? m : rollFrom(v, m, thisMonth);
+    const next = inside ? roll : layRoll(W, v, start, roomFor(v));
+    const at = placeOf(next, m);
+    const y = at ? Math.round(stick + at) : 0;
+    const far = Math.abs(m - month) > 3 * v;
+    setView(v);
+    setFirst(start);
+    setMonth(m);
+    going.current = { month: m, y, until: Date.now() + (softly ? 1500 : 300) };
+    if (inside && softly && !far && !still) {
+      bridge.scrollTo(y, true);
+      return;
+    }
+    goal.current = y;
+    setJump((j) => ({ to: y ? y - stick : -stick, n: j.n + 1 }));
   };
-
   const go = (by: number) => {
     haptic.select();
-    setMonth(view === 12 ? yearOf(month) * 12 + by * 12 : month + by * view);
+    const now = going.current?.month ?? month;
+    goTo(view === 12 ? now - (now % 12) + by * 12 : now + by * view, view, true);
   };
   const seeMonths = (v: MonthsSeen, which?: number) => {
     setState(db, VIEW_KEY, String(v));
     if (v === 12 && view !== 12) setBefore(month);
-    const m = which ?? (view === 12 && yearOf(before) === yearOf(month) ? before : month);
-    setView(v);
-    setMonth(v === 12 ? yearOf(m) * 12 : m);
+    goTo(which ?? (view === 12 && yearOf(before) === yearOf(month) ? before : month), v);
+  };
+
+  /** with a tool in hand the whole month has to be seen: if the pens cover a part of it, the page goes up */
+  const inSight = () => {
+    if (view === 12) return;
+    const page = bridge.offset();
+    const last = roll.lines.findLast((l) => l.first >= month && l.first < month + view);
+    if (!last) return;
+    const end = stick + roof + last.y + last.h - page;
+    const up = Math.min(end - floor, stick - page);
+    if (up > 4) bridge.scrollTo(page + up, true);
   };
 
   /* ---------------- the windows and what they can do ---------------- */
 
+  const showMonth = useRef<(m: number) => void>(() => undefined);
+  useEffect(() => {
+    showMonth.current = (m) => goTo(m, view);
+  });
   const toast = useToast(pages.length ? 24 : 60);
   const { show: say } = toast;
   const start = useCallback(
@@ -347,7 +553,7 @@ export function Calendar({
         onPages([]);
         setSel(id);
         setTool(null);
-        if (day !== undefined && view !== 12) setMonth(monthOf(day));
+        if (day !== undefined && view !== 12) showMonth.current(monthOf(day));
       },
       start,
       say,
@@ -412,24 +618,6 @@ export function Calendar({
               ? t('cal.m_riposo')
               : t('cal.m_niente');
   const trayW = Math.min(W + 2 * 12, window.width);
-  useFloatingDock(
-    <>
-      <Pens
-        key={root ?? 'all'}
-        model={model}
-        sel={sel}
-        tool={tool}
-        width={trayW}
-        low={low}
-        hint={hint}
-        onPick={pick}
-        onUndo={view !== 1 && act.canUndo ? act.undo : null}
-      />
-      {pages.length ? null : toast.node}
-    </>,
-    true,
-  );
-
   const last = month + view - 1;
   const year = yearOf(month);
   const name =
@@ -445,6 +633,189 @@ export function Calendar({
   const spare = model.spare();
   const all = model.allTime();
 
+  const bar = {
+    name,
+    year: view === 1 && name.length * 15 + 46 <= nameRoom ? year : null,
+    view,
+    onView: (v: MonthsSeen) => seeMonths(v),
+    onGo: go,
+  };
+  /** the line over the pens */
+  const info =
+    view === 1 ? (
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+          minHeight: INFO_H,
+          marginHorizontal: EDGE,
+          paddingTop: 9,
+          borderTopWidth: 1,
+          borderTopColor: c.line,
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text
+            testID="cal-said"
+            numberOfLines={2}
+            style={{
+              color: pen ? wordColor(pen.color, c.dark) : said.bad ? c.no : c.yes,
+              fontSize: 16,
+              fontWeight: '700',
+            }}
+          >
+            {said.title}
+            {said.hours ? (
+              <Text style={{ color: c.t, fontWeight: '600' }}>{`  ${said.hours}`}</Text>
+            ) : null}
+          </Text>
+          <Text
+            style={{
+              marginTop: 1,
+              color: pen && said.bad ? c.no : c.t2,
+              fontSize: 13,
+              lineHeight: 17,
+              fontWeight: '500',
+            }}
+          >
+            {said.sub}
+          </Text>
+        </View>
+        <Pressable
+          testID="cal-undo"
+          accessibilityRole="button"
+          accessibilityLabel={t('cal.disfa')}
+          accessibilityState={{ disabled: !act.canUndo }}
+          disabled={!act.canUndo}
+          onPress={() => {
+            haptic.tap();
+            act.undo();
+          }}
+          style={{
+            width: 42,
+            height: 42,
+            borderRadius: 21,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: c.soft,
+            opacity: act.canUndo ? 1 : 0.35,
+          }}
+        >
+          <Ic name="undo" size={19} width={2} color={c.t} />
+        </Pressable>
+        <Pressable
+          testID="cal-bottle"
+          accessibilityRole="button"
+          accessibilityLabel={t('cal.tuo_ink')}
+          onPress={() => api.open({ kind: 'ink', of: null })}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            height: 44,
+            paddingLeft: 11,
+            paddingRight: 15,
+            borderRadius: 22,
+            backgroundColor: c.soft,
+            transform: [{ scale: pressed ? 0.95 : 1 }],
+          })}
+        >
+          <InkClock>
+            <Bottle
+              minutes={Math.max(0, spare)}
+              cap={Math.max(60, all) * 0.5}
+              w={26}
+              h={36}
+              font={0}
+              dark={c.dark}
+              text={c.t}
+            />
+          </InkClock>
+          <View>
+            <Text
+              style={{
+                color: spare < 0 ? c.no : c.t,
+                fontSize: 17,
+                fontWeight: '800',
+                letterSpacing: -0.5,
+                lineHeight: 19,
+              }}
+            >
+              {hoursText(Math.abs(spare))}
+            </Text>
+            <Text style={{ color: c.t2, fontSize: 11.5, fontWeight: '600' }}>
+              {t(spare < 0 ? 'cal.troppo' : 'cal.rimasto')}
+            </Text>
+          </View>
+        </Pressable>
+      </View>
+    ) : null;
+  useFloatingDock(
+    <>
+      {/* behind the pens there is nothing to see or to touch */}
+      <View
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          top: view === 1 ? 0 : 40,
+          bottom: 0,
+          backgroundColor: c.bg,
+        }}
+      />
+      <LinearGradient
+        pointerEvents="none"
+        colors={[`${c.bg}00`, c.bg]}
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          top: view === 1 ? -22 : -6,
+          height: view === 1 ? 22 : 46,
+        }}
+      />
+      {info}
+      <Pens
+        key={root ?? 'all'}
+        model={model}
+        sel={sel}
+        tool={tool}
+        width={trayW}
+        low={low}
+        hint={hint}
+        onPick={pick}
+        onUndo={view !== 1 && act.canUndo ? act.undo : null}
+      />
+      {pages.length ? null : toast.node}
+    </>,
+    true,
+  );
+  const shown = useMemo(
+    () =>
+      (moves?.y ?? NO_MOVES).interpolate({
+        inputRange: [stick - 1, stick],
+        outputRange: [0, 1],
+        extrapolate: 'clamp',
+      }),
+    [moves, stick],
+  );
+  useFloatingTop(
+    <>
+      {/* under the clock the months are not seen */}
+      <View pointerEvents="none" style={{ height: insets.top, backgroundColor: c.bg }} />
+      <Animated.View
+        testID="cal-top"
+        pointerEvents={stuck ? 'auto' : 'none'}
+        accessibilityElementsHidden={!stuck}
+        style={{ opacity: shown, paddingHorizontal: EDGE, backgroundColor: c.bg }}
+      >
+        <MonthBar {...bar} still />
+        {view === 1 ? <WeekDays words={words} /> : null}
+      </Animated.View>
+    </>,
+  );
+
   return (
     <CalContext.Provider value={api}>
       <View
@@ -453,104 +824,19 @@ export function Calendar({
           setTop(e.nativeEvent.layout.y);
           setW(Math.floor(e.nativeEvent.layout.width) - 2 * EDGE);
         }}
-        style={{ paddingHorizontal: EDGE, paddingBottom: TRAY_H - low - 70 }}
+        style={{ paddingHorizontal: EDGE, paddingBottom: TRAY_H - low + 10 }}
       >
         {root ? null : <TodayLine api={api} />}
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 4,
-            height: TITLE_H,
-            paddingTop: 4,
-          }}
-        >
-          <Text
-            testID="cal-month"
-            accessibilityRole="header"
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.65}
-            style={{ flex: 1, color: c.t, fontSize: 29, fontWeight: '800', letterSpacing: -1.45 }}
-          >
-            {name}
-            {view === 1 && name.length * 15 + 46 <= nameRoom ? (
-              <Text style={{ color: c.t3, fontSize: 16, fontWeight: '500', letterSpacing: -0.3 }}>
-                {' '}
-                {year}
-              </Text>
-            ) : null}
-          </Text>
-          <View
-            accessibilityLabel={t('cal.mesi')}
-            style={{ flexDirection: 'row', padding: 2, borderRadius: 18, backgroundColor: c.soft }}
-          >
-            {VIEWS.map((v) => {
-              const on = v === view;
-              return (
-                <Pressable
-                  key={v}
-                  testID={`cal-months-${v}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={t(v === 1 ? 'cal.un_mese' : 'cal.n_mesi', { n: v })}
-                  accessibilityState={{ selected: on }}
-                  hitSlop={{ top: 6, bottom: 6 }}
-                  onPress={() => {
-                    haptic.select();
-                    seeMonths(v);
-                  }}
-                  style={{
-                    width: 30,
-                    height: 32,
-                    borderRadius: 16,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: on ? c.t : 'transparent',
-                  }}
-                >
-                  <Text
-                    maxFontSizeMultiplier={1}
-                    style={{ color: on ? c.bg : c.t2, fontSize: 13.5, fontWeight: '700' }}
-                  >
-                    {v}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <Arrow testID="cal-before" to="left" onPress={() => go(-1)} />
-          <Arrow testID="cal-after" to="right" onPress={() => go(1)} />
-        </View>
-        {view === 1 ? (
-          <View
-            accessibilityElementsHidden
-            style={{ flexDirection: 'row', height: DAYS_H, alignItems: 'center' }}
-          >
-            {[0, 1, 2, 3, 4, 5, 6].map((i) => (
-              <Text
-                key={i}
-                maxFontSizeMultiplier={1}
-                style={{
-                  flex: 1,
-                  color: c.t3,
-                  fontSize: 11.5,
-                  fontWeight: '600',
-                  textAlign: 'center',
-                }}
-              >
-                {words.weekday(i)}
-              </Text>
-            ))}
-          </View>
-        ) : null}
+        <MonthBar {...bar} />
+        {view === 1 ? <WeekDays words={words} /> : null}
         <CalBoard
           model={model}
-          quads={quads}
-          view={view}
+          roll={roll}
+          jump={jump}
+          place={place}
           sel={sel}
           tool={tool}
           words={words}
-          hold={bridge.lock}
           onStroke={stroke}
           onDay={(d) =>
             api.open(
@@ -559,115 +845,6 @@ export function Calendar({
           }
           onMonth={(m) => seeMonths(1, m)}
         />
-        {view === 1 ? (
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 10,
-              minHeight: 62,
-              marginTop: 8,
-              paddingTop: 9,
-              borderTopWidth: 1,
-              borderTopColor: c.line,
-            }}
-          >
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text
-                testID="cal-said"
-                numberOfLines={2}
-                style={{
-                  color: pen ? wordColor(pen.color, c.dark) : said.bad ? c.no : c.yes,
-                  fontSize: 16,
-                  fontWeight: '700',
-                }}
-              >
-                {said.title}
-                {said.hours ? (
-                  <Text style={{ color: c.t, fontWeight: '600' }}>{`  ${said.hours}`}</Text>
-                ) : null}
-              </Text>
-              <Text
-                style={{
-                  marginTop: 1,
-                  color: pen && said.bad ? c.no : c.t2,
-                  fontSize: 13,
-                  lineHeight: 17,
-                  fontWeight: '500',
-                }}
-              >
-                {said.sub}
-              </Text>
-            </View>
-            <Pressable
-              testID="cal-undo"
-              accessibilityRole="button"
-              accessibilityLabel={t('cal.disfa')}
-              accessibilityState={{ disabled: !act.canUndo }}
-              disabled={!act.canUndo}
-              onPress={() => {
-                haptic.tap();
-                act.undo();
-              }}
-              style={{
-                width: 42,
-                height: 42,
-                borderRadius: 21,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: c.soft,
-                opacity: act.canUndo ? 1 : 0.35,
-              }}
-            >
-              <Ic name="undo" size={19} width={2} color={c.t} />
-            </Pressable>
-            <Pressable
-              testID="cal-bottle"
-              accessibilityRole="button"
-              accessibilityLabel={t('cal.tuo_ink')}
-              onPress={() => api.open({ kind: 'ink', of: null })}
-              style={({ pressed }) => ({
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 8,
-                height: 44,
-                paddingLeft: 11,
-                paddingRight: 15,
-                borderRadius: 22,
-                backgroundColor: c.soft,
-                transform: [{ scale: pressed ? 0.95 : 1 }],
-              })}
-            >
-              <InkClock>
-                <Bottle
-                  minutes={Math.max(0, spare)}
-                  cap={Math.max(60, all) * 0.5}
-                  w={26}
-                  h={36}
-                  font={0}
-                  dark={c.dark}
-                  text={c.t}
-                />
-              </InkClock>
-              <View>
-                <Text
-                  style={{
-                    color: spare < 0 ? c.no : c.t,
-                    fontSize: 17,
-                    fontWeight: '800',
-                    letterSpacing: -0.5,
-                    lineHeight: 19,
-                  }}
-                >
-                  {hoursText(Math.abs(spare))}
-                </Text>
-                <Text style={{ color: c.t2, fontSize: 11.5, fontWeight: '600' }}>
-                  {t(spare < 0 ? 'cal.troppo' : 'cal.rimasto')}
-                </Text>
-              </View>
-            </Pressable>
-          </View>
-        ) : null}
       </View>
       {pages.length ? (
         <LowSheet

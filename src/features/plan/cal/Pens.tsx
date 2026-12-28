@@ -333,7 +333,7 @@ export function Pens({
               colors={[`${c.bg}00`, c.bg]}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
-              style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: 18 }}
+              style={{ position: 'absolute', right: 0, top: ABOVE + 24, bottom: 0, width: 18 }}
             />
           ) : null}
         </View>

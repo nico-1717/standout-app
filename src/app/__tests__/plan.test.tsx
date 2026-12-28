@@ -220,6 +220,59 @@ describe('the calendar of the projects', () => {
     expect(plan.settings().overrides).toEqual({});
   });
 
+  test('the months scroll: the name at the top follows them, the arrows go to one', async () => {
+    const { projects } = setup();
+    projects.create({ name: 'Fisica' });
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    const scroll = (y: number) =>
+      act(async () => {
+        fireEvent.scroll(screen.getByTestId('proj-page'), {
+          nativeEvent: {
+            contentOffset: { x: 0, y },
+            contentSize: { width: 750, height: 20000 },
+            layoutMeasurement: { width: 750, height: 1250 },
+          },
+        });
+      });
+    const names = () => screen.getAllByTestId(/^cal-name-/).map((x) => String(x.props.children[0]));
+    expect(names()).toEqual(['April', 'May', 'June', 'July']);
+    // the copy that stays at the top is not there while the page is still
+    expect(screen.getByTestId('cal-top', { includeHiddenElements: true }).props.pointerEvents).toBe(
+      'none',
+    );
+    await scroll(620);
+    expect(screen.getByTestId('cal-top').props.pointerEvents).toBe('auto');
+    expect(screen.getByTestId('cal-top-month')).toHaveTextContent(/^April/);
+    expect(names()).toContain('August');
+    expect(names()).not.toContain('December');
+    // the arrow says at once where it goes, and stays on it while the page is on its way
+    await press('cal-top-after');
+    expect(screen.getByTestId('cal-top-month')).toHaveTextContent(/^May/);
+    await scroll(700);
+    expect(screen.getByTestId('cal-top-month')).toHaveTextContent(/^May/);
+  });
+
+  test('two fingers scroll: what the first had highlighted is as before', async () => {
+    const { projects, plan } = setup();
+    const p = projects.create({ name: 'Fisica' })!;
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    await press(`cal-pen-${p}`);
+    const pan = mockPans[mockPans.length - 1]!;
+    await act(async () => {
+      pan.onBegin!(place(12));
+      pan.onUpdate!({ ...place(13), absoluteY: 400, numberOfPointers: 1 });
+      pan.onUpdate!({ ...place(13), absoluteY: 400, numberOfPointers: 2 });
+      pan.onUpdate!({ ...place(20), absoluteY: 340, numberOfPointers: 2 });
+    });
+    await act(async () => pan.onFinalize!({ velocityY: 0 }));
+    expect(plan.painted(day(1)).has(p)).toBe(false);
+    // the next stroke is a stroke again
+    await stroke(12, 13);
+    expect(plan.painted(day(1)).get(p)).toEqual(new Set([day(12), day(13)]));
+  });
+
   test('the rest pen: days with no hours, that the other pens skip and the eraser gives back', async () => {
     const { projects, plan } = setup();
     const p = projects.create({ name: 'Fisica' })!;

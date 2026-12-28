@@ -1,13 +1,13 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Dimensions, ScrollView, View, type ScrollViewInstance } from 'react-native';
+import { Alert, Animated, Dimensions, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
 import { localToday, visibleTasks } from '@/features/tasks/groups';
-import { DockHost } from '@/ui/floatingDock';
+import { DockHost, TopHost } from '@/ui/floatingDock';
 import type { CalPage } from '@/features/plan/cal/api';
 import { Calendar } from '@/features/plan/cal/Calendar';
 import { TrackerTab } from '@/features/tracker/TrackerTab';
@@ -32,7 +32,12 @@ import { RowDialogs, type RowAction } from '@/features/projects/RowDialogs';
 import { SWATCHES } from '@/features/projects/look';
 import { DeckLinkSheet, deckOfProject } from '@/features/flashcards/DeckLinkSheet';
 import { langName } from '@/features/languages/langs';
-import { ScrollBridgeContext, type ScrollBridge } from '@/features/projects/ScrollBridge';
+import {
+  PageMovesContext,
+  ScrollBridgeContext,
+  PageMoves,
+  type ScrollBridge,
+} from '@/features/projects/ScrollBridge';
 import { SubProjects } from '@/features/projects/SubProjects';
 import {
   ancestors,
@@ -104,19 +109,22 @@ export default function ProjectsScreen() {
   const snapshots = useRef(new Map<string, StatusSnapshot[]>());
   // la pagina scorre da sola ai bordi mentre una riga è in mano, e sta ferma sotto il dito
   const scroller = useRef<ScrollViewInstance>(null);
-  const scrolled = useRef(0);
   /** where the list of the sub-projects starts */
   const listTop = useRef(0);
   const [held, setHeld] = useState(false);
   // i posti dove si può lasciare una riga trascinata: briciole e pastiglie dei progetti principali
   const [zones] = useState(() => new DropZones());
+  /** how the page moves: the calendar follows it */
+  const [moves] = useState(() => new PageMoves());
+  /** where the calendar's part of the first page starts */
+  const [calTop, setCalTop] = useState(60);
   const bridge = useMemo<ScrollBridge>(
     () => ({
-      offset: () => scrolled.current,
+      offset: () => moves.offset,
       scrollTo: (y, animated = false) => scroller.current?.scrollTo({ y, animated }),
       lock: setHeld,
     }),
-    [],
+    [moves],
   );
 
   // un collegamento da un'altra pagina («apri questo progetto») cambia la scheda aperta
@@ -336,211 +344,222 @@ export default function ProjectsScreen() {
 
   const showTags = opts.mostra_tag;
 
+  /** the top of the page. With the calendar it is a part of it, and goes away while the months scroll */
+  const top = me ? (
+    <ProjectTop
+      crumbs={crumbs}
+      favourite={!!me.is_favorite}
+      onHome={home}
+      onOpen={open}
+      onStar={() => {
+        repo.update(me.uuid, { is_favorite: !me.is_favorite });
+        changed();
+      }}
+      onMenu={() => setMenu(null)}
+    />
+  ) : (
+    <SearchHead
+      value={query}
+      onChange={setQuery}
+      onGo={() => {
+        if (found[0]) open(found[0].uuid);
+      }}
+    />
+  );
+  const onCalendar = me ? projectTab === 'cal' : allTab === 'cal';
+
   return (
     <DropZonesContext.Provider value={zones}>
       <View
         style={{ flex: 1, backgroundColor: th.bg }}
         onLayout={(e) => setScreenH(e.nativeEvent.layout.height)}
       >
-        {me ? (
-          <ProjectTop
-            crumbs={crumbs}
-            favourite={!!me.is_favorite}
-            onHome={home}
-            onOpen={open}
-            onStar={() => {
-              repo.update(me.uuid, { is_favorite: !me.is_favorite });
-              changed();
-            }}
-            onMenu={() => setMenu(null)}
-          />
-        ) : (
-          <SearchHead
-            value={query}
-            onChange={setQuery}
-            onGo={() => {
-              if (found[0]) open(found[0].uuid);
-            }}
-          />
-        )}
+        {onCalendar ? null : top}
         <ScrollBridgeContext.Provider value={bridge}>
-          <ScrollView
-            ref={scroller}
-            scrollEnabled={!held}
-            onLayout={(e) => setPageTop(e.nativeEvent.layout.y)}
-            scrollEventThrottle={16}
-            onScroll={(e) => {
-              scrolled.current = e.nativeEvent.contentOffset.y;
-            }}
-            contentContainerStyle={{
-              paddingTop: me ? 0 : 4,
-              paddingBottom: insets.bottom + 90,
-            }}
-            keyboardShouldPersistTaps="handled"
-          >
-            {!me && searching ? (
-              <SearchResults
-                list={found}
-                query={query}
-                family={family}
-                totals={totals}
-                onOpen={open}
-              />
-            ) : null}
-            {!me ? (
-              // while something is searched the page waits underneath, on the same project
-              <View style={searching ? { display: 'none' } : null}>
-                <PageNames<AllTab>
-                  testID="proj-all-tab"
-                  value={allTab}
-                  onChange={setAllTab}
-                  items={[
-                    { id: 'list', label: t('cal.elenco') },
-                    { id: 'cal', label: t('cal.calendario') },
-                  ]}
-                  links={
-                    allTab === 'cal'
-                      ? [
-                          {
-                            id: 'overview',
-                            label: t('cal.panoramica'),
-                            onPress: () => setCalPages([{ kind: 'overview' }]),
-                          },
-                          {
-                            id: 'timeline',
-                            label: t('cal.linea'),
-                            onPress: () => setCalPages([{ kind: 'timeline' }]),
-                          },
-                        ]
-                      : undefined
-                  }
-                />
-                {allTab === 'list' ? (
-                  <FirstPage
-                    family={family}
-                    roots={roots.map((r) => r.project)}
-                    totals={totals}
-                    weeks={data.weeks}
-                    days={data.days}
-                    favourites={favourites}
-                    first={from ? family.root(from) : null}
-                    onOpen={open}
-                    onStart={focus}
-                    onToggle={toggleDone}
-                    onStar={setStar}
-                    onNew={() => setMaking({ parent: null, name: '' })}
-                  />
-                ) : (
-                  <Calendar
-                    root={null}
-                    head={pageTop + 4}
-                    screen={screenH}
-                    pages={calPages}
-                    onPages={setCalPages}
-                  />
-                )}
-              </View>
-            ) : (
-              <>
-                <ProjectHead
-                  key={me.parent_uuid ?? 'top'}
-                  me={me}
-                  row={brothers}
-                  data={headOf}
+          <PageMovesContext.Provider value={moves}>
+            <Animated.ScrollView
+              ref={scroller}
+              testID="proj-page"
+              scrollEnabled={!held}
+              onLayout={(e) => setPageTop(e.nativeEvent.layout.y)}
+              scrollEventThrottle={16}
+              onScroll={moves.onScroll}
+              contentContainerStyle={{
+                paddingTop: me || onCalendar ? 0 : 4,
+                paddingBottom: insets.bottom + 90,
+              }}
+              keyboardShouldPersistTaps="handled"
+            >
+              {onCalendar ? top : null}
+              {!me && searching ? (
+                <SearchResults
+                  list={found}
+                  query={query}
+                  family={family}
                   totals={totals}
-                  tasksLeft={tasksLeft}
-                  today={today}
-                  tab={projectTab}
-                  onTab={setProjectTab}
-                  onBrother={brother}
                   onOpen={open}
-                  onMore={() => bridge.scrollTo(listTop.current - 40, true)}
-                  onRename={(name) => {
-                    repo.update(me.uuid, { name });
-                    changed();
-                  }}
-                  onCycle={() => cycle(me.uuid)}
-                  onHistory={() => history(me.uuid)}
-                  onStart={() => focus(me.uuid)}
-                  onRunning={() => router.push('/pomodoro')}
-                  onDate={(which) => setMenu(which)}
-                  onTasks={() => openNote('tasks')}
-                  onNote={() => openNote('note')}
-                  onOverview={() => setCalPages([{ kind: 'overview' }])}
-                  onTimeline={() => setCalPages([{ kind: 'timeline' }])}
                 />
-                {projectTab === 'cal' ? (
-                  <Calendar
-                    key={`cal-${me.uuid}`}
-                    root={me.uuid}
-                    head={pageTop}
-                    screen={screenH}
-                    pages={calPages}
-                    onPages={setCalPages}
+              ) : null}
+              {!me ? (
+                // while something is searched the page waits underneath, on the same project
+                <View
+                  style={searching ? { display: 'none' } : onCalendar ? { marginTop: 4 } : null}
+                  onLayout={(e) => setCalTop(e.nativeEvent.layout.y)}
+                >
+                  <PageNames<AllTab>
+                    testID="proj-all-tab"
+                    value={allTab}
+                    onChange={setAllTab}
+                    items={[
+                      { id: 'list', label: t('cal.elenco') },
+                      { id: 'cal', label: t('cal.calendario') },
+                    ]}
+                    links={
+                      allTab === 'cal'
+                        ? [
+                            {
+                              id: 'overview',
+                              label: t('cal.panoramica'),
+                              onPress: () => setCalPages([{ kind: 'overview' }]),
+                            },
+                            {
+                              id: 'timeline',
+                              label: t('cal.linea'),
+                              onPress: () => setCalPages([{ kind: 'timeline' }]),
+                            },
+                          ]
+                        : undefined
+                    }
                   />
-                ) : null}
-                {projectTab === 'list' ? (
-                  <View onLayout={(e) => (listTop.current = e.nativeEvent.layout.y)}>
-                    <SubProjects
-                      key={`sub-${me.uuid}`}
-                      repo={repo}
-                      all={all}
-                      parent={me}
-                      rows={flatten(all, { ...treeOpts, collapsed, root: me.uuid })}
-                      collapsed={collapsed}
-                      fading={lingering}
-                      onFoldAll={(ids, collapse) => {
-                        const n = new Set(collapsed);
-                        for (const id of ids) {
-                          if (collapse) n.add(id);
-                          else n.delete(id);
-                        }
-                        setCollapsed(n);
-                      }}
-                      onToggleBranch={(uuid) => {
-                        const n = new Set(collapsed);
-                        if (n.has(uuid)) n.delete(uuid);
-                        else n.add(uuid);
-                        setCollapsed(n);
-                      }}
-                      swatches={SWATCHES}
-                      onOptions={children.length ? () => setShowOptions(true) : undefined}
-                      onOpen={(k) => open(k.uuid)}
-                      onStart={(k) => history(k.uuid)}
-                      onCycle={cycle}
-                      onAdd={(name, parent) => create(name, parent ?? me.uuid)}
-                      onNewPage={(parent, name) => setMaking({ parent, name })}
-                      changed={changed}
+                  {allTab === 'list' ? (
+                    <FirstPage
+                      family={family}
+                      roots={roots.map((r) => r.project)}
                       totals={totals}
-                      view={data.subView}
-                      onView={(v) => {
-                        services.projectOptions.setSubView(v);
-                        changed();
-                      }}
-                      showTags={showTags}
-                      canReorder={opts.ordine === 'manuale'}
-                      decks={data.decks}
-                      running={data.running ? { session: data.running, above: runningAbove } : null}
-                      ordering={ordering}
-                      onOrderDone={() => setOrdering(false)}
+                      weeks={data.weeks}
+                      days={data.days}
+                      favourites={favourites}
+                      first={from ? family.root(from) : null}
+                      onOpen={open}
+                      onStart={focus}
+                      onToggle={toggleDone}
+                      onStar={setStar}
+                      onNew={() => setMaking({ parent: null, name: '' })}
                     />
-                  </View>
-                ) : null}
-                {projectTab === 'tracker' ? (
-                  <View style={{ paddingTop: 14 }}>
-                    <TrackerTab
-                      key={me.uuid}
-                      color={me.color}
-                      repo={services.tracker}
-                      project={me.uuid}
-                      changed={changed}
-                      aiTable={(text, request) => account.trackerAiTable(text, request)}
+                  ) : (
+                    <Calendar
+                      root={null}
+                      head={pageTop + calTop}
+                      screen={screenH}
+                      pages={calPages}
+                      onPages={setCalPages}
                     />
-                  </View>
-                ) : null}
-              </>
-            )}
-          </ScrollView>
+                  )}
+                </View>
+              ) : (
+                <>
+                  <ProjectHead
+                    key={me.parent_uuid ?? 'top'}
+                    me={me}
+                    row={brothers}
+                    data={headOf}
+                    totals={totals}
+                    tasksLeft={tasksLeft}
+                    today={today}
+                    tab={projectTab}
+                    onTab={setProjectTab}
+                    onBrother={brother}
+                    onOpen={open}
+                    onMore={() => bridge.scrollTo(listTop.current - 40, true)}
+                    onRename={(name) => {
+                      repo.update(me.uuid, { name });
+                      changed();
+                    }}
+                    onCycle={() => cycle(me.uuid)}
+                    onHistory={() => history(me.uuid)}
+                    onStart={() => focus(me.uuid)}
+                    onRunning={() => router.push('/pomodoro')}
+                    onDate={(which) => setMenu(which)}
+                    onTasks={() => openNote('tasks')}
+                    onNote={() => openNote('note')}
+                    onOverview={() => setCalPages([{ kind: 'overview' }])}
+                    onTimeline={() => setCalPages([{ kind: 'timeline' }])}
+                  />
+                  {projectTab === 'cal' ? (
+                    <Calendar
+                      key={`cal-${me.uuid}`}
+                      root={me.uuid}
+                      head={pageTop}
+                      screen={screenH}
+                      pages={calPages}
+                      onPages={setCalPages}
+                    />
+                  ) : null}
+                  {projectTab === 'list' ? (
+                    <View onLayout={(e) => (listTop.current = e.nativeEvent.layout.y)}>
+                      <SubProjects
+                        key={`sub-${me.uuid}`}
+                        repo={repo}
+                        all={all}
+                        parent={me}
+                        rows={flatten(all, { ...treeOpts, collapsed, root: me.uuid })}
+                        collapsed={collapsed}
+                        fading={lingering}
+                        onFoldAll={(ids, collapse) => {
+                          const n = new Set(collapsed);
+                          for (const id of ids) {
+                            if (collapse) n.add(id);
+                            else n.delete(id);
+                          }
+                          setCollapsed(n);
+                        }}
+                        onToggleBranch={(uuid) => {
+                          const n = new Set(collapsed);
+                          if (n.has(uuid)) n.delete(uuid);
+                          else n.add(uuid);
+                          setCollapsed(n);
+                        }}
+                        swatches={SWATCHES}
+                        onOptions={children.length ? () => setShowOptions(true) : undefined}
+                        onOpen={(k) => open(k.uuid)}
+                        onStart={(k) => history(k.uuid)}
+                        onCycle={cycle}
+                        onAdd={(name, parent) => create(name, parent ?? me.uuid)}
+                        onNewPage={(parent, name) => setMaking({ parent, name })}
+                        changed={changed}
+                        totals={totals}
+                        view={data.subView}
+                        onView={(v) => {
+                          services.projectOptions.setSubView(v);
+                          changed();
+                        }}
+                        showTags={showTags}
+                        canReorder={opts.ordine === 'manuale'}
+                        decks={data.decks}
+                        running={
+                          data.running ? { session: data.running, above: runningAbove } : null
+                        }
+                        ordering={ordering}
+                        onOrderDone={() => setOrdering(false)}
+                      />
+                    </View>
+                  ) : null}
+                  {projectTab === 'tracker' ? (
+                    <View style={{ paddingTop: 14 }}>
+                      <TrackerTab
+                        key={me.uuid}
+                        color={me.color}
+                        repo={services.tracker}
+                        project={me.uuid}
+                        changed={changed}
+                        aiTable={(text, request) => account.trackerAiTable(text, request)}
+                      />
+                    </View>
+                  ) : null}
+                </>
+              )}
+            </Animated.ScrollView>
+          </PageMovesContext.Provider>
         </ScrollBridgeContext.Provider>
 
         {me && menu !== undefined ? (
@@ -684,6 +703,7 @@ export default function ProjectsScreen() {
           />
         ) : null}
         <DockHost bottom={12} />
+        <TopHost />
       </View>
     </DropZonesContext.Provider>
   );
