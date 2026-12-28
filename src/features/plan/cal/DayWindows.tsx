@@ -141,6 +141,7 @@ export function DayWindow({ day }: { day: number }) {
   const free = model.freeOn(day);
   const busy = model.busyOn(day);
   const own = model.data.settings.overrides[I(day)] !== undefined;
+  const rest = !past && model.rest.has(day);
   const events = model.eventsOn(day);
   const due = [...model.pens.values()].filter((p) => p.due === day || p.target === day);
 
@@ -178,7 +179,9 @@ export function DayWindow({ day }: { day: number }) {
             ? used
               ? t('cal.fatte', { h: hm(used) })
               : ''
-            : t('cal.di_liberi', { a: hm(Math.max(0, free - used)), b: hm(free) })
+            : rest
+              ? t('cal.giorno_riposo')
+              : t('cal.di_liberi', { a: hm(Math.max(0, free - used)), b: hm(free) })
         }
         button={t('cal.fatto')}
         onButton={back}
@@ -242,7 +245,11 @@ export function DayWindow({ day }: { day: number }) {
             </Row>
           );
         })}
-        {n === 0 ? <Nothing>{t('cal.nulla_giorno')}</Nothing> : null}
+        {rest ? (
+          <Nothing>{t('cal.giorno_riposo_s')}</Nothing>
+        ) : n === 0 ? (
+          <Nothing>{t('cal.nulla_giorno')}</Nothing>
+        ) : null}
       </View>
       {past ? null : (
         <>
@@ -257,14 +264,18 @@ export function DayWindow({ day }: { day: number }) {
               borderTopColor: c.line,
             }}
           >
-            <Link
-              testID="cal-day-add"
-              icon="plus"
-              label={t('cal.aggiungi_p')}
-              size={15.5}
-              weight="600"
-              onPress={add}
-            />
+            {rest ? (
+              <View />
+            ) : (
+              <Link
+                testID="cal-day-add"
+                icon="plus"
+                label={t('cal.aggiungi_p')}
+                size={15.5}
+                weight="600"
+                onPress={add}
+              />
+            )}
             <Link
               testID="cal-day-date"
               icon="flag"
@@ -275,18 +286,20 @@ export function DayWindow({ day }: { day: number }) {
               onPress={() => open({ kind: 'date', day, project: sel })}
             />
           </View>
-          <Row
-            plain
-            name={t('cal.ore_libere')}
-            sub={busy && !own ? t('cal.planner_h', { h: hm(busy) }) : ''}
-          >
-            <Step
-              testID="cal-free"
-              text={hm(free)}
-              onLess={() => act.free(day, Math.max(0, Math.ceil(free / 30) * 30 - 30))}
-              onMore={() => act.free(day, Math.min(MOST_FREE, Math.floor(free / 30) * 30 + 30))}
-            />
-          </Row>
+          {rest ? null : (
+            <Row
+              plain
+              name={t('cal.ore_libere')}
+              sub={busy && !own ? t('cal.planner_h', { h: hm(busy) }) : ''}
+            >
+              <Step
+                testID="cal-free"
+                text={hm(free)}
+                onLess={() => act.free(day, Math.max(0, Math.ceil(free / 30) * 30 - 30))}
+                onMore={() => act.free(day, Math.min(MOST_FREE, Math.floor(free / 30) * 30 + 30))}
+              />
+            </Row>
+          )}
           <Row plain name={t('cal.giorno_libero')}>
             <Switch
               testID="cal-day-off"

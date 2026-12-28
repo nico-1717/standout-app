@@ -9,9 +9,11 @@ import {
   layMonths,
   layPens,
   monthAt,
+  restStrokes,
   scrollFor,
   strokePath,
 } from '../calGrid';
+import { strokeOf } from '../cal/strokeOf';
 import { CalModel, firstOf, hm, hoursText, I, monthOf, N, nextStep, turnHue } from '../calModel';
 import { PlanRepo } from '../repo';
 import { NO_TIMES } from '../time';
@@ -188,5 +190,65 @@ describe('where everything goes', () => {
   it('a part with the colour of its father is turned a little', () => {
     expect(turnHue('#0a84ff', 26)).not.toBe('#0a84ff');
     expect(turnHue('#0a84ff', 26)).toMatch(/^#[0-9a-f]{6}$/i);
+  });
+});
+
+describe('the rest days', () => {
+  const REST = [D(6), D(7)];
+  function resting() {
+    const s = setup();
+    s.mark(s.polimi, [D(5), D(6), D(7), D(8)]);
+    s.plan.ink([{ id: s.polimi, minutes: 240 }]);
+    s.plan.saveRepeat(s.english, [0, 30, 30, 0, 0, 0, 0], null, null);
+    s.plan.saveFreeDays(REST.map((d) => [I(d), 0]));
+    s.plan.redistribute();
+    return s;
+  }
+
+  it('ask nothing: no highlight, no repeat, no hours, and the hours go to the other days', () => {
+    const { plan, polimi, english, model } = resting();
+    const m = model();
+    expect([...m.rest].sort()).toEqual(REST);
+    expect([...m.days(polimi, D(1), D(31))].sort()).toEqual([D(5), D(8)]);
+    expect(m.days(english, D(1), D(10)).has(D(6))).toBe(false);
+    expect(m.agenda(D(6))).toEqual([]);
+    expect(m.freeOn(D(6))).toBe(0);
+    expect(m.minutesOn(polimi, D(5)) + m.minutesOn(polimi, D(8))).toBe(
+      m.left(polimi) - m.pen(polimi).short,
+    );
+    expect(plan.toDo(I(D(6)))).toEqual([]);
+    // what was under them is still there, and comes back
+    expect(plan.painted(I(D(1))).get(polimi)!.size).toBe(4);
+    plan.saveFreeDays(REST.map((d) => [I(d), null]));
+    plan.redistribute();
+    expect([...model().days(polimi, D(1), D(31))].sort()).toEqual([D(5), D(6), D(7), D(8)]);
+    expect(plan.toDo(I(D(6)))).toHaveLength(2);
+  });
+
+  it('each stroke on them: the pen skips them, the eraser takes the rest away and nothing else', () => {
+    const m = resting().model();
+    const days = new Set([D(5), D(6)]);
+    const pen = strokeOf(m, { days, add: true });
+    expect([[...pen.marks], [...pen.rest].sort()]).toEqual([[D(5)], REST]);
+    const eraser = strokeOf(m, { days, add: false });
+    expect([[...eraser.marks], [...eraser.rest]]).toEqual([[D(5)], [D(7)]]);
+    // the days gone by cannot rest
+    const rest = strokeOf(m, { days: new Set([D(3), D(4), D(5)]), add: true, rest: true });
+    expect([[...rest.marks], [...rest.rest].sort()]).toEqual([[], [D(4), D(5), ...REST]]);
+    expect([...strokeOf(m, { days, add: false, rest: true }).rest]).toEqual([D(7)]);
+  });
+
+  it('are strips with a moon where they end, next to the flag if there is one; no moon with twelve months', () => {
+    const quads = layMonths(350, 1, MARCH, 300);
+    const [a] = restStrokes(quads, 1, new Set(REST), new Set());
+    const [b] = restStrokes(quads, 1, new Set(REST), new Set([D(7)]));
+    expect(a!.moon!.x - b!.moon!.x).toBe(17);
+    expect(a!.lines.split('M').length).toBeGreaterThan(8);
+    // two lines of the month, two strips
+    expect(restStrokes(quads, 1, new Set([D(10), D(11)]), new Set())).toHaveLength(2);
+    expect(
+      restStrokes(layMonths(350, 12, MARCH - 2, 600), 12, new Set(REST), new Set())[0]!.moon,
+    ).toBeNull();
+    expect(restStrokes(quads, 1, new Set(), new Set())).toEqual([]);
   });
 });

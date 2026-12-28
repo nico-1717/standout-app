@@ -1,8 +1,8 @@
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useId, useMemo, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import { useTranslation } from 'react-i18next';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { ClipPath, Defs, G, Path } from 'react-native-svg';
 
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
@@ -11,7 +11,9 @@ import {
   boardHeight,
   dayAt,
   drawLayers,
+  MOON,
   monthAt,
+  restStrokes,
   strokeHeight,
   type MonthsSeen,
   type Quad,
@@ -19,6 +21,7 @@ import {
 } from '../calGrid';
 import { dow, firstOf, lengthOf, type CalModel } from '../calModel';
 import { RED, useCl, type Cl } from './look';
+import { strokeOf, type StrokeDraft } from './strokeOf';
 import type { CalWords } from './words';
 
 /** How big the numbers are, and the flags. */
@@ -107,11 +110,6 @@ function Flag({ kind, size, bg }: { kind: 1 | 2; size: number; bg: string }) {
   );
 }
 
-export interface StrokeDraft {
-  days: ReadonlySet<number>;
-  add: boolean;
-}
-
 /** The months drawn: the strokes under, the numbers over. `extra` = the days not saved yet of each project. */
 export function MonthsDrawn({
   model,
@@ -135,25 +133,30 @@ export function MonthsDrawn({
 }) {
   const a = firstOf(quads[0]!.month);
   const b = firstOf(quads[quads.length - 1]!.month + 1) - 1;
+  const stroke = useMemo(() => (draft ? strokeOf(model, draft) : null), [model, draft]);
+  const rest = stroke?.rest ?? model.rest;
   const layers = useMemo(() => {
+    const marks = stroke?.marks.size ? { days: stroke.marks, add: !!draft?.add } : null;
     // whom the stroke touches: who is above when highlighting, who is inside when clearing
-    const touched = draft
-      ? new Set(draft.add ? (sel ? model.line(sel) : []) : sel ? model.branch(sel) : null)
+    const touched = marks
+      ? new Set(marks.add ? (sel ? model.line(sel) : []) : sel ? model.branch(sel) : null)
       : null;
     const known = new Map<string, ReadonlySet<number>>();
     const days = (id: string) => {
       let s = known.get(id);
       if (!s) {
-        const hit = !!draft && (touched!.has(id) || (!draft.add && !sel));
-        const set = model.days(id, a, b, hit ? draft! : undefined);
-        for (const d of extra?.get(id) ?? []) if (d >= a && d <= b) set.add(d);
+        const hit = !!marks && (touched!.has(id) || (!marks.add && !sel));
+        const set = model.days(id, a, b, hit ? marks : undefined, rest);
+        for (const d of extra?.get(id) ?? []) if (d >= a && d <= b && !rest.has(d)) set.add(d);
         known.set(id, (s = set));
       }
       return s;
     };
     return drawLayers(model, quads, sel, days, { dark: c.dark, bg: c.bg });
-  }, [model, quads, sel, draft, extra, a, b, c.dark, c.bg]);
+  }, [model, quads, sel, stroke, draft?.add, rest, extra, a, b, c.dark, c.bg]);
   const flags = useMemo(() => model.flags(sel), [model, sel]);
+  const rests = useMemo(() => restStrokes(quads, view, rest, flags), [quads, view, rest, flags]);
+  const cut = useId();
   const height = boardHeight(quads);
   const width = Math.max(...quads.map((q) => q.x + q.w * 7));
   const z = FLAG[view];
@@ -170,6 +173,34 @@ export function MonthsDrawn({
             strokeLinejoin="round"
           />
         ))}
+        {rests.length ? (
+          <Defs>
+            {rests.map((s, i) => (
+              <ClipPath key={i} id={`${cut}${i}`}>
+                <Path d={s.d} />
+              </ClipPath>
+            ))}
+          </Defs>
+        ) : null}
+        {rests.map((s, i) => (
+          <G key={i}>
+            <Path
+              d={s.d}
+              fill={c.dark ? '#232327' : '#ECECF1'}
+              stroke={c.dark ? '#3A3A40' : '#D6D6DD'}
+              strokeWidth={1.2}
+              strokeLinejoin="round"
+            />
+            <G clipPath={`url(#${cut}${i})`}>
+              <Path
+                d={s.lines}
+                stroke={c.dark ? '#55555C' : '#C6C6CF'}
+                strokeWidth={s.thick}
+                fill="none"
+              />
+            </G>
+          </G>
+        ))}
       </Svg>
       {layers.thin.map((l, i) => (
         <View
@@ -185,6 +216,26 @@ export function MonthsDrawn({
           }}
         />
       ))}
+      {rests.map((s, i) =>
+        s.moon ? (
+          <Svg
+            key={`moon-${i}`}
+            width={s.moon.size}
+            height={s.moon.size}
+            viewBox="0 0 24 24"
+            style={{
+              position: 'absolute',
+              left: s.moon.x,
+              top: s.moon.y,
+              zIndex: 1,
+              overflow: 'visible',
+            }}
+          >
+            <Path d={MOON} stroke={c.bg} strokeWidth={5} strokeLinejoin="round" fill="none" />
+            <Path d={MOON} fill={c.dark ? '#FFE9A8' : '#4A4B63'} />
+          </Svg>
+        ) : null,
+      )}
       {quads.map((q) => {
         const first = firstOf(q.month);
         const off = dow(first);
@@ -219,7 +270,8 @@ export function MonthsDrawn({
             ) : null}
             {cells.map((i) => {
               const d = first + i;
-              const on = i >= 0 && layers.lit.has(d);
+              const resting = i >= 0 && rest.has(d);
+              const on = i >= 0 && !resting && layers.lit.has(d);
               return (
                 <DayNumber
                   key={i}
@@ -228,8 +280,10 @@ export function MonthsDrawn({
                   w={q.w}
                   h={h}
                   size={NUMBER[view]}
-                  color={i < 0 ? c.t3 : on ? '#ffffff' : c.t}
-                  on={on}
+                  color={
+                    i < 0 ? c.t3 : resting ? (c.dark ? '#D6D6DB' : '#6B6B73') : on ? '#ffffff' : c.t
+                  }
+                  on={on || resting}
                   today={i >= 0 && d === model.today}
                   out={i < 0}
                 />
@@ -277,7 +331,7 @@ export function CalBoard({
   /** while the finger draws the page does not scroll */
   hold: (on: boolean) => void;
   /** false = nothing changed */
-  onStroke: (days: number[], add: boolean) => boolean;
+  onStroke: (stroke: StrokeDraft) => boolean;
   onDay: (d: number) => void;
   onMonth: (m: number) => void;
 }) {
@@ -287,16 +341,18 @@ export function CalBoard({
   const stroke = useRef<{
     days: Set<number>;
     add: boolean;
+    rest: boolean;
     first: number;
     was: boolean;
     x: number;
     y: number;
   } | null>(null);
-  const drawing = view !== 12 && ((tool === 'pen' && !!sel) || tool === 'eraser');
+  const drawing =
+    view !== 12 && ((tool === 'pen' && !!sel) || tool === 'eraser' || tool === 'rest');
 
   const show = () => {
     const s = stroke.current;
-    if (s) setDraft({ days: new Set(s.days), add: s.add, of: model });
+    if (s) setDraft({ days: new Set(s.days), add: s.add, rest: s.rest, of: model });
   };
   const visit = (x: number, y: number) => {
     const s = stroke.current;
@@ -328,12 +384,15 @@ export function CalBoard({
       const d = dayAt(quads, e.x, e.y);
       if (d === null) return;
       hold(true);
-      const add = tool === 'pen';
+      const rest = tool === 'rest';
+      // the Rest pen that starts from a rest day takes the rest away
+      const add = rest ? !model.rest.has(d) : tool === 'pen';
       stroke.current = {
         days: new Set([d]),
         add,
+        rest,
         first: d,
-        was: add && !!sel && model.highlighted(sel).has(d),
+        was: tool === 'pen' && !!sel && model.highlighted(sel).has(d) && !model.rest.has(d),
         x: e.x,
         y: e.y,
       };
@@ -348,7 +407,7 @@ export function CalBoard({
       hold(false);
       // a tap on a day already highlighted takes it away
       const off = s.add && s.was && s.days.size === 1;
-      if (!onStroke([...s.days], s.add && !off) || off) setDraft(null);
+      if (!onStroke({ days: s.days, add: s.add && !off, rest: s.rest }) || off) setDraft(null);
     },
   });
 

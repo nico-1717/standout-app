@@ -32,6 +32,7 @@ import {
   type PlanResult,
   type PlanSettings,
   type Priority,
+  isRest,
 } from './engine';
 import { parseWeek, toDoOn, weekOf, type ToDo } from './repeat';
 import { NO_TIMES, readTimes, writeTimes, type StudyTimes } from './time';
@@ -264,6 +265,8 @@ export class PlanRepo {
 
   /** What is to do on a day: what repeats and the blocks on the calendar, with how much is already done. */
   toDo(day: string): ToDo[] {
+    // on a rest day nothing is asked
+    if (isRest(day, this.settings())) return [];
     const goals = this.goals();
     const blocks = new Map(
       this.db
@@ -500,12 +503,17 @@ export class PlanRepo {
 
   /** Le ore libere di UN giorno (null = torna quelle di sempre). */
   saveFree(day: string, minutes: number | null): void {
-    if (!DAY_RE.test(day)) return;
+    this.saveFreeDays([[day, minutes]]);
+  }
+  /** The same for many days together: the Rest highlighter puts them at zero. */
+  saveFreeDays(list: [day: string, minutes: number | null][]): void {
+    const days = new Map(list.filter(([d]) => DAY_RE.test(d)));
+    if (!days.size) return;
     const old = addDays(this.today(), -60);
     const ov = Object.fromEntries(
-      Object.entries(this.settings().overrides).filter(([d]) => d >= old && d !== day),
+      Object.entries(this.settings().overrides).filter(([d]) => d >= old && !days.has(d)),
     );
-    if (minutes !== null) ov[day] = clamp(minutes, 0, 1440);
+    for (const [d, m] of days) if (m !== null) ov[d] = clamp(m, 0, 1440);
     this.writeSettings({ overrides: Object.keys(ov).length ? JSON.stringify(ov) : null });
   }
 
@@ -634,6 +642,7 @@ export class PlanRepo {
       if (b.d === y && b.k === 'study')
         yesterday.push({ project: b.p, day: b.d, minutes: b.m, manual: b.s === 'manual' });
       full.set(b.d, (full.get(b.d) ?? 0) + b.m);
+      if (isRest(b.d, settings)) continue;
       const per = byDay.get(b.d) ?? new Map<string, number>();
       byDay.set(b.d, per.set(b.p, (per.get(b.p) ?? 0) + b.m));
     }

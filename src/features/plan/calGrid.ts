@@ -125,6 +125,58 @@ export function strokePath(
 }
 export const strokeEdge = (h: number) => (h > 20 ? 3 : 1.6);
 
+/** A moon, 24 wide: the tip of the Rest pen, and where the rest days end. */
+export const MOON = 'M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z';
+
+export interface RestStroke {
+  /** the strip, and the diagonal lines over it (to be cut on the strip) */
+  d: string;
+  lines: string;
+  /** how thick the lines are */
+  thick: number;
+  moon: { x: number; y: number; size: number } | null;
+}
+/** How big the moon is, by how many months are seen; 0 = there is no room for it. */
+const MOON_SIZE: Record<MonthsSeen, number> = { 1: 15, 2: 13, 4: 8, 12: 0 };
+/** The rest days: strips with diagonal lines, and a small moon where they end (next to the flag, if there is one). */
+export function restStrokes(
+  quads: Quad[],
+  view: MonthsSeen,
+  rest: ReadonlySet<number>,
+  flagged: { has: (d: number) => boolean },
+): RestStroke[] {
+  if (!rest.size) return [];
+  const gap = view === 12 ? 4 : view === 4 ? 5 : 7;
+  const z = MOON_SIZE[view];
+  return quads.flatMap((q) =>
+    runs(rest, q).map(([r, c, n]) => {
+      const g = q.w > 30 ? 2.5 : 1.2;
+      const at = { x: q.x + c * q.w + g, y: q.y + r * q.h + 1 };
+      const W = n * q.w - 2 * g;
+      const h = strokeHeight(q);
+      const lines: string[] = [];
+      for (let x = at.x - h; x < at.x + W; x += gap * Math.SQRT2)
+        lines.push(
+          `M${x.toFixed(1)} ${(at.y + h).toFixed(1)}L${(x + h).toFixed(1)} ${at.y.toFixed(1)}`,
+        );
+      const first = firstOf(q.month);
+      const last = first + r * 7 + c + n - 1 - dow(first);
+      return {
+        d: strokePath(W, h, r * 7 + c + n * 31 + q.month, at),
+        lines: lines.join(''),
+        thick: gap * 0.34,
+        moon: z
+          ? {
+              x: at.x + W - z - (flagged.has(last) ? z + 2 : 0),
+              y: at.y - z * 0.36,
+              size: z,
+            }
+          : null,
+      };
+    }),
+  );
+}
+
 export interface Stroke {
   d: string;
   color: string;
@@ -242,11 +294,11 @@ export function drawLayers(
 
 /* ---------------- the pens at the bottom ---------------- */
 
-export type Tool = 'pen' | 'eraser' | 'date' | null;
+export type Tool = 'pen' | 'eraser' | 'date' | 'rest' | null;
 export interface PenSpot {
-  /** a project, or '*all' '*eraser' '*date' '*me' */
+  /** a project, or '*all' '*eraser' '*date' '*rest' '*me' */
   key: string;
-  kind: 'pen' | 'eraser' | 'date' | 'me';
+  kind: 'pen' | 'eraser' | 'date' | 'rest' | 'me';
   x: number;
   y: number;
   /** how wide (a pen is drawn 52 wide) */
@@ -275,7 +327,7 @@ export function layPens(
   /** a low screen: the pens come out less, the small ones a little more, so that the name can be read */
   low: number,
 ): Tray {
-  const right = W - 10 - 99;
+  const right = W - 10 - 133;
   const pens: PenSpot[] = [];
   let x = 10;
   let from = 0;
@@ -318,6 +370,7 @@ export function layPens(
     [
       ['*eraser', 'eraser'],
       ['*date', 'date'],
+      ['*rest', 'rest'],
       ['*me', 'me'],
     ] as const
   ).map(([key, kind], i): PenSpot => ({

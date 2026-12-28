@@ -1,5 +1,5 @@
 import type { CalData, CalEvent } from './calendar';
-import type { Priority } from './engine';
+import { isRest, type Priority } from './engine';
 import type { ToDo } from './repeat';
 import type { StudyTimes } from './time';
 
@@ -113,6 +113,8 @@ export class CalModel {
   readonly pens = new Map<string, Pen>();
   private readonly kids = new Map<string | null, string[]>();
   private readonly painted = new Map<string, ReadonlySet<number>>();
+  /** the rest days: nothing is asked, what was under them is still written and comes back */
+  readonly rest: ReadonlySet<number>;
   readonly until: number;
   readonly times: StudyTimes;
 
@@ -124,6 +126,11 @@ export class CalModel {
     this.today = N(data.today);
     this.until = N(data.until);
     this.times = data.settings.times;
+    this.rest = new Set(
+      Object.keys(data.settings.overrides)
+        .filter((d) => isRest(d, data.settings))
+        .map(N),
+    );
     for (const n of data.nodes)
       this.pens.set(n.id, {
         ...n,
@@ -194,11 +201,11 @@ export class CalModel {
     return this.painted.get(id) ?? NONE;
   }
   /** The days when it repeats, from today on, between two days. */
-  private repeats(id: string, a: number, b: number, out: Set<number>) {
+  private repeats(id: string, a: number, b: number, out: Set<number>, rest = this.rest) {
     const p = this.pens.get(id);
     if (!p?.week) return;
     for (let d = Math.max(a, this.today); d <= Math.min(b, p.until ?? b); d++)
-      if (p.week[dow(d)]! > 0 && d !== p.skip) out.add(d);
+      if (p.week[dow(d)]! > 0 && d !== p.skip && !rest.has(d)) out.add(d);
   }
   repeatsOn(id: string, d: number): boolean {
     const s = new Set<number>();
@@ -207,14 +214,21 @@ export class CalModel {
   }
   /**
    * The days of a project that are seen: the highlighted ones, and those when it (or a sub-project) repeats. `draft` = the days of the
-   * stroke being made, that are not saved yet.
+   * stroke being made, that are not saved yet; `rest` = the rest days with those of the stroke.
    */
-  days(id: string, a: number, b: number, draft?: { days: ReadonlySet<number>; add: boolean }) {
+  days(
+    id: string,
+    a: number,
+    b: number,
+    draft?: { days: ReadonlySet<number>; add: boolean },
+    rest = this.rest,
+  ) {
     const out = new Set<number>();
     for (const d of this.highlighted(id))
       if (d >= a && d <= b && !(draft && !draft.add && draft.days.has(d))) out.add(d);
     if (draft?.add) for (const d of draft.days) if (d >= a && d <= b) out.add(d);
-    for (const x of this.branch(id)) this.repeats(x, a, b, out);
+    for (const d of rest) out.delete(d);
+    for (const x of this.branch(id)) this.repeats(x, a, b, out, rest);
     return out;
   }
 
@@ -281,7 +295,7 @@ export class CalModel {
     for (const p of this.pens.values()) {
       if (!p.week || this.line(p.id).some((a) => this.hours(a, draft))) continue;
       for (let d = this.today; d <= Math.min(this.until, p.until ?? this.until); d++)
-        if (d !== p.skip) n += p.week[dow(d)]!;
+        if (d !== p.skip && !this.rest.has(d)) n += p.week[dow(d)]!;
     }
     return n;
   }
@@ -320,6 +334,7 @@ export class CalModel {
   /** What there is on a day: what was studied if it is gone, the blocks if it has to come. The most first. */
   agenda(d: number): { id: string; minutes: number }[] {
     const past = d < this.today;
+    if (!past && this.rest.has(d)) return [];
     const ids = new Set<string>();
     const from = (past ? this.data.done : this.data.plan).get(I(d));
     for (const id of from?.keys() ?? []) if (this.pens.has(id)) ids.add(id);
@@ -394,7 +409,9 @@ export class CalModel {
         .filter(
           (p) =>
             p.short >= 30 &&
-            this.branch(p.id).some((x) => [...this.highlighted(x)].some((d) => d >= this.today)),
+            this.branch(p.id).some((x) =>
+              [...this.highlighted(x)].some((d) => d >= this.today && !this.rest.has(d)),
+            ),
         )
         .sort((a, b) => b.short - a.short)[0] ?? null
     );

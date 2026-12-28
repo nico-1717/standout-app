@@ -280,6 +280,23 @@ for ($n = 1; $n <= 80; $n++) {
     $S['calendario ' . $n] = $sc;
 }
 
+/* i giorni di riposo (zero minuti messi apposta su quel giorno): niente ore, niente che si ripete, niente blocchi a mano; anche oggi e ieri */
+$S['giorni di riposo'] = ['progetti' => [['k' => 'A', 'entro' => giorno(15)], ['k' => 'B'], ['k' => 'D']],
+                          'obiettivi' => ['A' => ['min' => 600], 'B' => ['min' => 300, 'prio' => 'nice'], 'D' => ['min' => 0, 'sett' => '20,20,20,20,20,20,20']],
+                          'evidenziati' => array_merge(array_map(fn($i) => ['A', giorno($i)], range(-1, 8)), array_map(fn($i) => ['B', giorno($i)], [2, 3, 4])),
+                          'manuali' => [['A', giorno(3), 45], ['B', giorno(6), 30]], 'blocchi' => [['A', giorno(-1), 60], ['A', giorno(2), 60]],
+                          'impostazioni' => ['wd' => 120, 'we' => 120, 'ov' => [giorno(-1) => 0, giorno(0) => 0, giorno(3) => 0, giorno(4) => 0, giorno(20) => 0]]];
+mt_srand(20261230);
+for ($n = 1; $n <= 40; $n++) {
+    $sc = $S['calendario ' . ($n + 40)]; $ov = [];
+    for ($i = 0, $q = mt_rand(2, 9); $i < $q; $i++) $ov[giorno(mt_rand(-1, 25))] = 0;
+    for ($i = 0; $i < 3; $i++) $sc['manuali'][] = [$sc['progetti'][mt_rand(0, count($sc['progetti']) - 1)]['k'], array_rand($ov), mt_rand(1, 12) * 10];
+    $uno = []; foreach ($sc['manuali'] as $m) if ($m[1] >= GOLD_OGGI) $uno[$m[0] . $m[1]] = $m;   // un blocco solo per progetto e giorno
+    $sc['manuali'] = array_values($uno);
+    $sc['impostazioni']['ov'] = $ov;
+    $S['riposo ' . $n] = $sc;
+}
+
 $out = [];
 foreach ($S as $nome => $sc) $out[] = esegui($uid, $nome, $sc);
 pulisci($uid);

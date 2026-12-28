@@ -8,6 +8,7 @@ import {
   type PlanResult,
   type PlanSettings,
   type Priority,
+  isRest,
 } from './engine';
 import { addDays, diffDays, endOfNextMonth } from './days';
 import { weekOf, type ToDo } from './repeat';
@@ -150,6 +151,7 @@ export function skippedYesterday(
   const map = new Map(s.nodes.map((n) => [n.id, n]));
   const y = addDays(s.today, -1);
   const out: Skipped[] = [];
+  if (isRest(y, s.settings)) return out;
   for (const b of yesterday) {
     const n = map.get(b.project);
     const g = s.goals.get(b.project);

@@ -30,6 +30,8 @@ export interface KeyDate {
 export interface CalActions {
   /** highlights or clears; false = nothing changed */
   mark: (id: string | null, days: number[], add: boolean) => boolean;
+  /** rest days, or no longer; false = nothing changed */
+  rest: (days: number[], on: boolean) => boolean;
   /** the days found by «Highlight for me» */
   keep: (days: ReadonlyMap<string, ReadonlySet<number>>) => void;
   /** new hours: what `CalModel.pour` gives; false = nothing changed */
@@ -83,6 +85,15 @@ export function useCalActions(repos: CalRepos, model: CalModel, changed: () => v
         .find((v) => v.uuid === e.id || v.masterUuid === e.id) ?? null;
     return {
       mark: (id, days, add) => marks(model.marks(id, days, add)),
+      rest: (days, on) => {
+        const l = days.filter((d) => d >= model.today && model.rest.has(d) !== on).map(I);
+        if (!l.length) return false;
+        const { overrides } = model.data.settings;
+        remember(() => plan.saveFreeDays(l.map((d) => [d, overrides[d] ?? null])));
+        plan.saveFreeDays(l.map((d) => [d, on ? 0 : null]));
+        done();
+        return true;
+      },
       keep: (days) =>
         void marks(
           [...days].flatMap(([id, s]) => {

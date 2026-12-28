@@ -220,6 +220,53 @@ describe('the calendar of the projects', () => {
     expect(plan.settings().overrides).toEqual({});
   });
 
+  test('the rest pen: days with no hours, that the other pens skip and the eraser gives back', async () => {
+    const { projects, plan } = setup();
+    const p = projects.create({ name: 'Fisica' })!;
+    plan.ink([{ id: p, minutes: 240 }]);
+    plan.mark([{ id: p, add: [day(5), day(6), day(7), day(8)], remove: [] }]);
+    const rests = () => Object.keys(plan.settings().overrides).sort();
+    const with0 = (n: number) =>
+      plan.compute({ onlyPainted: true }).rows.get(day(n))?.get(p)?.study;
+    mockParams = { view: 'cal' };
+    await render(tree(<ProjectsScreen />));
+    await press('cal-pen-*rest');
+    expect(screen.getByTestId('cal-hint')).toHaveTextContent(/^Drag over the days you want free/);
+    await stroke(6, 7);
+    expect(rests()).toEqual([day(6), day(7)]);
+    expect(with0(6)).toBeUndefined();
+    expect(total(plan, p)).toBe(240);
+    // a tap takes one away, and it can be undone
+    await stroke(6);
+    expect(rests()).toEqual([day(7)]);
+    await press('cal-undo');
+    expect(rests()).toEqual([day(6), day(7)]);
+
+    // the day says it, and asks nothing
+    await press('cal-pen-*rest');
+    await tapDay(6);
+    expect(screen.getByText('Nothing is asked. The hours go to the other days.')).toBeTruthy();
+    expect(screen.queryByTestId('cal-day-add')).toBeNull();
+    expect(screen.queryByTestId(`cal-min-${p}-more`)).toBeNull();
+    expect(screen.getByTestId('cal-day-off').props.value).toBe(true);
+    await fireEvent.press(screen.getByText('Done'));
+
+    // a pen skips them: on one alone it says why
+    await press(`cal-pen-${p}`);
+    await stroke(6);
+    expect(screen.getByText('It is a rest day')).toBeTruthy();
+    expect(plan.painted(day(1)).get(p)!.size).toBe(4);
+    await stroke(12, 13);
+    expect(plan.painted(day(1)).get(p)!.size).toBe(6);
+
+    // the eraser takes the rest away, and what was under it is back
+    await press('cal-pen-*eraser');
+    await stroke(6, 7);
+    expect(rests()).toEqual([]);
+    expect(plan.painted(day(1)).get(p)!.has(day(6))).toBe(true);
+    expect(with0(6)).toBeGreaterThan(0);
+  });
+
   test('the date pen: a tap on a day writes an important date in the planner', async () => {
     const { planner, projects } = setup();
     projects.create({ name: 'Fisica' });

@@ -9,12 +9,12 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
-import Svg, { Path, Rect } from 'react-native-svg';
+import Svg, { G, Path, Rect } from 'react-native-svg';
 
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 
-import { layPens, nameRoom, scrollFor, type PenSpot, type Tool } from '../calGrid';
+import { layPens, MOON, nameRoom, scrollFor, type PenSpot, type Tool } from '../calGrid';
 import { mix, onPen, penColor, type CalModel } from '../calModel';
 import { RED, useCl, type Cl } from './look';
 
@@ -46,13 +46,24 @@ const PenShape = memo(function PenShape({
         <Rect x={3} y={46} width={46} height={LONG} rx={3} fill="#E9E9EE" />
       </Svg>
     );
-  const body = kind === 'date' ? '#3A3A42' : kind === 'me' ? '#E9E9EE' : penColor(color);
+  const body =
+    kind === 'date'
+      ? '#3A3A42'
+      : kind === 'rest'
+        ? '#4A4B63'
+        : kind === 'me'
+          ? '#E9E9EE'
+          : penColor(color);
   return (
     <Svg width={52} height={LONG} viewBox={`0 0 52 ${LONG}`} style={{ flexShrink: 0 }}>
       {kind === 'pen' ? (
         <Path d="M17.5 29V14.5L34.5 5v24z" fill={mix(color, '#ffffff', 0.82)} />
       ) : kind === 'date' ? (
         <Path d="M15 31V8c7-5 12 5 22 0v16c-10 5-15-5-22 0" fill={RED} />
+      ) : kind === 'rest' ? (
+        <G transform="translate(12 2) scale(1.15)">
+          <Path d={MOON} fill={dark ? '#FFE9A8' : '#4A4B63'} />
+        </G>
       ) : (
         <Path
           d="M26 2l4 10.5L40.5 16.5 30 20.5 26 31l-4-10.5L11.5 16.5 22 12.5z"
@@ -69,6 +80,12 @@ const PenShape = memo(function PenShape({
     </Svg>
   );
 });
+
+const TOOL_NAME: Record<string, string> = {
+  '*eraser': 'cal.gomma',
+  '*date': 'cal.data',
+  '*rest': 'cal.penna_riposo',
+};
 
 const MOVE = { duration: 380, easing: Easing.bezier(0.2, 1.25, 0.35, 1) };
 
@@ -122,7 +139,12 @@ function Pen({
   const font = s.font / k;
   const line = font * 1.3;
   const top = s.back ? 82 : 52;
-  const ink = s.back || s.kind === 'date' ? '#fff' : s.kind === 'pen' ? onPen(color) : '#111111';
+  const ink =
+    s.back || s.kind === 'date' || s.kind === 'rest'
+      ? '#fff'
+      : s.kind === 'pen'
+        ? onPen(color)
+        : '#111111';
   return (
     <Animated.View
       pointerEvents={spot ? 'auto' : 'none'}
@@ -193,8 +215,8 @@ function Pen({
 }
 
 /**
- * The pens, from the bottom of the screen: the projects at the left (they scroll if they are many), the eraser, the date and
- * «for me» at the right. Below them, what one can do now.
+ * The pens, from the bottom of the screen: the projects at the left (they scroll if they are many), the eraser, the date,
+ * the rest and «for me» at the right. Below them, what one can do now.
  */
 export function Pens({
   model,
@@ -241,11 +263,7 @@ export function Pens({
 
   const pen = (key: string, spot: PenSpot | null) => {
     const p = model.pens.get(key);
-    const name = p
-      ? p.name
-      : key === '*all'
-        ? t('cal.tutti')
-        : t(key === '*eraser' ? 'cal.gomma' : key === '*date' ? 'cal.data' : 'cal.per_me');
+    const name = p ? p.name : key === '*all' ? t('cal.tutti') : t(TOOL_NAME[key] ?? 'cal.per_me');
     if (!p && key[0] !== '*') return null;
     return (
       <Pen

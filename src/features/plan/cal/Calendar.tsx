@@ -45,6 +45,7 @@ import { useCl } from './look';
 import { OverviewWindow } from './Overview';
 import { Arrow, Go, Ic } from './parts';
 import { Pens, TRAY_H } from './Pens';
+import { strokeOf, type StrokeDraft } from './strokeOf';
 import { TimelineWindow } from './Timeline';
 import { TimeWindow } from './TimeWindow';
 import { useCalWords } from './words';
@@ -366,8 +367,8 @@ export function Calendar({
       return;
     }
     let next: Tool = 'pen';
-    if (key === '*eraser' || key === '*date') {
-      const k = key.slice(1) as 'eraser' | 'date';
+    if (key === '*eraser' || key === '*date' || key === '*rest') {
+      const k = key.slice(1) as 'eraser' | 'date' | 'rest';
       next = tool === k ? null : k;
     } else if (key === sel) next = tool === 'pen' ? null : 'pen';
     else setSel(key);
@@ -375,10 +376,17 @@ export function Calendar({
     if (next) inSight();
   };
 
-  const stroke = (days: number[], add: boolean): boolean => {
-    if (act.mark(sel, days, add)) return true;
+  const stroke = (s: StrokeDraft): boolean => {
+    const { rest, marks } = strokeOf(model, s);
+    const days = [...marks];
+    const turned = [...s.days].filter((d) => rest.has(d) !== model.rest.has(d));
+    const rested = turned.length ? act.rest(turned, rest.has(turned[0]!)) : false;
+    const marked = days.length ? act.mark(sel, days, s.add) : false;
+    if (rested || marked) return true;
+    // a pen on a rest day alone: it says why nothing happens
+    if (s.add && !s.rest && !days.length) say(t('cal.e_riposo'));
     // the eraser on days that only repeat: they are changed where they are made
-    if (!add) {
+    if (!s.add) {
       const again = (sel ? model.branch(sel) : [...model.pens.keys()]).find((id) =>
         days.some((d) => model.repeatsOn(id, d)),
       );
@@ -400,7 +408,9 @@ export function Calendar({
             : t('cal.m_gomma_tutti')
           : tool === 'date'
             ? t('cal.m_data')
-            : t('cal.m_niente');
+            : tool === 'rest'
+              ? t('cal.m_riposo')
+              : t('cal.m_niente');
   const trayW = Math.min(W + 2 * 12, window.width);
   useFloatingDock(
     <>

@@ -233,6 +233,12 @@ export function paintedFor(
   return null;
 }
 
+/**
+ * A rest day: zero minutes put on that date on purpose (the Rest highlighter). Nothing goes there: not the hours of the projects,
+ * not what repeats, not the blocks made by hand, which come back if the rest is taken away (pn_riposo on the website).
+ */
+export const isRest = (day: string, s: Pick<PlanSettings, 'overrides'>) => s.overrides[day] === 0;
+
 /** Capienza di un giorno: il valore messo a mano per quella data, o quanto posso studiare quel giorno, meno ciò che è occupato. */
 export function capacity(
   day: string,
@@ -292,7 +298,8 @@ function row(rows: DayRows, day: string, id: string): Partial<Record<BlockKind, 
 }
 
 export function plan(input: PlanInput): PlanResult {
-  const { today, goals, manual, painted, busy, settings: imp } = input;
+  const { today, goals, painted, busy, settings: imp } = input;
+  const manual = new Map([...input.manual].filter(([d]) => !isRest(d, imp)));
   const onlyPainted = input.onlyPainted ?? false;
   const nodes = new Map<string, PlanNode>(input.nodes.map((n) => [n.id, n]));
   const scope = input.root ? subtree(nodes, input.root) : input.nodes.map((n) => n.id);
@@ -392,6 +399,7 @@ export function plan(input: PlanInput): PlanResult {
     for (const d of days) {
       if (ini && d < ini) continue;
       if (scad && d > scad) continue;
+      if (isRest(d, imp)) continue;
       if ((o.until && d > o.until) || o.skip === d) continue;
       if (manual.get(d)?.has(id)) continue; // un blocco messo a mano vince
       const cap = capDay.get(d)!;
