@@ -53,13 +53,15 @@ import { OverviewWindow } from './Overview';
 import { Go, Ic } from './parts';
 import { Pens, TRAY_H } from './Pens';
 import { PickWindow } from './PickWindow';
-import { strokeOf, type StrokeDraft } from './strokeOf';
+import { RestBubble } from './RestBubble';
+import { strokeOf, type RestOf, type StrokeDraft } from './strokeOf';
 import { TimelineWindow } from './Timeline';
 import { WeekWindow } from './WeekWindow';
 import { useCalWords, type CalWords } from './words';
 
 const VIEW_KEY = 'calendar.months';
 const LEFTOVERS_KEY = 'calendar.leftovers';
+const REST_KEY = 'calendar.rest';
 const EDGE = 20;
 /** the measures of the page: today's line, the month's name, the names of the days, the line under the month */
 const TODAY_H = 66;
@@ -197,7 +199,6 @@ function pencilText(
   hours?: string;
   sub: string;
   bad?: boolean;
-  good?: boolean;
   /** the hours highlighted, on the days to come */
   lit?: string;
 } {
@@ -205,12 +206,13 @@ function pencilText(
     if (!model.pens.size) return { title: '', sub: t('cal.vuoto') };
     const few = model.tooFewDays();
     const spare = model.spare();
+    // when everything fits there is nothing to say
+    if (!few && spare >= 0) return { title: '', sub: '' };
     return {
       title: few
         ? `${few.name}, ${t('cal.ore_corto', { h: hoursText(few.short) })}`
-        : t(spare < 0 ? 'cal.non_ci_sta' : 'cal.ci_sta'),
-      bad: spare < 0 || !!few,
-      good: spare >= 0 && !few,
+        : t('cal.non_ci_sta'),
+      bad: true,
       sub: t('cal.da_fare_tempo', {
         a: hoursText(model.taken()),
         b: hoursText(model.allTime()),
@@ -474,6 +476,12 @@ export function Calendar({
   const [tool, setTool] = useState<Tool>(null);
   /** the month shows the hours of the highlighted days */
   const [hours, setHours] = useState(false);
+  /** what the Rest pen puts to rest: the last choice stays */
+  const [restOf, setRestOf] = useState<RestOf>(() =>
+    getState(db, REST_KEY) === 'repeats' ? 'repeats' : 'all',
+  );
+  /** the bubble over the Rest pen, where one chooses */
+  const [bubble, setBubble] = useState(false);
 
   /* every morning, and after every change, what was not done goes to the days after */
   useEffect(() => {
@@ -659,14 +667,14 @@ export function Calendar({
       next = key.slice(1) as 'eraser' | 'date' | 'rest';
     } else setSel(key);
     setTool(next);
+    setBubble(next === 'rest');
     inSight();
   };
 
   const stroke = (s: StrokeDraft): boolean => {
-    const { rest, marks } = strokeOf(model, s);
+    const { rest, light, marks } = strokeOf(model, s, sel);
     const days = [...marks];
-    const turned = [...s.days].filter((d) => rest.has(d) !== model.rest.has(d));
-    const rested = turned.length ? act.rest(turned, rest.has(turned[0]!)) : false;
+    const rested = act.restDays(rest, light);
     const marked = days.length ? act.mark(sel, days, s.add) : false;
     if (rested || marked) return true;
     // a pen on a rest day alone: it says why nothing happens
@@ -693,7 +701,10 @@ export function Calendar({
       : tool === 'date'
         ? { title: t('cal.data'), sub: t('cal.m_data') }
         : tool === 'rest'
-          ? { title: t('cal.penna_riposo'), sub: t('cal.m_riposo') }
+          ? {
+              title: t('cal.penna_riposo'),
+              sub: t(restOf === 'all' ? 'cal.m_riposo' : 'cal.m_riposo_ogni'),
+            }
           : null;
   const trayW = Math.min(W + 2 * 12, window.width);
   const last = month + view - 1;
@@ -754,20 +765,43 @@ export function Calendar({
         }}
       >
         <View pointerEvents="box-none" style={{ flex: 1, minWidth: 0 }}>
-          <Text
-            testID="cal-said"
-            numberOfLines={2}
-            style={{
-              color: inHand ? c.t : pen ? wordColor(pen.color, c.dark) : said.bad ? c.no : c.yes,
-              fontSize: 16,
-              fontWeight: '700',
-            }}
-          >
-            {said.title}
-            {said.hours ? (
-              <Text style={{ color: c.t, fontWeight: '600' }}>{`  ${said.hours}`}</Text>
-            ) : null}
-          </Text>
+          {tool === 'rest' ? (
+            // the bubble comes back from here
+            <Pressable
+              testID="cal-rest-of"
+              accessibilityRole="button"
+              accessibilityState={{ expanded: bubble }}
+              hitSlop={8}
+              onPress={() => {
+                haptic.tap();
+                setBubble(!bubble);
+              }}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
+            >
+              <Text testID="cal-said" style={{ color: c.t, fontSize: 16, fontWeight: '700' }}>
+                {`${said.title} `}
+                <Text style={{ color: c.t2, fontWeight: '600' }}>
+                  {t(restOf === 'all' ? 'cal.riposo_tutto' : 'cal.riposo_ogni').toLowerCase()}
+                </Text>
+              </Text>
+              <Ic name="down" size={14} width={2.6} color={c.t2} />
+            </Pressable>
+          ) : (
+            <Text
+              testID="cal-said"
+              numberOfLines={2}
+              style={{
+                color: inHand ? c.t : pen ? wordColor(pen.color, c.dark) : said.bad ? c.no : c.t,
+                fontSize: 16,
+                fontWeight: '700',
+              }}
+            >
+              {said.title}
+              {said.hours ? (
+                <Text style={{ color: c.t, fontWeight: '600' }}>{`  ${said.hours}`}</Text>
+              ) : null}
+            </Text>
+          )}
           <View
             pointerEvents="box-none"
             style={{
@@ -939,6 +973,18 @@ export function Calendar({
         onPick={pick}
         onUndo={view !== 1 && act.canUndo ? act.undo : null}
       />
+      {tool === 'rest' && bubble && view !== 12 ? (
+        <RestBubble
+          now={restOf}
+          right={(window.width - trayW) / 2 + 10}
+          bottom={TRAY_H - low - 3}
+          onChoose={(of) => {
+            setState(db, REST_KEY, of);
+            setRestOf(of);
+            setBubble(false);
+          }}
+        />
+      ) : null}
       {pages.length ? null : toast.node}
     </>,
     true,
@@ -988,9 +1034,11 @@ export function Calendar({
           place={place}
           sel={sel}
           tool={tool}
+          restOf={restOf}
           hours={hours && !!pen}
           words={words}
           onStroke={stroke}
+          onStart={() => setBubble(false)}
           onDay={(d) =>
             api.open(
               tool === 'date' ? { kind: 'date', day: d, project: sel } : { kind: 'day', day: d },

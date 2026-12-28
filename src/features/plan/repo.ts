@@ -265,8 +265,9 @@ export class PlanRepo {
 
   /** What is to do on a day: what repeats and the blocks on the calendar, with how much is already done. */
   toDo(day: string): ToDo[] {
+    const settings = this.settings();
     // on a rest day nothing is asked
-    if (isRest(day, this.settings())) return [];
+    if (isRest(day, settings)) return [];
     const goals = this.goals();
     const blocks = new Map(
       this.db
@@ -286,7 +287,8 @@ export class PlanRepo {
         )
         .map((r) => [r.p, Number(r.s ?? 0)]),
     );
-    return toDoOn(this.nodes(), goals, this.painted(day), blocks, seconds, day);
+    const light = settings.times.r.includes(day);
+    return toDoOn(this.nodes(), goals, this.painted(day), blocks, seconds, day, light);
   }
 
   /** Everything that repeats, in the order of the projects. */
@@ -515,6 +517,17 @@ export class PlanRepo {
     );
     for (const [d, m] of days) if (m !== null) ov[d] = clamp(m, 0, 1440);
     this.writeSettings({ overrides: Object.keys(ov).length ? JSON.stringify(ov) : null });
+  }
+
+  /** The other way of the Rest highlighter: the days when only what repeats rests, or no longer. */
+  saveLight(list: [day: string, on: boolean][]): void {
+    const old = addDays(this.today(), -60);
+    const { times } = this.settings();
+    const r = new Set(times.r.filter((d) => d >= old));
+    for (const [d, on] of list)
+      if (on) r.add(d);
+      else r.delete(d);
+    this.saveTimes({ ...times, r: [...r] });
   }
 
   /* ---------------- il calendario ---------------- */

@@ -339,12 +339,15 @@ export default function ProjectsScreen() {
   const sevenDays = () => {
     if (!me || !repeat || !services.plan) return null;
     const day = weekdayOf(new Date(`${today}T12:00:00`).getTime());
-    const free = services.plan.settings().overrides;
+    const { overrides: free, times } = services.plan.settings();
     return (
       <SevenDays
         repeat={repeat}
         done={repo.weekMinutes(me.uuid, today)}
-        rest={repeat.week.map((_, i) => free[addDays(today, i - day)] === 0)}
+        rest={repeat.week.map((_, i) => {
+          const d = addDays(today, i - day);
+          return free[d] === 0 || times.r.includes(d);
+        })}
         day={day}
         today={today}
         color={me.color}

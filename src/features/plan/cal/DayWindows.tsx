@@ -179,7 +179,8 @@ export function DayWindow({ day }: { day: number }) {
               : ''
             : rest
               ? t('cal.giorno_riposo')
-              : t('cal.di_liberi', { a: hm(Math.max(0, free - used)), b: hm(free) })
+              : t('cal.di_liberi', { a: hm(Math.max(0, free - used)), b: hm(free) }) +
+                (model.light.has(day) ? `, ${t('cal.riposo_rip')}` : '')
         }
         button={t('cal.fatto')}
         onButton={back}

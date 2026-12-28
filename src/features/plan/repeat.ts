@@ -52,6 +52,8 @@ export function toDoOn(
   blocks: Map<string, number>,
   seconds: Map<string, number>,
   day: string,
+  /** that day what repeats rests, the others do not */
+  light = false,
 ): ToDo[] {
   const nodes = new Map(list.map((n) => [n.id, n]));
   const branch = new Map<string, number>();
@@ -65,11 +67,11 @@ export function toDoOn(
   const out: { row: ToDo; key: number[] }[] = [];
   list.forEach(({ id }, place) => {
     const g = goals.get(id);
-    let again = g ? minutesOn(g, day) : 0;
+    let again = g && !light ? minutesOn(g, day) : 0;
     const block = blocks.get(id) ?? 0;
     if (!again && !block) return;
     // «not today» takes off the block that the plan had put for the repetition too
-    if (!again && g?.skip === day) return;
+    if (!again && g && (g.skip === day || (light && g.kind === 'daily'))) return;
     let off = false;
     let highlighted: Set<string> | null = null;
     let up: string | null = id;

@@ -391,6 +391,7 @@ export function plan(input: PlanInput): PlanResult {
      tolgono tempo alla capienza degli altri */
   const rows: DayRows = new Map();
   const placed = new Map<string, number>(); // minuti messi dalla ripetizione e a mano
+  const light = new Set(imp.times.r); // i giorni in cui riposa solo quello che si ripete
   for (const [id, o] of daily) {
     const ini = inherit(nodes, goals, id, 'start');
     const scad = inherit(nodes, goals, id, 'deadline');
@@ -399,7 +400,7 @@ export function plan(input: PlanInput): PlanResult {
     for (const d of days) {
       if (ini && d < ini) continue;
       if (scad && d > scad) continue;
-      if (isRest(d, imp)) continue;
+      if (isRest(d, imp) || light.has(d)) continue;
       if ((o.until && d > o.until) || o.skip === d) continue;
       if (manual.get(d)?.has(id)) continue; // un blocco messo a mano vince
       const cap = capDay.get(d)!;

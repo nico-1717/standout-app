@@ -156,6 +156,8 @@ export class CalModel {
   private readonly painted = new Map<string, ReadonlySet<number>>();
   /** the rest days: nothing is asked, what was under them is still written and comes back */
   readonly rest: ReadonlySet<number>;
+  /** the days when only what repeats rests: its time goes to the others */
+  readonly light: ReadonlySet<number>;
   readonly until: number;
   readonly times: StudyTimes;
 
@@ -172,6 +174,7 @@ export class CalModel {
         .filter((d) => isRest(d, data.settings))
         .map(N),
     );
+    this.light = new Set(this.times.r.map(N));
     for (const n of data.nodes)
       this.pens.set(n.id, {
         ...n,
@@ -247,7 +250,7 @@ export class CalModel {
     const p = this.pens.get(id);
     if (!p?.week) return;
     for (let d = Math.max(a, this.today); d <= Math.min(b, p.until ?? b); d++)
-      if (p.week[dow(d)]! > 0 && d !== p.skip && !rest.has(d)) out.add(d);
+      if (p.week[dow(d)]! > 0 && d !== p.skip && !rest.has(d) && !this.light.has(d)) out.add(d);
   }
   repeatsOn(id: string, d: number): boolean {
     const s = new Set<number>();
@@ -267,9 +270,11 @@ export class CalModel {
    * How much of what repeats was done on a day (0-1), or null = that day it is not there. Since when it repeats is not written: a day
    * gone by without it is shown only if it was done in the seven before.
    */
-  partDone(p: Pen, d: number): number | null {
+  partDone(p: Pen, d: number, light = this.light): number | null {
     const m = p.week?.[dow(d)] ?? 0;
     if (!m || this.rest.has(d) || d === p.skip || (p.until !== null && d > p.until)) return null;
+    // it was not asked: if it is there, it is all done
+    if (light.has(d)) return d <= this.today && this.doneBy(p.id, d) ? 1 : null;
     if (d > this.today) return 0;
     const n = this.doneBy(p.id, d);
     if (n >= m * 0.9) return 1;
@@ -365,7 +370,7 @@ export class CalModel {
     for (const p of this.pens.values()) {
       if (!p.week || this.line(p.id).some((a) => this.hours(a, draft))) continue;
       for (let d = this.today; d <= Math.min(this.until, p.until ?? this.until); d++)
-        if (d !== p.skip && !this.rest.has(d)) n += p.week[dow(d)]!;
+        if (d !== p.skip && !this.rest.has(d) && !this.light.has(d)) n += p.week[dow(d)]!;
     }
     return n;
   }
@@ -376,7 +381,7 @@ export class CalModel {
     let n = 0;
     if (p.week)
       for (let d = this.today; d <= Math.min(this.until, p.until ?? this.until); d++)
-        if (d !== p.skip && !this.rest.has(d)) n += p.week[dow(d)]!;
+        if (d !== p.skip && !this.rest.has(d) && !this.light.has(d)) n += p.week[dow(d)]!;
     return this.children(id).reduce((a, k) => a + this.repeatedIn(k, draft, free), n);
   }
   /** The ink seen in a pen: its hours and what repeats in it. It never goes under what repeats. */

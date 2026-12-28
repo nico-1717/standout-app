@@ -14,6 +14,7 @@ import {
   drawLayers,
   flagTop,
   hourSteps,
+  lightMoons,
   linesNear,
   NUMBER_UP,
   repeatMarks,
@@ -40,7 +41,7 @@ import {
   type FlagTitle,
 } from '../calModel';
 import { Flag, TitleFlag, useCl, type Cl } from './look';
-import { strokeOf, type StrokeDraft } from './strokeOf';
+import { strokeOf, type RestOf, type StrokeDraft } from './strokeOf';
 import type { CalWords } from './words';
 
 /** How big the numbers are, and the flags. */
@@ -182,8 +183,9 @@ export function MonthsDrawn({
 }) {
   const a = firstOf(quads[0]!.month);
   const b = firstOf(quads[quads.length - 1]!.month + 1) - 1;
-  const stroke = useMemo(() => (draft ? strokeOf(model, draft) : null), [model, draft]);
+  const stroke = useMemo(() => (draft ? strokeOf(model, draft, sel) : null), [model, draft, sel]);
   const rest = stroke?.rest ?? model.rest;
+  const light = stroke?.light ?? model.light;
   const layers = useMemo(() => {
     const marks = stroke?.marks.size ? { days: stroke.marks, add: !!draft?.add } : null;
     // whom the stroke touches: who is above when highlighting, who is inside when clearing
@@ -217,8 +219,17 @@ export function MonthsDrawn({
     () =>
       small || layers.mine
         ? []
-        : quads.flatMap((q) => repeatMarks(model, q, view, sel, layers.lit, c.dark, layers.little)),
-    [small, quads, model, view, sel, layers, c.dark],
+        : quads.flatMap((q) =>
+            repeatMarks(model, q, view, sel, layers.lit, c.dark, layers.little, light),
+          ),
+    [small, quads, model, view, sel, layers, c.dark, light],
+  );
+  const moons = useMemo(
+    () =>
+      small || layers.mine || !light.size || (view !== 1 && sel)
+        ? []
+        : quads.flatMap((q) => lightMoons(model, q, view, light, rest, layers.lit, marks)),
+    [small, layers, light, view, sel, quads, model, rest, marks],
   );
   const steps = useMemo(
     () =>
@@ -228,7 +239,8 @@ export function MonthsDrawn({
   const ink = sel ? strokeColor(model.pen(sel).color) : '';
   /** the numbers go up a little when something repeats */
   const up =
-    wide && (model.repeating(sel).length || [...layers.little.values()].some((l) => l.length))
+    wide &&
+    (light.size || model.repeating(sel).length || [...layers.little.values()].some((l) => l.length))
       ? NUMBER_UP
       : 0;
   const height = boardHeight(quads);
@@ -423,7 +435,7 @@ export function MonthsDrawn({
       {steps.map((s) => (
         <HourText key={s.day} of={s} />
       ))}
-      {marks.length ? (
+      {marks.length || moons.length ? (
         <Svg
           testID="cal-marks"
           width={width}
@@ -455,6 +467,15 @@ export function MonthsDrawn({
               </G>
             );
           })}
+          {moons.map((m, i) => (
+            <Path
+              key={`moon-${i}`}
+              testID="cal-light"
+              d={MOON}
+              transform={`translate(${m.x.toFixed(1)} ${m.y.toFixed(1)}) scale(${(m.size / 24).toFixed(3)})`}
+              fill={c.dark || m.on ? '#FFE9A8' : '#4A4B63'}
+            />
+          ))}
         </Svg>
       ) : null}
     </View>
@@ -564,8 +585,10 @@ export function CalBoard({
   sel,
   hours = false,
   tool,
+  restOf = 'all',
   words,
   onStroke,
+  onStart,
   onDay,
   onMonth,
 }: {
@@ -578,9 +601,13 @@ export function CalBoard({
   /** the hours of the highlighted days in place of their number */
   hours?: boolean;
   tool: Tool;
+  /** what the Rest pen puts to rest */
+  restOf?: RestOf;
   words: CalWords;
   /** false = nothing changed */
   onStroke: (stroke: StrokeDraft) => boolean;
+  /** a finger starts to write */
+  onStart?: () => void;
   onDay: (d: number) => void;
   onMonth: (m: number) => void;
 }) {
@@ -620,7 +647,7 @@ export function CalBoard({
   const stroke = useRef<{
     days: Set<number>;
     add: boolean;
-    rest: boolean;
+    rest: RestOf | false;
     was: boolean;
     x: number;
     y: number;
@@ -730,11 +757,15 @@ export function CalBoard({
       const d = e.y >= top && e.y <= end ? dayUnder(e.x, e.y) : null;
       bridge.lock(true);
       if (d === null) return;
-      const rest = tool === 'rest';
+      const rest = tool === 'rest' && restOf;
       stroke.current = {
         days: new Set([d]),
         // the Rest pen that starts from a rest day takes the rest away
-        add: rest ? !model.rest.has(d) : tool === 'pen',
+        add: rest
+          ? rest === 'all'
+            ? !model.rest.has(d)
+            : !model.light.has(d) || model.rest.has(d)
+          : tool === 'pen',
         rest,
         was: tool === 'pen' && !!sel && model.highlighted(sel).has(d) && !model.rest.has(d),
         x: e.x,
@@ -744,6 +775,7 @@ export function CalBoard({
         going: false,
       };
       haptic.select();
+      onStart?.();
       show();
     },
     onUpdate: (e) => {

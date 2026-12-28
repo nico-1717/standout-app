@@ -10,6 +10,7 @@ import {
   layMonths,
   layPens,
   layRoll,
+  lightMoons,
   linesNear,
   monthAt,
   monthAtTop,
@@ -424,9 +425,9 @@ describe('the rest days', () => {
     const eraser = strokeOf(m, { days, add: false });
     expect([[...eraser.marks], [...eraser.rest]]).toEqual([[D(5)], [D(7)]]);
     // the days gone by cannot rest
-    const rest = strokeOf(m, { days: new Set([D(3), D(4), D(5)]), add: true, rest: true });
+    const rest = strokeOf(m, { days: new Set([D(3), D(4), D(5)]), add: true, rest: 'all' });
     expect([[...rest.marks], [...rest.rest].sort()]).toEqual([[], [D(4), D(5), ...REST]]);
-    expect([...strokeOf(m, { days, add: false, rest: true }).rest]).toEqual([D(7)]);
+    expect([...strokeOf(m, { days, add: false, rest: 'all' }).rest]).toEqual([D(7)]);
   });
 
   it('are strips with a moon where they end, next to the flag if there is one; no moon with twelve months', () => {
@@ -634,5 +635,57 @@ describe('the parts of a project on the calendar', () => {
     expect(turned.at(-1)!.color).toBe('#0A84FF');
     expect(turned.filter((s) => s.line)).toHaveLength(2);
     expect(turned[0]!.d).not.toBe(plain[0]!.d);
+  });
+});
+
+describe('the other way of resting: only what repeats', () => {
+  const setLight = () => {
+    const x = setup();
+    x.plan.saveRepeat(x.english, [20, 20, 20, 20, 20, 20, 20], null, null);
+    x.mark(x.polimi, [D(5), D(6)]);
+    x.plan.saveLight([['2030-03-05', true]]);
+    x.plan.redistribute();
+    return x;
+  };
+
+  it('that day has nothing that repeats, and its time goes to the others', () => {
+    const x = setLight();
+    const m = x.model();
+    expect([m.repeatsOn(x.english, D(5)), m.repeatsOn(x.english, D(6))]).toEqual([false, true]);
+    expect([m.hoursOn(x.polimi, D(5)), m.hoursOn(x.polimi, D(6))]).toEqual([120, 100]);
+    expect(m.partDone(m.pen(x.english), D(5))).toBeNull();
+    expect(m.data.plan.get('2030-03-05')?.has(x.english) ?? false).toBe(false);
+    // nothing to do for it, and the other days are as before
+    expect(x.plan.toDo('2030-03-05').map((r) => r.project)).not.toContain(x.english);
+    expect(x.plan.toDo('2030-03-06').map((r) => r.project)).toContain(x.english);
+  });
+
+  it('a small moon is there in place of the lines', () => {
+    const x = setLight();
+    const m = x.model();
+    const q = layMonths(350, 1, MARCH, 300)[0]!;
+    const marks = repeatMarks(m, q, 1, null, new Set(), true);
+    const moons = lightMoons(m, q, 1, m.light, m.rest, new Set([D(5)]), marks);
+    expect(moons).toHaveLength(1);
+    // no line in the column and in the row of the moon
+    const near = marks.filter(
+      (l) => Math.abs(l.x - moons[0]!.x) < 20 && Math.abs(l.y - moons[0]!.y) < 12,
+    );
+    expect(near).toEqual([]);
+    // on a day of complete rest the big moon is enough
+    expect(lightMoons(m, q, 1, m.light, new Set([D(5)]), new Set(), marks)).toEqual([]);
+  });
+
+  it('a day rests in one way only', () => {
+    const x = setLight();
+    const m = x.model();
+    const full = strokeOf(m, { days: new Set([D(5)]), add: true, rest: 'all' });
+    expect([full.rest.has(D(5)), full.light.has(D(5))]).toEqual([true, false]);
+    const back = strokeOf(m, { days: new Set([D(5)]), add: false, rest: 'repeats' });
+    expect([back.rest.size, back.light.size]).toEqual([0, 0]);
+    // the eraser of everybody takes the moon away too, the one of a project does not
+    const wipe = { days: new Set([D(5)]), add: false };
+    expect(strokeOf(m, wipe).light.size).toBe(0);
+    expect(strokeOf(m, wipe, x.polimi).light.size).toBe(1);
   });
 });

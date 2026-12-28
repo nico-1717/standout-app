@@ -13,9 +13,11 @@ export interface StudyTimes {
   w: Record<string, number[]>;
   /** up to when the ink is looked at; null = it chooses by itself */
   until: string | null;
+  /** the days when only what repeats rests (the other way of the Rest highlighter): its time goes to the others */
+  r: string[];
 }
 
-export const NO_TIMES: StudyTimes = { a: null, m: {}, w: {}, until: null };
+export const NO_TIMES: StudyTimes = { a: null, m: {}, w: {}, until: null, r: [] };
 
 function seven(v: unknown): number[] | null {
   if (!Array.isArray(v) || v.length !== 7 || !v.every((x) => typeof x === 'number')) return null;
@@ -51,6 +53,7 @@ export function readTimes(v: unknown): StudyTimes {
     m: table(x.m, (k) => /^\d{4}-(0[1-9]|1[0-2])$/.test(k), 60),
     w: table(x.w, (k) => isDay(k) && dow(k) === 1, 120),
     until: isDay(x.until) ? x.until : null,
+    r: Array.isArray(x.r) ? [...new Set(x.r.filter(isDay))].sort().slice(-400) : [],
   };
 }
 
@@ -62,6 +65,7 @@ export function writeTimes(t: StudyTimes): string | null {
   if (Object.keys(c.m).length) o.m = c.m;
   if (Object.keys(c.w).length) o.w = c.w;
   if (c.until) o.until = c.until;
+  if (c.r.length) o.r = c.r;
   return Object.keys(o).length ? JSON.stringify(o) : null;
 }
 

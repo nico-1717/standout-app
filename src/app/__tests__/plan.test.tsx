@@ -296,6 +296,23 @@ describe('the calendar of the projects', () => {
     await press('cal-undo');
     expect(rests()).toEqual([day(6), day(7)]);
 
+    // the other way, from the bubble over the pen: only what repeats rests
+    await press('cal-rest-of');
+    await press('cal-rest-repeats');
+    expect(screen.queryByTestId('cal-rest-bubble')).toBeNull();
+    await stroke(9, 10);
+    expect(plan.settings().times.r).toEqual([day(9), day(10)]);
+    await stroke(7);
+    // a day rests in one way only, and one undo puts both back
+    expect([rests(), plan.settings().times.r]).toEqual([[day(6)], [day(7), day(9), day(10)]]);
+    await press('cal-undo');
+    expect([rests(), plan.settings().times.r]).toEqual([
+      [day(6), day(7)],
+      [day(9), day(10)],
+    ]);
+    await press('cal-rest-of');
+    await press('cal-rest-all');
+
     // the day says it, and asks nothing
     await press('cal-pen-*rest');
     await tapDay(6);

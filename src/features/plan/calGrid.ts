@@ -489,6 +489,48 @@ export function repeatRows(model: CalModel, sel: string | null): number {
   for (let i = 0; i < 7; i++) n = Math.max(n, l.filter((p) => p.week![i]! > 0).length);
   return Math.min(4, n);
 }
+export interface LightMoon {
+  x: number;
+  y: number;
+  size: number;
+  /** it is on a stroke */
+  on: boolean;
+}
+/** The days when only what repeats rests: a small moon where its lines would be. (segni() on the website) */
+export function lightMoons(
+  model: CalModel,
+  q: Quad,
+  view: MonthsSeen,
+  light: ReadonlySet<number>,
+  rest: ReadonlySet<number>,
+  lit: ReadonlySet<number>,
+  marks: Mark[],
+): LightMoon[] {
+  const first = firstOf(q.month);
+  const off = dow(first);
+  const A = strokeHeight(q);
+  const one = view === 1;
+  const size = one ? 12 : Math.min(8, q.h - A - 2);
+  if (size < 5) return [];
+  const out: LightMoon[] = [];
+  for (const d of light) {
+    const i = d - first;
+    if (i < 0 || i >= lengthOf(q.month) || rest.has(d)) continue;
+    const top = rowY(q, Math.floor((i + off) / 7));
+    const middle = q.x + (((i + off) % 7) + 0.5) * q.w;
+    // something was done all the same: beside its lines
+    const busy = marks.some(
+      (m) => m.y > top && m.y < top + q.h && Math.abs(m.x + m.w / 2 - middle) < 2,
+    );
+    out.push({
+      x: middle - size / 2 + (busy ? 17 : 0),
+      y: top + (one ? A / 2 + 4.4 + (d === model.today ? 1.5 : 0) : A + 1.5),
+      size,
+      on: one && lit.has(d),
+    });
+  }
+  return out;
+}
 /** how much higher the numbers are, to leave room for them */
 export const NUMBER_UP = 5;
 const markColor = (c: string, dark: boolean) =>
@@ -505,6 +547,7 @@ export function repeatMarks(
   lit: ReadonlySet<number>,
   dark: boolean,
   little: ReadonlyMap<number, Little[]> = NOBODY,
+  light = model.light,
 ): Mark[] {
   if (view > 2) return [];
   const one = view === 1;
@@ -517,7 +560,7 @@ export function repeatMarks(
   for (let i = 0; i < lengthOf(q.month); i++) {
     const d = first + i;
     const day = [
-      ...who.map((p) => ({ p, part: model.partDone(p, d), minutes: p.week![dow(d)]! })),
+      ...who.map((p) => ({ p, part: model.partDone(p, d, light), minutes: p.week![dow(d)]! })),
       ...(little.get(d) ?? []).map(({ pen, minutes }) => {
         const f = d > model.today || !minutes ? 0 : model.doneBy(pen.id, d) / minutes;
         return { p: pen, part: f >= 0.9 ? 1 : f, minutes };

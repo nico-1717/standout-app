@@ -32,6 +32,8 @@ export interface CalActions {
   mark: (id: string | null, days: number[], add: boolean) => boolean;
   /** rest days, or no longer; false = nothing changed */
   rest: (days: number[], on: boolean) => boolean;
+  /** the rest days after a stroke of the Rest pen (or of the eraser), of both kinds; false = nothing changed */
+  restDays: (rest: ReadonlySet<number>, light: ReadonlySet<number>) => boolean;
   /** the days found by «Highlight for me» */
   keep: (days: ReadonlyMap<string, ReadonlySet<number>>) => void;
   /** new hours: what `CalModel.pour` gives; false = nothing changed */
@@ -85,17 +87,32 @@ export function useCalActions(repos: CalRepos, model: CalModel, changed: () => v
       planner
         ?.eventsInRange(e.from, e.from)
         .find((v) => v.uuid === e.id || v.masterUuid === e.id) ?? null;
+    const restDays: CalActions['restDays'] = (rest, light) => {
+      const turned = (a: ReadonlySet<number>, b: ReadonlySet<number>) =>
+        [...new Set([...a, ...b])].filter((d) => d >= model.today && a.has(d) !== b.has(d));
+      const l = turned(rest, model.rest);
+      const s = turned(light, model.light);
+      if (!l.length && !s.length) return false;
+      const { overrides } = model.data.settings;
+      const write = (free: (d: number) => number | null, on: ReadonlySet<number>) => {
+        if (l.length) plan.saveFreeDays(l.map((d) => [I(d), free(d)]));
+        if (s.length) plan.saveLight(s.map((d) => [I(d), on.has(d)]));
+      };
+      remember(() => write((d) => overrides[I(d)] ?? null, model.light));
+      write((d) => (rest.has(d) ? 0 : null), light);
+      done();
+      return true;
+    };
     return {
       mark: (id, days, add) => marks(model.marks(id, days, add)),
       rest: (days, on) => {
-        const l = days.filter((d) => d >= model.today && model.rest.has(d) !== on).map(I);
-        if (!l.length) return false;
-        const { overrides } = model.data.settings;
-        remember(() => plan.saveFreeDays(l.map((d) => [d, overrides[d] ?? null])));
-        plan.saveFreeDays(l.map((d) => [d, on ? 0 : null]));
-        done();
-        return true;
+        const all = new Set(model.rest);
+        for (const d of days)
+          if (on) all.add(d);
+          else all.delete(d);
+        return restDays(all, model.light);
       },
+      restDays,
       keep: (days) =>
         void marks(
           [...days].flatMap(([id, s]) => {
