@@ -6,6 +6,7 @@ import {
   boardHeight,
   dayAt,
   drawLayers,
+  hourSteps,
   layMonths,
   layPens,
   layRoll,
@@ -493,5 +494,58 @@ describe('the months one under the other', () => {
     // with four the month looked at is at the start of a line
     expect(rollFrom(4, MARCH + 1, MARCH)).toBe(MARCH - 1);
     expect(rollFrom(12, MARCH, MARCH)).toBe(MARCH - 2);
+  });
+});
+
+describe('the hours of the highlighted days', () => {
+  it('without ink a project has the time the others leave on that day', () => {
+    const x = setup();
+    x.mark(x.polimi, [D(4), D(5), D(9), D(10)]);
+    // English every day for twenty minutes
+    x.plan.saveRepeat(x.english, [20, 20, 20, 20, 20, 20, 20], null, null);
+    const m = x.model();
+    // Tuesday has two hours, Saturday one, Sunday nothing
+    expect(m.hoursOn(x.polimi, D(5))).toBe(100);
+    expect(m.hoursOn(x.polimi, D(9))).toBe(40);
+    expect(m.hoursOn(x.polimi, D(10))).toBe(0);
+    expect(m.repeatShares().map((s) => s.pen.name)).toEqual(['English']);
+  });
+
+  it('counts only the days to come that are not of rest', () => {
+    const x = setup();
+    x.mark(x.polimi, [D(1), D(4), D(5)]);
+    expect(x.model().daysToCome(x.polimi)).toEqual([D(4), D(5)]);
+  });
+
+  it('draws each day as tall as its hours, and leaves the numbers of the others', () => {
+    const x = setup();
+    x.mark(x.polimi, [D(5), D(9)]);
+    const m = x.model();
+    const quads = layMonths(350, 1, MARCH, 300);
+    const layers = drawLayers(
+      m,
+      quads,
+      x.polimi,
+      (id) => m.highlighted(id),
+      { dark: true, bg: '#000000' },
+      true,
+      true,
+    );
+    expect(layers.strokes).toEqual([]);
+    const steps = hourSteps(
+      quads,
+      layers.mine!,
+      (d) => m.hoursOn(x.polimi, d),
+      new Map([[D(9), 1]]),
+    );
+    expect(steps.map((s) => [s.n, s.minutes])).toEqual([
+      [5, 120],
+      [9, 60],
+    ]);
+    // the one under a flag stays as tall as a stroke
+    expect(steps[1]!.h).toBe(strokeHeight(quads[0]!));
+    // they stand on the same line as the strokes
+    const of = (s: (typeof steps)[number]) => s.y + s.h - strokeHeight(quads[0]!) - 1;
+    expect(of(steps[0]!)).toBeCloseTo(of(steps[1]!), 5);
   });
 });

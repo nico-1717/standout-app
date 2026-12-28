@@ -7,10 +7,10 @@ import { useTranslation } from 'react-i18next';
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 
-import { firstOf, hm, I, type CalModel } from '../calModel';
+import { firstOf, hm, I, shortHours, type CalModel } from '../calModel';
 import type { StudyTimes } from '../time';
 import { useCal } from './api';
-import { Moon, shortHours } from './FreeWindow';
+import { Moon } from './FreeWindow';
 import { useCl, waterOf, type Cl, type Water } from './look';
 import { Head, Link, Segment } from './parts';
 

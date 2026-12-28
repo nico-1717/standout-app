@@ -492,12 +492,68 @@ export interface Layers {
   thin: Thin[];
   /** the days under a full stroke: their number is white */
   lit: Set<number>;
+  /** with the hours in place of the days: the days of the pen taken */
+  mine?: ReadonlySet<number>;
 }
 
 /**
  * The strokes of a page. With a pen taken: its days full, its brothers and the one above dim, its parts as thin lines. With none: the
  * main projects, the most important first, and who shares a day as a thin line.
  */
+/** A highlighted day as tall as its hours. */
+export interface Step {
+  day: number;
+  n: number;
+  minutes: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  d: string;
+  /** there is a flag over it: the number goes lower */
+  flag: boolean;
+}
+/** One month at a time, the hours in place of the days: each day is a step as tall as its time. (gradini() on the website) */
+export function hourSteps(
+  quads: Quad[],
+  days: ReadonlySet<number>,
+  hours: (d: number) => number,
+  flags: { has(d: number): boolean },
+): Step[] {
+  const all = new Map([...days].map((d) => [d, hours(d)]));
+  const most = Math.max(180, ...all.values());
+  const out: Step[] = [];
+  for (const q of quads) {
+    const first = firstOf(q.month);
+    const off = dow(first);
+    const A = strokeHeight(q);
+    const low = Math.max(29, A - 6);
+    const high = Math.max(low + 4, q.h - 2);
+    for (let i = 0; i < lengthOf(q.month); i++) {
+      const day = first + i;
+      const minutes = all.get(day);
+      if (minutes === undefined) continue;
+      const flag = flags.has(day);
+      const h = flag ? A : low + Math.min(1, minutes / most) * (high - low);
+      const x = q.x + ((i + off) % 7) * q.w;
+      const y = rowY(q, Math.floor((i + off) / 7)) + 1 + A - h;
+      const w = q.w - 4;
+      out.push({
+        day,
+        n: i + 1,
+        minutes,
+        x,
+        y,
+        w: q.w,
+        h,
+        d: strokePath(w, h, day, { x: x + 2, y }),
+        flag,
+      });
+    }
+  }
+  return out;
+}
+
 /** On a shared day a project needs this much to be a sheet of its own. */
 const TWO_HOURS = 120;
 /**
@@ -536,6 +592,8 @@ export function drawLayers(
   look: { dark: boolean; bg: string },
   /** false = a preview: only strokes, and who shares a day as a thin line */
   sheets = true,
+  /** the hours of the days are looked at: the days of the pen taken are steps (hourSteps), not strokes */
+  hours = false,
 ): Layers {
   const strokes: Stroke[] = [];
   const thin: Thin[] = [];
@@ -639,6 +697,7 @@ export function drawLayers(
       for (const id of model.roots())
         if (!model.line(sel).includes(id)) big(rest(id), dim(model.pen(id).color, 0.32));
     } else if (up) big(rest(up), dim(model.pen(up).color, 0.22));
+    if (hours) return { strokes, thin, lit, little: NOBODY, mine };
     big(mine, strokeColor(model.pen(sel).color));
     for (const d of mine) lit.add(d);
     lines(model.children(sel).map((k) => [word(k), days(k)]));

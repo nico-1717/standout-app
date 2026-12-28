@@ -62,6 +62,27 @@ const Ink = memo(function Ink({
   );
 });
 
+/** Slanted stripes: the ink of what repeats, the same in the pens and in the bar. */
+export const Stripes = memo(function Stripes({
+  w,
+  h,
+  color,
+}: {
+  w: number;
+  h: number;
+  color: string;
+}) {
+  let d = '';
+  // from the bottom, so that they stay still while a pen is filled
+  for (let x = -h; x < w; x += 12.73) d += `M${x.toFixed(1)} ${h}l${h + 3} ${-h - 3}`;
+  return (
+    <Svg width={w} height={h}>
+      <Rect width={w} height={h} fill={penColor(color)} />
+      <Path d={d} stroke={mix(color, '#ffffff', 0.82)} strokeWidth={3.6} opacity={0.55} />
+    </Svg>
+  );
+});
+
 export function Bottle({
   minutes,
   cap,
@@ -157,6 +178,7 @@ export function FullPen({
   font,
   handle,
   live,
+  repeats = 0,
   dark,
   text,
 }: {
@@ -170,6 +192,8 @@ export function FullPen({
   handle?: boolean;
   /** a finger is on it */
   live?: boolean;
+  /** how much of the ink is for what repeats: it is at the bottom, striped */
+  repeats?: number;
   dark: boolean;
   text: string;
 }) {
@@ -179,6 +203,12 @@ export function FullPen({
   const y = top + ih * (1 - Math.min(1, minutes / Math.max(1, cap)));
   const ink = penColor(color);
   const low = minutes > 0 && y + font * 2 < h;
+  // when everything repeats the wave stays plain, over the stripes
+  const whole = repeats >= minutes;
+  const striped =
+    minutes > 0 && repeats > 0
+      ? Math.max(0, whole ? h - y - 3 - w / 9 : ih * Math.min(1, repeats / Math.max(1, cap)))
+      : 0;
   const glass = {
     position: 'absolute',
     left: 3,
@@ -197,6 +227,23 @@ export function FullPen({
       </Svg>
       <View style={[glass, { backgroundColor: dark ? '#26262B' : '#ECECF0' }]}>
         {minutes > 0 ? <Ink w={w} h={Math.max(0, h - y - 3)} color={ink} swell={w / 12} /> : null}
+        {striped ? (
+          <View style={{ position: 'absolute', left: 0, bottom: 0 }}>
+            <Stripes w={w} h={striped} color={color} />
+            {whole ? null : (
+              <View
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  right: 0,
+                  top: -0.8,
+                  height: 1.6,
+                  backgroundColor: dark ? '#26262B' : '#ECECF0',
+                }}
+              />
+            )}
+          </View>
+        ) : null}
         <View
           style={{
             position: 'absolute',
@@ -231,6 +278,14 @@ export function FullPen({
           fontWeight: '800',
           letterSpacing: font * -0.03,
           textAlign: 'center',
+          // over the stripes the number needs a little of the plain ink around it
+          ...(low && striped
+            ? {
+                textShadowColor: ink,
+                textShadowRadius: 5,
+                textShadowOffset: { width: 0, height: 0 },
+              }
+            : null),
         }}
       >
         {hoursText(minutes)}

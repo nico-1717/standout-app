@@ -13,6 +13,7 @@ import {
   dayAt,
   drawLayers,
   flagTop,
+  hourSteps,
   linesNear,
   NUMBER_UP,
   repeatMarks,
@@ -20,14 +21,24 @@ import {
   monthAt,
   restStrokes,
   rowY,
+  strokeEdge,
   strokeHeight,
   type MonthsSeen,
   type Quad,
   type Roll,
   type RollLine,
+  type Step,
   type Tool,
 } from '../calGrid';
-import { dow, firstOf, lengthOf, type CalModel, type FlagTitle } from '../calModel';
+import {
+  dow,
+  firstOf,
+  lengthOf,
+  shortHours,
+  strokeColor,
+  type CalModel,
+  type FlagTitle,
+} from '../calModel';
 import { Flag, TitleFlag, useCl, type Cl } from './look';
 import { strokeOf, type StrokeDraft } from './strokeOf';
 import type { CalWords } from './words';
@@ -94,6 +105,54 @@ const DayNumber = memo(function DayNumber(p: {
   );
 });
 
+/** The hours of a highlighted day, with its number small in the corner. */
+const HourText = memo(function HourText({ of }: { of: Step }) {
+  // to the five minutes: «1h10», with the letters smaller
+  const m = Math.round(of.minutes / 5) * 5;
+  const [, big, unit, rest] = /^(\d+)([hm])(\d*)$/.exec(m ? shortHours(m) : '0h')!;
+  return (
+    <View
+      testID={`cal-hour-${of.day}`}
+      style={{ position: 'absolute', left: of.x, top: of.y, width: of.w, height: of.h }}
+    >
+      <Text
+        maxFontSizeMultiplier={1}
+        style={{
+          position: 'absolute',
+          left: 8.5,
+          top: of.flag ? 8 : 1.5,
+          color: '#ffffff',
+          opacity: 0.9,
+          fontSize: 8.5,
+          lineHeight: 10,
+          fontWeight: '700',
+        }}
+      >
+        {of.n}
+      </Text>
+      <Text
+        maxFontSizeMultiplier={1}
+        numberOfLines={1}
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          bottom: 1.5,
+          color: '#ffffff',
+          fontSize: rest ? 14 : 15.5,
+          lineHeight: 17,
+          fontWeight: '800',
+          letterSpacing: -0.45,
+          textAlign: 'center',
+        }}
+      >
+        {big}
+        <Text style={{ fontSize: rest ? 11.2 : 12.4 }}>{`${unit}${rest}`}</Text>
+      </Text>
+    </View>
+  );
+});
+
 /** The months drawn: the strokes under, the numbers over. `extra` = the days not saved yet of each project. */
 export function MonthsDrawn({
   model,
@@ -105,6 +164,7 @@ export function MonthsDrawn({
   draft,
   extra,
   small,
+  hours,
 }: {
   model: CalModel;
   quads: Quad[];
@@ -117,6 +177,8 @@ export function MonthsDrawn({
   extra?: ReadonlyMap<string, ReadonlySet<number>>;
   /** a preview: the flags stay small */
   small?: boolean;
+  /** the hours of the highlighted days in place of their number */
+  hours?: boolean;
 }) {
   const a = firstOf(quads[0]!.month);
   const b = firstOf(quads[quads.length - 1]!.month + 1) - 1;
@@ -139,8 +201,8 @@ export function MonthsDrawn({
       }
       return s;
     };
-    return drawLayers(model, quads, sel, days, { dark: c.dark, bg: c.bg }, !small);
-  }, [model, quads, sel, stroke, draft?.add, rest, extra, a, b, c.dark, c.bg, small]);
+    return drawLayers(model, quads, sel, days, { dark: c.dark, bg: c.bg }, !small, hours);
+  }, [model, quads, sel, stroke, draft?.add, rest, extra, a, b, c.dark, c.bg, small, hours]);
   const flags = useMemo(() => model.flags(sel), [model, sel]);
   const alone = useMemo(() => (sel ? NOBODY : model.alone()), [model, sel]);
   /** one month at a time: the dates are flags with their title */
@@ -153,11 +215,17 @@ export function MonthsDrawn({
   const cut = useId();
   const marks = useMemo(
     () =>
-      small
+      small || layers.mine
         ? []
         : quads.flatMap((q) => repeatMarks(model, q, view, sel, layers.lit, c.dark, layers.little)),
     [small, quads, model, view, sel, layers, c.dark],
   );
+  const steps = useMemo(
+    () =>
+      layers.mine && sel ? hourSteps(quads, layers.mine, (d) => model.hoursOn(sel, d), titles) : [],
+    [layers, quads, model, sel, titles],
+  );
+  const ink = sel ? strokeColor(model.pen(sel).color) : '';
   /** the numbers go up a little when something repeats */
   const up =
     wide && (model.repeating(sel).length || [...layers.little.values()].some((l) => l.length))
@@ -176,6 +244,16 @@ export function MonthsDrawn({
             fill={s.color}
             stroke={s.color}
             strokeWidth={s.edge}
+            strokeLinejoin="round"
+          />
+        ))}
+        {steps.map((s) => (
+          <Path
+            key={s.day}
+            d={s.d}
+            fill={ink}
+            stroke={ink}
+            strokeWidth={strokeEdge(s.h)}
             strokeLinejoin="round"
           />
         ))}
@@ -278,6 +356,7 @@ export function MonthsDrawn({
               const d = first + i;
               const resting = i >= 0 && rest.has(d);
               const on = i >= 0 && !resting && layers.lit.has(d);
+              if (i >= 0 && layers.mine?.has(d)) return null;
               return (
                 <DayNumber
                   key={i}
@@ -301,7 +380,9 @@ export function MonthsDrawn({
                             : '#6B6B73'
                           : on
                             ? '#ffffff'
-                            : c.t
+                            : layers.mine
+                              ? c.t3
+                              : c.t
                   }
                   on={on || resting}
                   today={i >= 0 && d === model.today}
@@ -338,6 +419,9 @@ export function MonthsDrawn({
           </View>
         );
       })}
+      {steps.map((s) => (
+        <HourText key={s.day} of={s} />
+      ))}
       {marks.length ? (
         <Svg
           testID="cal-marks"
@@ -385,6 +469,7 @@ const LineDrawn = memo(function LineDrawn({
   words,
   c,
   draft,
+  hours,
 }: {
   line: RollLine;
   model: CalModel;
@@ -393,6 +478,7 @@ const LineDrawn = memo(function LineDrawn({
   words: CalWords;
   c: Cl;
   draft: StrokeDraft | null;
+  hours: boolean;
 }) {
   const year = Math.floor(line.first / 12);
   return (
@@ -431,6 +517,7 @@ const LineDrawn = memo(function LineDrawn({
         words={words}
         c={c}
         draft={draft}
+        hours={hours}
       />
     </View>
   );
@@ -474,6 +561,7 @@ export function CalBoard({
   jump,
   place,
   sel,
+  hours = false,
   tool,
   words,
   onStroke,
@@ -486,6 +574,8 @@ export function CalBoard({
   jump: { to: number; n: number };
   place: BoardPlace;
   sel: string | null;
+  /** the hours of the highlighted days in place of their number */
+  hours?: boolean;
   tool: Tool;
   words: CalWords;
   /** false = nothing changed */
@@ -718,6 +808,7 @@ export function CalBoard({
             words={words}
             c={c}
             draft={now && [...now.days].some((d) => inLine(l, d)) ? now : null}
+            hours={hours && view === 1}
           />
         ))}
         {drawing ? null : (

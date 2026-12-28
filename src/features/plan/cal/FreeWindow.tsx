@@ -10,7 +10,17 @@ import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 
 import { MOON, rowsOf } from '../calGrid';
-import { dow, firstOf, hm, hoursText, I, lengthOf, monthOf, type CalModel } from '../calModel';
+import {
+  dow,
+  firstOf,
+  hm,
+  hoursText,
+  I,
+  lengthOf,
+  monthOf,
+  shortHours,
+  type CalModel,
+} from '../calModel';
 import { useCal } from './api';
 import { Flag, useCl, waterOf, type Cl, type Water } from './look';
 import { Arrow, Ic, Link } from './parts';
@@ -24,10 +34,6 @@ const GAP = 11;
 const HOLD_MS = 420;
 
 const limit = (m: number) => Math.max(0, Math.min(MOST, m));
-/** «2h», «2h30», «45m»: it has to stay inside a day */
-export const shortHours = (m: number) =>
-  m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, '0') : ''}`;
-
 export function Moon({ size, color }: { size: number; color: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">

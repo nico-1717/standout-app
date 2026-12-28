@@ -8,7 +8,7 @@ import { haptic } from '@/ui/motion';
 
 import { hoursText, wordColor, type CalModel, type InkDraft, type Pen } from '../calModel';
 import { useCal } from './api';
-import { Bottle, FullPen, InkClock } from './Ink';
+import { Bottle, FullPen, InkClock, Stripes } from './Ink';
 import { useCl, type Cl } from './look';
 import { Choice, Head, Link } from './parts';
 
@@ -23,6 +23,7 @@ const InkPen = memo(function InkPen({
   w,
   h,
   note,
+  repeats,
   live,
   c,
   /** minutes for each point of the finger */
@@ -40,6 +41,8 @@ const InkPen = memo(function InkPen({
   w: number;
   h: number;
   note: string;
+  /** how much of it is for what repeats */
+  repeats: number;
   live: boolean;
   c: Cl;
   scale: number;
@@ -98,6 +101,7 @@ const InkPen = memo(function InkPen({
           h={h}
           font={15}
           handle
+          repeats={repeats}
           live={live}
           dark={c.dark}
           text={c.t}
@@ -119,6 +123,62 @@ const InkPen = memo(function InkPen({
     </GestureDetector>
   );
 });
+
+/** How much goes to what repeats, and to whom: the total in words, and a striped bar shared by the projects. */
+function Repeating({ model, c }: { model: CalModel; c: Cl }) {
+  const { t } = useTranslation();
+  const [w, setW] = useState(0);
+  const list = model.repeatShares();
+  const all = list.reduce((n, x) => n + x.minutes, 0);
+  if (!all) return null;
+  const room = w - 3 * (list.length - 1);
+  return (
+    <View testID="cal-ink-repeats" onLayout={(e) => setW(e.nativeEvent.layout.width)}>
+      <Text style={{ marginTop: 12, color: c.t2, fontSize: 15.5, fontWeight: '600' }}>
+        <Text style={{ color: c.t, fontWeight: '800' }}>{hoursText(all)}</Text>{' '}
+        {t('cal.per_ripeti')}
+      </Text>
+      <View
+        style={{
+          flexDirection: 'row',
+          gap: 3,
+          height: 14,
+          marginTop: 9,
+          borderRadius: 7,
+          overflow: 'hidden',
+        }}
+      >
+        {w
+          ? list.map(({ pen, minutes }) => (
+              <View key={pen.id} style={{ flex: minutes / all, minWidth: 12, overflow: 'hidden' }}>
+                <Stripes w={Math.max(12, (room * minutes) / all)} h={14} color={pen.own} />
+              </View>
+            ))
+          : null}
+      </View>
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          columnGap: 14,
+          rowGap: 2,
+          marginTop: 6,
+          justifyContent: list.length === 2 ? 'space-between' : 'flex-start',
+        }}
+      >
+        {list.map(({ pen, minutes }) => (
+          <Text
+            key={pen.id}
+            numberOfLines={1}
+            style={{ color: wordColor(pen.own, c.dark), fontSize: 14, fontWeight: '700' }}
+          >
+            {`${hoursText(minutes)} ${pen.name}`}
+          </Text>
+        ))}
+      </View>
+    </View>
+  );
+}
 
 /**
  * The ink. The bottle is the time one has up to a day, the pens are the hours left to the projects: a pen dragged up takes ink from
@@ -202,6 +262,7 @@ export function InkWindow({ of }: { of: string | null }) {
     <InkClock>
       <View testID="cal-ink">
         <Head title={title} sub={sub} button={t('cal.fatto')} onButton={back} />
+        {of ? null : <Repeating model={model} c={c} />}
         {of ? null : (
           <Link
             testID="cal-ink-until"
@@ -284,6 +345,7 @@ export function InkWindow({ of }: { of: string | null }) {
               const pen = model.pen(id);
               const m = model.inPen(id, draft);
               const done = pen.hours ? pen.done : 0;
+              const again = model.repeatedIn(id, undefined, true);
               return (
                 <InkPen
                   key={id}
@@ -295,16 +357,19 @@ export function InkWindow({ of }: { of: string | null }) {
                   live={live === id}
                   c={c}
                   scale={cap / (h * 0.8)}
-                  min={model.repeatedIn(id, undefined, true)}
+                  repeats={again}
+                  min={again}
                   max={model.inPen(id) + Math.max(0, spare)}
                   note={
                     m && !model.left(id, draft)
                       ? t('cal.ogni_di')
-                      : model.children(id).length && m
-                        ? t('cal.sue_parti')
-                        : done >= 30
-                          ? t('cal.fatte', { h: hoursText(done) })
-                          : ''
+                      : m && again >= 30
+                        ? t('cal.di_cui_ogni', { h: hoursText(again) })
+                        : model.children(id).length && m
+                          ? t('cal.sue_parti')
+                          : done >= 30
+                            ? t('cal.fatte', { h: hoursText(done) })
+                            : ''
                   }
                   onLive={setLive}
                   onDrag={drag}

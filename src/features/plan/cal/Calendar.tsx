@@ -192,7 +192,15 @@ function pencilText(
   model: CalModel,
   pen: Pen | null,
   t: (k: string, v?: Record<string, unknown>) => string,
-): { title: string; hours?: string; sub: string; bad?: boolean; good?: boolean } {
+): {
+  title: string;
+  hours?: string;
+  sub: string;
+  bad?: boolean;
+  good?: boolean;
+  /** the hours highlighted, on the days to come */
+  lit?: string;
+} {
   if (!pen) {
     if (!model.pens.size) return { title: '', sub: t('cal.vuoto') };
     const few = model.tooFewDays();
@@ -210,9 +218,9 @@ function pencilText(
     };
   }
   const left = model.left(pen.id);
-  let days = 0;
-  for (const d of model.highlighted(pen.id))
-    if (d >= model.today && (pen.end === null || d < pen.end)) days++;
+  const list = model.daysToCome(pen.id);
+  const days = list.length;
+  const lit = days ? hoursText(list.reduce((n, d) => n + model.hoursOn(pen.id, d), 0)) : undefined;
   const hours = left ? hoursText(left) : undefined;
   // if it does not all fit, that is the thing to know
   if (left && days && pen.short >= 30)
@@ -220,6 +228,7 @@ function pencilText(
       title: pen.name,
       hours,
       bad: true,
+      lit,
       sub: t('cal.ore_corto', { h: hoursText(pen.short) }),
     };
   // what repeats has its hours already: how much, not «give it some hours»
@@ -229,18 +238,12 @@ function pencilText(
         ? t('cal.ogni_giorno', { h: hm(pen.week[0]!) })
         : t('cal.a_settimana', { h: hm(pen.week.reduce((a, b) => a + b, 0)) })
       : null;
-  const sub = left
-    ? !days
-      ? t('cal.evidenzia')
-      : days === 1
-        ? t('cal.un_giorno', { h: hm(left) })
-        : t('cal.giorni', { n: days, h: hm(Math.round(left / days / 5) * 5 || 5) })
-    : !days
-      ? t('cal.dai_ore')
-      : days === 1
-        ? t('cal.uno_giorno')
-        : t('cal.n_giorni', { n: days });
-  return { title: pen.name, hours, sub: again ?? sub };
+  const sub = days
+    ? days === 1
+      ? t('cal.un_g')
+      : t('cal.n_g', { n: days })
+    : (again ?? t(left ? 'cal.evidenzia' : 'cal.dai_ore'));
+  return { title: pen.name, hours, sub, lit };
 }
 
 /** The name of the month, how many are seen, the overview and the timeline. It is there twice: in the page, and still at the top while the page scrolls. */
@@ -469,6 +472,8 @@ export function Calendar({
   const [before, setBefore] = useState(thisMonth);
   const [sel, setSel] = useState<string | null>(root);
   const [tool, setTool] = useState<Tool>(null);
+  /** the month shows the hours of the highlighted days */
+  const [hours, setHours] = useState(false);
 
   /* every morning, and after every change, what was not done goes to the days after */
   useEffect(() => {
@@ -635,11 +640,13 @@ export function Calendar({
     if (key === inHand) {
       setSel(root);
       setTool(null);
+      setHours(false);
       return;
     }
     if (key === '*all') {
       setSel(null);
       setTool(null);
+      setHours(false);
       return;
     }
     if (key === '*me') {
@@ -733,7 +740,10 @@ export function Calendar({
   const info =
     view === 1 ? (
       <View
+        pointerEvents="box-none"
         style={{
+          // the row of pens comes up over it: its buttons have to stay under the finger
+          zIndex: 1,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 10,
@@ -744,7 +754,7 @@ export function Calendar({
           borderTopColor: c.line,
         }}
       >
-        <View style={{ flex: 1, minWidth: 0 }}>
+        <View pointerEvents="box-none" style={{ flex: 1, minWidth: 0 }}>
           <Text
             testID="cal-said"
             numberOfLines={2}
@@ -759,17 +769,71 @@ export function Calendar({
               <Text style={{ color: c.t, fontWeight: '600' }}>{`  ${said.hours}`}</Text>
             ) : null}
           </Text>
-          <Text
+          <View
+            pointerEvents="box-none"
             style={{
-              marginTop: 1,
-              color: pen && said.bad ? c.no : c.t2,
-              fontSize: 13,
-              lineHeight: 17,
-              fontWeight: '500',
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+              marginTop: pen && said.lit ? 3 : 1,
             }}
           >
-            {said.sub}
-          </Text>
+            <Text
+              style={{
+                flexShrink: 1,
+                color: pen && said.bad ? c.no : c.t2,
+                fontSize: 13,
+                lineHeight: 17,
+                fontWeight: '500',
+              }}
+            >
+              {said.sub}
+            </Text>
+            {pen && said.lit ? (
+              // the hours highlighted are a button: the month shows them in place of the days
+              <Pressable
+                testID="cal-hours"
+                accessibilityRole="button"
+                accessibilityLabel={t('cal.vedi_ore', { h: said.lit })}
+                accessibilityState={{ selected: hours }}
+                hitSlop={8}
+                onPress={() => {
+                  haptic.tap();
+                  setHours(!hours);
+                }}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 5,
+                  height: 28,
+                  paddingHorizontal: 11,
+                  borderRadius: 14,
+                  backgroundColor: hours ? wordColor(pen.color, c.dark) : c.soft,
+                  transform: [{ scale: pressed ? 0.95 : 1 }],
+                })}
+              >
+                <Svg width={14} height={14} viewBox="0 0 24 24">
+                  <Path
+                    d="M12 3a9 9 0 1 0 .01 0zM12 7v5l3 2"
+                    stroke={hours ? (c.dark ? '#111' : '#fff') : wordColor(pen.color, c.dark)}
+                    strokeWidth={2.6}
+                    strokeLinecap="round"
+                    fill="none"
+                  />
+                </Svg>
+                <Text
+                  maxFontSizeMultiplier={1.2}
+                  style={{
+                    color: hours ? (c.dark ? '#111' : '#fff') : c.t,
+                    fontSize: 14,
+                    fontWeight: '700',
+                  }}
+                >
+                  {said.lit}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
         </View>
         <Pressable
           testID="cal-undo"
@@ -925,6 +989,7 @@ export function Calendar({
           place={place}
           sel={sel}
           tool={tool}
+          hours={hours && !!pen}
           words={words}
           onStroke={stroke}
           onDay={(d) =>

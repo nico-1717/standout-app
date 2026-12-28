@@ -400,6 +400,36 @@ export class CalModel {
     }
     return d > this.today ? a : Math.max(a, b);
   }
+  /**
+   * The hours of a highlighted day: what the plan gives. A project without ink has the time that day leaves free from what repeats and
+   * from the others (not from who is above it). (oreIl() on the website)
+   */
+  hoursOn(id: string, d: number): number {
+    const m = this.minutesFor(id, d);
+    if (m || d < this.today || this.left(id)) return m;
+    const mine = new Set([...this.branch(id), ...this.line(id)]);
+    let busy = 0;
+    for (const p of this.pens.values()) if (!mine.has(p.id)) busy += this.minutesOn(p.id, d);
+    return Math.max(0, this.freeOn(d) - busy);
+  }
+  /** The highlighted days still to come, the ones that are counted over the pens. */
+  daysToCome(id: string): number[] {
+    const { end } = this.pen(id);
+    return [...this.highlighted(id)].filter(
+      (d) => d >= this.today && !this.rest.has(d) && (end === null || d < end),
+    );
+  }
+  /** Who takes the ink of what repeats, and how much, up to where the ink is looked at. */
+  repeatShares(): { pen: Pen; minutes: number }[] {
+    return [...this.pens.values()]
+      .map((pen) => ({
+        pen,
+        minutes:
+          this.repeatedIn(pen.id, undefined, true) -
+          this.children(pen.id).reduce((n, k) => n + this.repeatedIn(k, undefined, true), 0),
+      }))
+      .filter((x) => x.minutes > 0);
+  }
   /** What is left of the time; under zero = too many hours. */
   spare(draft?: InkDraft): number {
     return this.allTime() - this.used(draft) - this.repeated(draft);
@@ -582,6 +612,10 @@ export function hm(m: number): string {
   const r = x % 60;
   return h ? (r ? `${h}h ${r}m` : `${h}h`) : `${r}m`;
 }
+/** «2h», «2h30», «45m»: it has to stay inside a day */
+export const shortHours = (m: number) =>
+  m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, '0') : ''}`;
+
 /** Round hours for the ink: 9h; under an hour the minutes */
 export const hoursText = (m: number) =>
   m <= 0 ? '0h' : m < 60 ? `${Math.round(m)}m` : `${Math.round(m / 60)}h`;
