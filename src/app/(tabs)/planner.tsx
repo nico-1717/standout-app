@@ -70,6 +70,7 @@ import {
   useNowMinutes,
 } from '@/features/planner/PlannerParts';
 import { minutesOf, timeOf, type EventInput } from '@/features/planner/model';
+import { planTools } from '@/features/planner/planTools';
 import { weekPhraseId } from '@/features/planner/phrases';
 import { MonthScene } from '@/features/planner/ambient/MonthScene';
 import { WeatherScene } from '@/features/planner/ambient/WeatherScene';
@@ -129,6 +130,8 @@ export default function PlannerScreen() {
     updatePlannerSettings,
     authState,
     account,
+    reminders,
+    updateReminders,
   } = useApp();
   const userId = authState?.status === 'signedIn' ? authState.user.id : 0;
   const userName = authState?.status === 'signedIn' ? authState.user.username : '';
@@ -248,6 +251,14 @@ export default function PlannerScreen() {
     () => (sheetKey === undefined ? [] : (services?.projects?.all() ?? [])),
     [sheetKey, services],
   );
+  const sheetPlan = useMemo(
+    () => (sheetKey === undefined || !services?.plan ? undefined : planTools(services.plan)),
+    [sheetKey, services],
+  );
+  /** il telefono ha detto di no: il permesso si dà dalle sue impostazioni */
+  const told = (ok: boolean) => {
+    if (!ok) Alert.alert(t('app.promemoria_t'), t('app.promemoria_negato'));
+  };
   const zoom = plannerSettings.zoom;
   // un evento tenuto in mano e trascinato: la pagina non scorre né si pizzica finché non lo si lascia
   const [dragging, setDragging] = useState(false);
@@ -1743,6 +1754,13 @@ export default function PlannerScreen() {
             }}
             target={sheet.target}
             inPlanner={inPlanner}
+            today={today}
+            plan={sheetPlan}
+            onTurnOnReminders={
+              reminders?.events
+                ? undefined
+                : () => void updateReminders?.({ events: true }).then(told)
+            }
             onClose={() => setSheet(null)}
             onChanged={changed}
           />

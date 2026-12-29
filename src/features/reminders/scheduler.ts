@@ -5,6 +5,7 @@ import { addDaysIso } from '@/features/tasks/groups';
 
 import {
   planReminders,
+  type EventDue,
   type HabitDue,
   type PillSlot,
   type Reminder,
@@ -76,13 +77,15 @@ export async function rescheduleAll(opts: {
   settings: ReminderSettings;
   pills: PillsRepo;
   habits: HabitsRepo;
+  /** gli avvisi degli eventi nei prossimi giorni */
+  events?: (days: number) => EventDue[];
   today: string;
   now: Date;
   words: ReminderWords;
   previous?: string | null;
 }): Promise<{ count: number; signature: string }> {
   const { notifier, settings } = opts;
-  const off = !settings.pills && !settings.habits;
+  const off = !settings.pills && !settings.habits && !settings.events;
   const list =
     off || !(await notifier.allowed())
       ? []
@@ -91,6 +94,7 @@ export async function rescheduleAll(opts: {
           settings,
           pills: settings.pills ? opts.pills.upcoming(HORIZON_DAYS) : [],
           habits: settings.habits ? habitsDue(opts.habits, opts.today) : [],
+          events: settings.events ? opts.events?.(HORIZON_DAYS) : [],
           words: opts.words,
         });
   const signature = signatureOf(list);

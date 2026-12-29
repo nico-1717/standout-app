@@ -5,7 +5,7 @@ import Svg, { Path } from 'react-native-svg';
 import { mix } from '@/features/buy/buyTheme';
 import { Text } from '@/ui/CappedText';
 
-import type { CalendarLook, DayIconName, EventLook } from './looks';
+import { shortBirthday, type CalendarLook, type DayIconName, type EventLook } from './looks';
 import type { PlannerTheme } from './plannerTheme';
 
 /** Disegni pieni, di un colore solo, 24×24. */
@@ -170,16 +170,6 @@ export function MonthMark(p: { pt: PlannerTheme; title: string; look: EventLook 
     </View>
   );
 }
-
-/** Nella casella del mese c'è posto per il nome soltanto: la torta dice già che è un compleanno. */
-export const shortBirthday = (title: string): string => {
-  const name = title
-    .replace(/\b(happy birthday|birthday|buon compleanno|compleanno)\b/giu, ' ')
-    .replace(/(['’]s)(?=\s|$)|(^|\s)(di|of)(?=\s)/giu, ' ')
-    .replace(/[\s:·,!()–-]+/g, ' ')
-    .trim();
-  return name || title;
-};
 
 /** Nella settimana: la festa scritta sulla colonna colorata, il compleanno in un riquadro tondo, la bandierina grande. */
 export function WeekMark(p: {

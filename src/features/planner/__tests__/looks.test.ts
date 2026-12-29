@@ -1,8 +1,7 @@
 import { memoryDb } from '@/core/db/__tests__/testDb';
 
-import { shortBirthday } from '../DateMarks';
 import type { EventView } from '../events';
-import { dayColor, eventLook, styleFromName } from '../looks';
+import { dayColor, eventLook, styleFromName, shortBirthday } from '../looks';
 import type { PlannerTheme } from '../plannerTheme';
 import { PlannerRepo, type Calendar } from '../repo';
 

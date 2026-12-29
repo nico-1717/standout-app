@@ -10,7 +10,7 @@ import { RemindersStore } from '../store';
 const TODAY = '2026-11-05';
 const NOW = new Date(2026, 10, 5, 10, 0, 0);
 const words = { pillsTitle: 'Pills', habitsTitle: 'Habits' };
-const on: ReminderSettings = { pills: true, habits: true, habitTime: '20:00' };
+const on: ReminderSettings = { pills: true, habits: true, events: true, habitTime: '20:00' };
 
 function setup() {
   const db = memoryDb();
@@ -246,11 +246,17 @@ describe('RemindersStore', () => {
   test('starts off, keeps what is saved and cleans bad values', () => {
     const db = memoryDb();
     const store = new RemindersStore(db);
-    expect(store.read()).toEqual({ pills: false, habits: false, habitTime: '20:00' });
+    expect(store.read()).toEqual({
+      pills: false,
+      habits: false,
+      events: false,
+      habitTime: '20:00',
+    });
     store.update({ pills: true, habitTime: '07:15' });
     expect(new RemindersStore(db).read()).toEqual({
       pills: true,
       habits: false,
+      events: false,
       habitTime: '07:15',
     });
     store.update({ habitTime: 'abc' });

@@ -34,6 +34,7 @@ import {
   type PlannerSettings,
 } from '@/features/planner/settings';
 import { BookRepo } from '@/features/planner/book';
+import { eventsDue } from '@/features/planner/eventReminders';
 import { PlannerRepo } from '@/features/planner/repo';
 import { PomodoroRepo } from '@/features/pomodoro/repo';
 import {
@@ -511,6 +512,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           settings: reminders,
           pills: services.pills,
           habits: services.habits,
+          events: (days) => eventsDue(services.planner, localToday(), days, (k, o) => i18n.t(k, o)),
           today: localToday(),
           now: new Date(),
           words: {
@@ -554,7 +556,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const store = remindersStore.current;
     if (!store) return false;
     // Accendere un promemoria chiede il permesso al telefono; se lo nega, la scelta non cambia.
-    if ((patch.pills || patch.habits) && !(await askPermission())) return false;
+    if ((patch.pills || patch.habits || patch.events) && !(await askPermission())) return false;
     setReminders(store.update(patch));
     return true;
   }, []);

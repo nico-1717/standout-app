@@ -65,6 +65,9 @@ export const calendarColor = (
   accent: string,
 ): string => c.color ?? OWN_COLOR[c.look ?? 'plain'] ?? accent;
 
+/** Una data «importantissima» è una bandierina rossa. */
+export const TOP_FLAG = '#FF5A52';
+
 const allDay = (ev: EventView) => ev.allDay || ev.multiday;
 
 export function eventLook(
@@ -75,6 +78,8 @@ export function eventLook(
   const cat = look.categories.find((c) => c.uuid === ev.categoryUuid) ?? null;
   const found = eventColor(look.pt, ev, cat, cal);
   const style = styleOf(ev, cal);
+  if (style.look === 'flag' && ev.importance === 'highest' && !ev.color)
+    return { ...style, color: TOP_FLAG };
   const color = found === look.pt.neutralEv ? (OWN_COLOR[style.look] ?? found) : found;
   return { ...style, color };
 }
@@ -82,6 +87,16 @@ export function eventLook(
 /** Un compleanno, in qualunque calendario stia: lo dice il titolo (o il calendario, che ha solo quelli). */
 export const isBirthday = (ev: { title: string; allDay: boolean; multiday: boolean }) =>
   (ev.allDay || ev.multiday) && BIRTHDAY.test(ev.title);
+
+/** Nella casella del mese c'è posto per il nome soltanto: la torta dice già che è un compleanno. */
+export const shortBirthday = (title: string): string => {
+  const name = title
+    .replace(/\b(happy birthday|birthday|buon compleanno|compleanno)\b/giu, ' ')
+    .replace(/(['’]s)(?=\s|$)|(^|\s)(di|of)(?=\s)/giu, ' ')
+    .replace(/[\s:·,!()–-]+/g, ' ')
+    .trim();
+  return name || title;
+};
 
 /** La data importante di un progetto: una consegna, un esame. */
 export const isProjectDate = (ev: {

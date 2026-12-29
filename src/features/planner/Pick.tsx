@@ -61,6 +61,7 @@ export function Pick({
   short,
   bare,
   plain,
+  text: written,
 }: {
   pt: PlannerTheme;
   kind: 'date' | 'time';
@@ -78,6 +79,8 @@ export function Pick({
   bare?: boolean;
   /** scritta sul foglio, senza riquadro e con questa scrittura (le ore grandi e la data sotto) */
   plain?: TextStyle;
+  /** cosa si legge al posto del valore («13 Dic» in grande); quello che si sceglie non cambia */
+  text?: string;
 }) {
   const { t } = useTranslation();
   const isDate = kind === 'date';
@@ -85,13 +88,14 @@ export function Pick({
   const from = (d: Date) => (isDate ? isoOf(d) : hhmmOf(d));
   const native = current && Platform.OS === 'ios';
   const label =
-    isDate && (short || plain) && value
+    written ??
+    (isDate && (short || plain) && value
       ? (plain ? dayUnder : shortDate)(
           value,
           (n) => t(`planner.mese_${n}`),
           (n) => t(`planner.gg_${n}`),
         )
-      : value;
+      : value);
   const openSystem = () => {
     const base = current ?? new Date();
     if (Platform.OS === 'ios') return onChange(from(base));

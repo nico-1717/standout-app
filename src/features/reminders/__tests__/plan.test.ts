@@ -8,7 +8,7 @@ import {
 
 const words = { pillsTitle: 'Pills', habitsTitle: 'Habits' };
 const NOW = new Date(2026, 10, 5, 10, 0, 0);
-const on: ReminderSettings = { pills: true, habits: true, habitTime: '20:00' };
+const on: ReminderSettings = { pills: true, habits: true, events: true, habitTime: '20:00' };
 let seq = 0;
 const pill = (due_date: string, due_time: string, name = 'Vitamin D', plan_dose = '1 tablet') => ({
   plan_uuid: `plan-${name}`,
@@ -21,17 +21,26 @@ const pill = (due_date: string, due_time: string, name = 'Vitamin D', plan_dose 
 
 describe('cleanReminders', () => {
   test('anything odd falls back to off and 20:00', () => {
-    expect(cleanReminders(null)).toEqual({ pills: false, habits: false, habitTime: '20:00' });
+    expect(cleanReminders(null)).toEqual({
+      pills: false,
+      habits: false,
+      events: false,
+      habitTime: '20:00',
+    });
     expect(cleanReminders({ pills: 'yes', habitTime: '25:99' })).toEqual({
       pills: false,
       habits: false,
+      events: false,
       habitTime: '20:00',
     });
-    expect(cleanReminders({ pills: true, habits: true, habitTime: '07:05' })).toEqual({
-      pills: true,
-      habits: true,
-      habitTime: '07:05',
-    });
+    expect(cleanReminders({ pills: true, habits: true, events: true, habitTime: '07:05' })).toEqual(
+      {
+        pills: true,
+        habits: true,
+        events: true,
+        habitTime: '07:05',
+      },
+    );
   });
   test('validTime', () => {
     expect(['00:00', '23:59', '09:30'].every(validTime)).toBe(true);

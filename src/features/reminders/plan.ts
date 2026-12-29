@@ -6,6 +6,8 @@
 export interface ReminderSettings {
   pills: boolean;
   habits: boolean;
+  /** gli avvisi degli eventi del planner e del calendario */
+  events: boolean;
   /** l'ora della notifica delle abitudini, «HH:MM» */
   habitTime: string;
 }
@@ -13,6 +15,7 @@ export interface ReminderSettings {
 export const DEFAULT_REMINDERS: ReminderSettings = {
   pills: false,
   habits: false,
+  events: false,
   habitTime: '20:00',
 };
 
@@ -24,6 +27,7 @@ export function cleanReminders(raw: unknown): ReminderSettings {
   return {
     pills: r.pills === true,
     habits: r.habits === true,
+    events: r.events === true,
     habitTime: validTime(r.habitTime) ? r.habitTime : DEFAULT_REMINDERS.habitTime,
   };
 }
@@ -52,10 +56,19 @@ export interface HabitDue {
   name: string;
 }
 
+/** L'avviso di un evento: il giorno e il minuto in cui deve comparire. */
+export interface EventDue {
+  id: string;
+  date: string;
+  minute: number;
+  title: string;
+  body: string;
+}
+
 export interface Reminder {
   /** stabile: la stessa notifica ha sempre lo stesso id */
   id: string;
-  kind: 'pill' | 'habits';
+  kind: 'pill' | 'habits' | 'event';
   at: Date;
   title: string;
   body: string;
@@ -89,6 +102,7 @@ export function planReminders(opts: {
   settings: ReminderSettings;
   pills: PillDue[];
   habits: HabitDue[];
+  events?: EventDue[];
   words: ReminderWords;
   limit?: number;
 }): Reminder[] {
@@ -124,6 +138,15 @@ export function planReminders(opts: {
         title: words.habitsTitle,
         body: list.map((h) => `${h.icon} ${h.name}`.trim()).join(', '),
       });
+    }
+  }
+
+  if (settings.events) {
+    for (const e of opts.events ?? []) {
+      const hh = String(Math.floor(e.minute / 60)).padStart(2, '0');
+      const at = localDate(e.date, `${hh}:${String(e.minute % 60).padStart(2, '0')}`);
+      if (at.getTime() <= now.getTime()) continue;
+      out.push({ id: `event-${e.id}`, kind: 'event', at, title: e.title, body: e.body });
     }
   }
 

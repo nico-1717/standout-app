@@ -31,6 +31,8 @@ export interface WeekRow {
 
 const STYLE_KEY = 'calendar_style:';
 const FLAGS_KEY = 'calendar_project_dates';
+/** davanti all'uuid di un evento: gli altri suoi avvisi, in minuti prima (solo su questo telefono) */
+const REMIND_KEY = 'event_reminders:';
 
 export interface Calendar {
   uuid: string;
@@ -172,6 +174,20 @@ export class PlannerRepo {
 
   setCalendarStyle(uuid: string, style: CalendarStyle): void {
     setState(this.db, STYLE_KEY + uuid, JSON.stringify(style));
+  }
+
+  /** Un evento ha un avviso solo, anche sul sito; gli altri («una settimana prima, per il regalo») stanno su questo telefono. */
+  moreReminders(uuid: string): number[] {
+    const raw = getState(this.db, REMIND_KEY + uuid);
+    return (raw ?? '')
+      .split(',')
+      .filter(Boolean)
+      .map(Number)
+      .filter((n) => Number.isFinite(n) && n >= 0);
+  }
+  setMoreReminders(uuid: string, minutes: number[]): void {
+    if (minutes.length || this.moreReminders(uuid).length)
+      setState(this.db, REMIND_KEY + uuid, minutes.join(','));
   }
 
   calendars(): Calendar[] {

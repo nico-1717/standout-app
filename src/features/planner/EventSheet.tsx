@@ -21,6 +21,24 @@ import { EVENT_COLORS } from './eventColors';
 import { NOTIFY_MINUTES } from './durationInput';
 import type { DefaultNotify } from './settings';
 import { WhenField } from './WhenField';
+import { remindersOf } from './eventReminders';
+import { BirthdayForm, DateForm, KindMark, TripForm } from './KindForms';
+import {
+  birthdayCalendar,
+  birthdayTitle,
+  daysOf,
+  kindOf,
+  KINDS,
+  readBirthday,
+  splitReminders,
+  tripCalendar,
+  tripKinds,
+  writeBirthday,
+  type DateSort,
+  type EventKind,
+} from './kinds';
+import { calendarColor, shortBirthday, TOP_FLAG } from './looks';
+import type { PlanTools } from './planTools';
 import { GuestsField, type PickedPlace } from './BookParts';
 import { mapsUrl, PlaceHits, PlaceStatus, usePlaceSearch, type PlacesApi } from './PlaceSearch';
 import { ContactsSheet, SavedPlacesSheet } from './SheetSubs';
@@ -63,6 +81,13 @@ export type SheetTarget =
 const NEW_CALENDAR = '__new';
 
 type Importance = 'normal' | 'high' | 'highest';
+const KIND_KEY: Record<EventKind, string> = {
+  event: 'planner.evento',
+  birthday: 'planner.cal_compleanno',
+  trip: 'planner.kind_viaggio',
+  date: 'planner.kind_data',
+};
+const SORT_KEY = { exam: 'esame', delivery: 'consegna', meeting: 'riunione' } as const;
 type Lock = 'auto' | 'chiuso' | 'aperto';
 
 const REPEATS: { id: Repeat; key: string }[] = [
@@ -109,6 +134,11 @@ export function EventSheet(p: {
   target: SheetTarget;
   /** un evento nuovo nasce del planner (si è aperto da lì) e non del calendario; si cambia con l'interruttore in cima */
   inPlanner?: boolean;
+  today?: string;
+  /** i giorni di riposo e le ore dei progetti; senza, un viaggio non chiede il riposo e una data non dice cosa manca */
+  plan?: PlanTools;
+  /** accende gli avvisi degli eventi su questo telefono; c'è solo quando sono spenti */
+  onTurnOnReminders?: () => void;
   onClose: () => void;
   /** dopo una modifica: la schermata rilegge */
   onChanged: () => void;
@@ -263,10 +293,6 @@ export function EventSheet(p: {
   const baseColor = category
     ? longHex(category.color, page.neutralEv)
     : (projectColor ?? page.neutralEv);
-  // il colore del foglio: quello scelto, della categoria, del progetto; senza niente il foglio resta grigio
-  const tint = f.color ? longHex(f.color, page.neutralEv) : baseColor;
-  const pt = sheetTheme(page, tint === page.neutralEv ? null : tint);
-
   // di chi è: del planner o del calendario. Un'abitudine, una routine e un blocco di studio sono del planner e basta
   const inPlanner = isPlannerThing(
     {
@@ -277,11 +303,84 @@ export function EventSheet(p: {
     },
     own,
   );
-  const canMove =
-    !!plannerCal &&
+  const free =
     !view?.habitUuid &&
     !view?.routineGroup &&
     !p.calendars.some((c) => c.role === 'study' && c.uuid === f.calendar);
+  const canMove = !!plannerCal && free;
+
+  /* ---- che cosa è: un evento, un compleanno, un viaggio, la data di un progetto (solo nel calendario) ---- */
+  const today = p.today ?? f.date;
+  const [born] = useState<EventKind>(() =>
+    view && free && !inPlanner ? kindOf(view, p.calendars, page) : 'event',
+  );
+  const [chosenKind, setChosenKind] = useState<EventKind>(born);
+  const kind = inPlanner ? 'event' : chosenKind;
+  const [bday, setBday] = useState(() => readBirthday(f.notes));
+  const [name, setName] = useState(() => shortBirthday(f.title));
+  const [reminders, setReminders] = useState<number[]>(() =>
+    view ? remindersOf(view, p.repo.moreReminders(view.masterUuid)) : [],
+  );
+  const trips = useMemo(() => tripKinds(p.calendars, t), [p.calendars, t]);
+  const [tripId, setTripId] = useState(
+    () => trips.find((x) => x.id === f.calendar)?.id ?? trips[0]!.id,
+  );
+  const trip = trips.find((x) => x.id === tripId) ?? trips[0]!;
+  const wasResting = useMemo(
+    () => (view && born === 'trip' ? !!p.plan?.resting(daysOf(view.date, view.endDate)) : false),
+    [view, born, p.plan],
+  );
+  // le vacanze riposano, una trasferta no: finché non lo si dice
+  const [restSaid, setRestSaid] = useState<boolean | null>(null);
+  const rest = restSaid ?? (born === 'trip' ? wasResting : trip.icon !== 'brief');
+  // com'era prima di diventare un compleanno, un viaggio o una data: tornando a «Evento» si ritrova
+  const [plain, setPlain] = useState<Partial<typeof f>>({});
+  const wholeBirthday = () =>
+    view && born === 'birthday' && name.trim() === shortBirthday(view.title)
+      ? view.title
+      : birthdayTitle(name, (n) => t('planner.compleanno_di', { nome: n }));
+  const chooseKind = (next: EventKind) => {
+    if (next === kind) return;
+    const from =
+      kind === 'birthday' ? { ...f, title: wholeBirthday(), notes: writeBirthday(bday) } : f;
+    if (kind === 'event') {
+      const { allDay, endDate, repeat, importance, notify, notifyMin, project: linked } = f;
+      setPlain({ allDay, endDate, repeat, importance, notify, notifyMin, project: linked });
+    }
+    const base = { ...from, ...(kind === 'event' ? {} : plain) };
+    setChosenKind(next);
+    if (next === 'birthday') {
+      setName(shortBirthday(from.title));
+      setBday(readBirthday(from.notes));
+      setReminders([0, 10080]);
+      setF({
+        ...base,
+        allDay: true,
+        endDate: base.date,
+        repeat: 'yearly',
+        importance: 'normal',
+        project: null,
+      });
+    } else if (next === 'trip') {
+      setF({
+        ...base,
+        allDay: true,
+        repeat: 'none',
+        notify: 'none',
+        importance: 'normal',
+        project: null,
+      });
+    } else if (next === 'date') {
+      setReminders([1440, 10080]);
+      setF({
+        ...base,
+        repeat: 'none',
+        endDate: base.date,
+        importance: base.importance === 'normal' ? 'high' : base.importance,
+      });
+    } else setF(base);
+    if (view) setDirty(true);
+  };
   // il calendario di prima: chi va sul planner e ci ripensa torna dov'era
   const [calBefore, setCalBefore] = useState(f.calendar && own.has(f.calendar) ? null : f.calendar);
   const moveTo = (where: 'planner' | 'calendar') => {
@@ -291,6 +390,24 @@ export function EventSheet(p: {
       set('calendar', plannerCal);
     } else edit((s) => ({ ...s, calendar: calBefore, type: 'event' })); // un task è solo del planner
   };
+
+  // il colore del foglio: quello scelto, della categoria, del progetto; senza niente il foglio resta grigio
+  const tint = f.color ? longHex(f.color, page.neutralEv) : baseColor;
+  const kindColor =
+    kind === 'birthday'
+      ? calendarColor(
+          {
+            look: 'birthday',
+            color: p.calendars.find((c) => c.look === 'birthday')?.color ?? null,
+          },
+          page.accent,
+        )
+      : kind === 'trip'
+        ? trip.color
+        : kind === 'date' && tint === page.neutralEv
+          ? page.accent
+          : tint;
+  const pt = sheetTheme(page, kindColor === page.neutralEv ? null : longHex(kindColor, tint));
 
   const input = (): EventInput => ({
     title: f.title,
@@ -333,12 +450,67 @@ export function EventSheet(p: {
     if (book) book.setGuests(eventUuid, guests);
   };
 
-  const save = () => {
-    if (!view) {
-      saveGuests(p.repo.create(input()));
-      return finish();
+  /** quello che cambia per un compleanno, un viaggio o una data; i calendari che non ci sono nascono qui */
+  const kindInput = (): Partial<EventInput> => {
+    if (kind === 'birthday') {
+      const { notify, notifyMin } = splitReminders(reminders);
+      const stays = born === 'birthday' && !!f.calendar;
+      return {
+        title: wholeBirthday(),
+        notes: writeBirthday(bday),
+        notify,
+        notifyMin,
+        date: birthdayDate(),
+        endDate: null,
+        calendarUuid: stays ? f.calendar : birthdayCalendar(p.repo, t('planner.compleanni_t')),
+      };
     }
-    if (view.isOccurrence) {
+    if (kind === 'trip')
+      return { title: f.title.trim() || trip.name, calendarUuid: tripCalendar(p.repo, trip) };
+    if (kind === 'date') {
+      const { notify, notifyMin } = splitReminders(reminders);
+      return { notify, notifyMin, title: f.title.trim() || sortTitle('other') };
+    }
+    return {};
+  };
+  /** Un compleanno si ripete dal primo anno: cambiando il giorno non si perdono gli anni passati. */
+  const birthdayDate = () => {
+    const first = view ? p.repo.row(view.masterUuid)?.event_date : undefined;
+    if (!view || !first || view.repeat !== 'yearly') return f.date;
+    if (f.date === view.date) return first;
+    const moved = `${first.slice(0, 4)}${f.date.slice(4)}`;
+    return addDaysIso(moved, 0) === moved ? moved : f.date;
+  };
+  /** gli altri avvisi e i giorni di riposo, che non stanno nell'evento */
+  const saveKind = (eventUuid: string) => {
+    if (kind === 'birthday' || kind === 'date')
+      p.repo.setMoreReminders(eventUuid, splitReminders(reminders).more);
+    const before = view && wasResting ? daysOf(view.date, view.endDate) : [];
+    const now = kind === 'trip' && rest ? daysOf(f.date, f.endDate) : [];
+    if (before.length)
+      p.plan?.rest(
+        before.filter((d) => !now.includes(d)),
+        false,
+      );
+    if (now.length) p.plan?.rest(now, true);
+  };
+  const saved = (eventUuid: string) => {
+    saveGuests(eventUuid);
+    saveKind(eventUuid);
+    finish();
+  };
+  const sortTitle = (sort: DateSort) =>
+    [sort === 'other' ? '' : t(`planner.data_${SORT_KEY[sort]}`), project?.name ?? '']
+      .filter(Boolean)
+      .join(' · ');
+
+  const save = () => {
+    if (kind === 'date' && !f.project)
+      return Alert.alert(t('planner.scegli_progetto'), t('planner.data_senza_progetto'));
+    const all = { ...input(), ...kindInput() };
+    if (!view) return saved(p.repo.create(all));
+    // un compleanno cambia per tutti gli anni: non c'è da chiedere
+    if (view.isOccurrence && kind !== 'birthday') {
       Alert.alert(
         t('planner.modifica_evento_ripetuto'),
         t('planner.vuoi_modificare_solo_questa_data'),
@@ -347,23 +519,20 @@ export function EventSheet(p: {
           {
             text: t('planner.solo_questo'),
             onPress: () => {
-              saveGuests(p.repo.update(view, input(), 'one'));
-              finish();
+              saved(p.repo.update(view, all, 'one'));
             },
           },
           {
             text: t('planner.tutta_la_serie'),
             onPress: () => {
-              saveGuests(p.repo.update(view, input(), 'all'));
-              finish();
+              saved(p.repo.update(view, all, 'all'));
             },
           },
         ],
       );
       return;
     }
-    saveGuests(p.repo.update(view, input(), 'all'));
-    finish();
+    saved(p.repo.update(view, all, 'all'));
   };
 
   const remove = () => {
@@ -400,6 +569,8 @@ export function EventSheet(p: {
           style: 'destructive',
           onPress: () => {
             p.repo.remove(view, 'one');
+            // tolto il viaggio, quei giorni tornano a lavorare
+            if (wasResting) p.plan?.rest(daysOf(view.date, view.endDate), false);
             finish();
           },
         },
@@ -407,8 +578,22 @@ export function EventSheet(p: {
     );
   };
 
+  const touchReminders = (v: number[]) => {
+    setDirty(true);
+    setReminders(v);
+  };
+  const until = useMemo(
+    () => (kind === 'date' && f.project ? (p.plan?.until(f.project, f.date) ?? null) : null),
+    [kind, f.project, f.date, p.plan],
+  );
+
   const onBackdrop = () => {
-    if (dirty && (f.title.trim() || f.category || f.project || f.notes)) save();
+    if (kind === 'date' && !f.project) p.onClose();
+    else if (
+      dirty &&
+      (f.title.trim() || (kind === 'birthday' && name.trim()) || f.category || f.project || f.notes)
+    )
+      save();
     else p.onClose();
   };
 
@@ -575,7 +760,23 @@ export function EventSheet(p: {
             keyboardDismissMode="on-drag"
             contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 40 }}
           >
-            {canMove ? (
+            {free && !inPlanner ? (
+              <View style={{ marginBottom: kind === 'event' ? 8 : 14 }}>
+                <Seg
+                  pt={pt}
+                  wide
+                  testID="sheet-kind"
+                  value={kind}
+                  onChange={chooseKind}
+                  options={KINDS.map((k) => ({
+                    id: k,
+                    label: t(KIND_KEY[k]),
+                    testID: `kind-${k}`,
+                  }))}
+                />
+              </View>
+            ) : null}
+            {canMove && kind === 'event' ? (
               <View style={{ marginBottom: 14 }}>
                 <Seg
                   pt={pt}
@@ -615,10 +816,15 @@ export function EventSheet(p: {
                 <TextInput
                   testID="sheet-title"
                   autoFocus={!view}
-                  value={f.title}
+                  value={kind === 'birthday' ? name : f.title}
                   maxLength={180}
                   maxFontSizeMultiplier={1.3}
                   onChangeText={(v) => {
+                    if (kind === 'birthday') {
+                      setDirty(true);
+                      setName(v);
+                      return;
+                    }
                     set('title', v);
                     // il luogo può arrivare da solo, se il titolo nomina un posto salvato (solo a luogo vuoto)
                     if (book && !f.location.trim()) {
@@ -626,7 +832,13 @@ export function EventSheet(p: {
                       if (hit) pickPlace(hit);
                     }
                   }}
-                  placeholder={t('planner.titolo')}
+                  placeholder={t(
+                    kind === 'birthday'
+                      ? 'planner.di_chi_e'
+                      : kind === 'trip'
+                        ? 'planner.dove_vai'
+                        : 'planner.titolo',
+                  )}
                   placeholderTextColor={pt.ink3}
                   style={{
                     flex: 1,
@@ -640,18 +852,31 @@ export function EventSheet(p: {
                     fontFamily: pt.sans,
                   }}
                 />
-                <IconBtn
-                  pt={pt}
-                  size={38}
-                  flat
-                  testID="sheet-project-btn"
-                  label={t('todo.collega_progetto')}
-                  onPress={() => setSubSheet('project')}
-                >
-                  <SheetGlyph name="folder" color={pt.ink} size={18} />
-                </IconBtn>
+                {kind === 'event' ? (
+                  <IconBtn
+                    pt={pt}
+                    size={38}
+                    flat
+                    testID="sheet-project-btn"
+                    label={t('todo.collega_progetto')}
+                    onPress={() => setSubSheet('project')}
+                  >
+                    <SheetGlyph name="folder" color={pt.ink} size={18} />
+                  </IconBtn>
+                ) : (
+                  <KindMark
+                    pt={pt}
+                    kind={kind}
+                    icon={kind === 'trip' ? trip.icon : 'cake'}
+                    color={
+                      kind === 'date' && f.importance === 'highest'
+                        ? TOP_FLAG
+                        : longHex(kindColor, page.accent)
+                    }
+                  />
+                )}
               </View>
-              {project ? (
+              {project && kind === 'event' ? (
                 <Text
                   testID="sheet-project-name"
                   style={{
@@ -667,413 +892,535 @@ export function EventSheet(p: {
                   {project.name}
                 </Text>
               ) : null}
-              <View
-                style={{
-                  flexDirection: 'row',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                }}
-              >
-                {inPlanner ? (
+              {kind === 'event' ? (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  {inPlanner ? (
+                    <Seg
+                      pt={pt}
+                      small
+                      testID="sheet-type"
+                      value={f.type}
+                      onChange={(v) =>
+                        // resta del planner anche se era un vecchio task con un calendario qualunque
+                        edit((s) => ({
+                          ...s,
+                          type: v,
+                          calendar: s.calendar && own.has(s.calendar) ? s.calendar : plannerCal,
+                        }))
+                      }
+                      options={[
+                        { id: 'event', label: t('planner.evento'), testID: 'type-event' },
+                        { id: 'task', label: t('planner.task'), testID: 'type-task' },
+                      ]}
+                    />
+                  ) : null}
                   <Seg
                     pt={pt}
                     small
-                    testID="sheet-type"
-                    value={f.type}
-                    onChange={(v) =>
-                      // resta del planner anche se era un vecchio task con un calendario qualunque
-                      edit((s) => ({
-                        ...s,
-                        type: v,
-                        calendar: s.calendar && own.has(s.calendar) ? s.calendar : plannerCal,
-                      }))
-                    }
+                    tight
+                    testID="sheet-importance"
+                    value={f.importance}
+                    onChange={(v) => set('importance', v)}
                     options={[
-                      { id: 'event', label: t('planner.evento'), testID: 'type-event' },
-                      { id: 'task', label: t('planner.task'), testID: 'type-task' },
+                      { id: 'normal', label: t('planner.normale'), testID: 'imp-normal' },
+                      { id: 'high', label: t('planner.importante'), testID: 'imp-high' },
+                      { id: 'highest', label: t('planner.importantissimo'), testID: 'imp-highest' },
                     ]}
                   />
-                ) : null}
-                <Seg
-                  pt={pt}
-                  small
-                  tight
-                  testID="sheet-importance"
-                  value={f.importance}
-                  onChange={(v) => set('importance', v)}
-                  options={[
-                    { id: 'normal', label: t('planner.normale'), testID: 'imp-normal' },
-                    { id: 'high', label: t('planner.importante'), testID: 'imp-high' },
-                    { id: 'highest', label: t('planner.importantissimo'), testID: 'imp-highest' },
-                  ]}
-                />
-              </View>
+                </View>
+              ) : null}
             </Field>
 
-            {/* quando: inizio → fine in grande, la durata sotto */}
-            <Field pt={pt} gap={17}>
-              <WhenField
+            {kind === 'birthday' ? (
+              <BirthdayForm
                 pt={pt}
-                label={pt.label}
+                tone={longHex(kindColor, page.accent)}
+                today={today}
+                name={name}
                 date={f.date}
-                endDate={f.endDate}
+                notes={bday}
+                yearly={f.repeat === 'yearly'}
+                contacts={contacts}
+                reminders={reminders}
+                onReminders={touchReminders}
+                onTurnOn={p.onTurnOnReminders ?? null}
+                onDate={setDate}
+                onNotes={(n) => {
+                  setDirty(true);
+                  setBday(n);
+                }}
+                onYearly={(on) => set('repeat', on ? 'yearly' : 'none')}
+                onPerson={(n) => {
+                  setDirty(true);
+                  setName(n);
+                }}
+              />
+            ) : null}
+            {kind === 'trip' ? (
+              <TripForm
+                pt={pt}
+                tone={longHex(kindColor, page.accent)}
+                from={f.date}
+                to={f.endDate}
+                kinds={trips}
+                kind={trip.id}
+                rest={rest}
+                onRange={(from, to) => edit((s) => ({ ...s, date: from, endDate: to }))}
+                onKind={(id) => {
+                  setDirty(true);
+                  setTripId(id);
+                }}
+                onRest={
+                  p.plan
+                    ? (on) => {
+                        setDirty(true);
+                        setRestSaid(on);
+                      }
+                    : null
+                }
+              />
+            ) : null}
+            {kind === 'date' ? (
+              <DateForm
+                pt={pt}
+                tone={longHex(kindColor, page.accent)}
+                today={today}
+                title={f.title}
+                date={f.date}
+                allDay={f.allDay}
                 start={f.start}
                 end={f.end}
-                allDay={f.allDay}
-                lock={f.lock}
-                minutes={Math.max(0, minutesOf(f.end) - minutesOf(f.start))}
-                lockLabel={lockLabel}
+                project={
+                  project
+                    ? { name: project.name, color: projectColor ?? longHex(page.accent, '#0A84FF') }
+                    : null
+                }
+                until={until}
+                top={f.importance === 'highest'}
+                reminders={reminders}
+                onReminders={touchReminders}
+                onTurnOn={p.onTurnOnReminders ?? null}
                 onDate={setDate}
-                onEndDate={setEndDate}
                 onStart={setStart}
                 onEnd={setEnd}
-                onDuration={setDuration}
-                onLock={() => set('lock', nextLock(f.lock))}
-                onAllDay={setAllDay}
+                onAllDay={(on) => {
+                  setAllDay(on);
+                  // «un'ora prima» e «quella mattina» sono lo stesso avviso, detto nei due modi
+                  setReminders((l) => l.map((m) => (on ? (m === 60 ? 0 : m) : m === 0 ? 60 : m)));
+                }}
+                onProject={() => setSubSheet('project')}
+                onSort={(sort) => {
+                  // il titolo scritto a mano non si tocca; quello messo da qui si riscrive
+                  const mine = (['exam', 'delivery', 'meeting', 'other'] as const).map(sortTitle);
+                  if (!f.title.trim() || mine.includes(f.title.trim()))
+                    set('title', sortTitle(sort));
+                }}
+                onTop={(on) => set('importance', on ? 'highest' : 'high')}
               />
-            </Field>
+            ) : null}
+            {kind === 'event' ? (
+              <>
+                {/* quando: inizio → fine in grande, la durata sotto */}
+                <Field pt={pt} gap={17}>
+                  <WhenField
+                    pt={pt}
+                    label={pt.label}
+                    date={f.date}
+                    endDate={f.endDate}
+                    start={f.start}
+                    end={f.end}
+                    allDay={f.allDay}
+                    lock={f.lock}
+                    minutes={Math.max(0, minutesOf(f.end) - minutesOf(f.start))}
+                    lockLabel={lockLabel}
+                    onDate={setDate}
+                    onEndDate={setEndDate}
+                    onStart={setStart}
+                    onEnd={setEnd}
+                    onDuration={setDuration}
+                    onLock={() => set('lock', nextLock(f.lock))}
+                    onAllDay={setAllDay}
+                  />
+                </Field>
 
-            {/* ripetizione e avviso: una riga sola con due scelte affiancate, senza titoli (come sul sito) */}
-            <Field pt={pt} gap={17}>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <View style={{ flex: 1 }}>
-                  <SelectField
-                    pt={pt}
-                    wide
-                    icon="repeat"
-                    testID="rep"
-                    title={t('planner.ripeti')}
-                    value={f.repeat}
-                    options={REPEATS.map((r) => ({ id: r.id, label: t(r.key) }))}
-                    onChange={(v) => set('repeat', v)}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <SelectField
-                    pt={pt}
-                    wide
-                    icon="bell"
-                    testID="not"
-                    title={t('planner.notifica')}
-                    value={f.notify}
-                    options={NOTIFIES.map((n) => ({ id: n.id, label: t(n.key) }))}
-                    onChange={(v) => set('notify', v)}
-                  />
-                </View>
-              </View>
-              {f.repeat === 'custom' ? (
-                <RowSB pt={pt} label={t('planner.intervallo')}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
-                    <Text style={{ color: pt.ink3, fontSize: 11.5, fontFamily: pt.sans }}>
-                      {t('planner.ogni')}
-                    </Text>
-                    <TextInput
-                      testID="rep-interval"
-                      keyboardType="number-pad"
-                      value={String(f.interval)}
-                      onChangeText={(v) =>
-                        set(
-                          'interval',
-                          Math.max(1, Math.min(365, Number(v.replace(/\D/g, '')) || 1)),
-                        )
-                      }
-                      style={[
-                        fieldBox(pt),
-                        inputText,
-                        { width: 76, paddingVertical: 8, textAlign: 'center' },
-                      ]}
-                    />
-                    <SelectField
-                      pt={pt}
-                      testID="unit"
-                      value={f.unit}
-                      options={UNITS.map((u) => ({ id: u.id, label: t(u.key) }))}
-                      onChange={(v) => set('unit', v)}
-                    />
-                  </View>
-                </RowSB>
-              ) : null}
-              {f.repeat !== 'none' ? (
-                <RowSB pt={pt} label={t('planner.fino_al')} last>
-                  <Pick
-                    pt={pt}
-                    kind="date"
-                    testID="sheet-until"
-                    value={f.until}
-                    clearable
-                    placeholder={t('planner.infinito')}
-                    onChange={(v) => set('until', v)}
-                  />
-                </RowSB>
-              ) : null}
-              {f.notify === 'custom' ? (
-                <RowSB pt={pt} label={t('planner.minuti_prima')} last>
-                  <TextInput
-                    testID="not-minutes"
-                    keyboardType="number-pad"
-                    value={String(f.notifyMin)}
-                    onChangeText={(v) =>
-                      set(
-                        'notifyMin',
-                        Math.max(0, Math.min(40320, Number(v.replace(/\D/g, '')) || 0)),
-                      )
-                    }
-                    style={[
-                      fieldBox(pt),
-                      inputText,
-                      { width: 96, paddingVertical: 8, textAlign: 'center' },
-                    ]}
-                  />
-                </RowSB>
-              ) : null}
-            </Field>
-
-            {/* calendario e categoria affiancati (nel planner la categoria da sola); sotto, le proposte */}
-            <Field pt={pt} gap={17}>
-              <View style={{ flexDirection: 'row', gap: 9 }}>
-                {!inPlanner && calChoices.length ? (
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <FieldLabel pt={pt} color={pt.label}>
-                      {t('planner.calendario')}
-                    </FieldLabel>
-                    <SelectField
-                      pt={pt}
-                      wide
-                      height={META_H}
-                      testID="cal"
-                      title={t('planner.calendario')}
-                      value={activeCal}
-                      options={[
-                        ...calChoices.map((c) => ({
-                          id: c.uuid,
-                          label: c.name,
-                          dot: c.color ?? pt.accent,
-                        })),
-                        { id: NEW_CALENDAR, label: `＋ ${t('planner.nuovo_calendario')}` },
-                      ]}
-                      onChange={(v) => {
-                        if (v !== NEW_CALENDAR) return set('calendar', v);
-                        // su iPhone una finestra si apre solo quando quella dell'elenco ha finito di chiudersi
-                        setTimeout(() => setSubSheet('calendar'), 350);
-                      }}
-                    />
-                  </View>
-                ) : null}
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <FieldLabel pt={pt} color={pt.label}>
-                    {t('planner.categoria')}
-                  </FieldLabel>
-                  <View
-                    style={[
-                      fieldBox(pt),
-                      { flexDirection: 'row', alignItems: 'center', paddingLeft: 14 },
-                    ]}
-                  >
-                    {/* il cerchio del colore: toccandolo si apre l'elenco dei colori con i loro nomi */}
-                    <SelectField
-                      pt={pt}
-                      bigDots
-                      testID="color"
-                      title={t('planner.colore')}
-                      value={f.color ?? '__base'}
-                      options={[
-                        {
-                          id: '__base',
-                          label: `${t('planner.col_categoria')} · ${categoryOptions.find((o) => o.id === (f.category ?? (project ? '__project' : '__none')))?.label ?? ''}`,
-                          dot: baseColor,
-                        },
-                        ...EVENT_COLORS.map((c) => ({ id: c.hex, label: t(c.key), dot: c.hex })),
-                      ]}
-                      onChange={(v) => set('color', v === '__base' ? null : v)}
-                      trigger={(open) => (
-                        <Swatch
-                          pt={{ ...pt, card: pt.sheet }}
-                          testID="color-btn"
-                          color={tint}
-                          on
-                          size={15}
-                          hit={12}
-                          onPress={open}
-                        />
-                      )}
-                    />
-                    <View style={{ flex: 1, minWidth: 0 }}>
+                {/* ripetizione e avviso: una riga sola con due scelte affiancate, senza titoli (come sul sito) */}
+                <Field pt={pt} gap={17}>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <View style={{ flex: 1 }}>
                       <SelectField
                         pt={pt}
                         wide
-                        bare
-                        height={META_H - 1}
-                        testID="cat"
-                        title={t('planner.categoria')}
-                        value={f.category ?? (project ? '__project' : '__none')}
-                        options={categoryOptions}
-                        onChange={(v) =>
-                          edit((s) => ({
-                            ...s,
-                            category: v === '__none' || v === '__project' ? null : v,
-                            color: null,
-                          }))
-                        }
+                        icon="repeat"
+                        testID="rep"
+                        title={t('planner.ripeti')}
+                        value={f.repeat}
+                        options={REPEATS.map((r) => ({ id: r.id, label: t(r.key) }))}
+                        onChange={(v) => set('repeat', v)}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <SelectField
+                        pt={pt}
+                        wide
+                        icon="bell"
+                        testID="not"
+                        title={t('planner.notifica')}
+                        value={f.notify}
+                        options={NOTIFIES.map((n) => ({ id: n.id, label: t(n.key) }))}
+                        onChange={(v) => set('notify', v)}
                       />
                     </View>
                   </View>
-                </View>
-              </View>
-              {picks.length ? (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  keyboardShouldPersistTaps="handled"
-                  style={{ marginTop: 9, marginHorizontal: -16 }}
-                  contentContainerStyle={{ gap: 6, alignItems: 'center', paddingHorizontal: 16 }}
-                >
-                  {picks.map((c) => (
-                    <Tag
-                      key={c.uuid}
-                      pt={pt}
-                      testID={`cat-${c.uuid}`}
-                      label={c.name}
-                      color={longHex(c.color, pt.accent)}
-                      on={f.category === c.uuid}
-                      onFill={pt.fillOn}
-                      onPress={() =>
-                        edit((s) => ({
-                          ...s,
-                          category: s.category === c.uuid ? null : c.uuid,
-                          color: null,
-                        }))
-                      }
-                      trailing={
-                        <SheetGlyph
-                          name={c.why === 'last' ? 'clock' : 'spark'}
-                          color={pt.ink2}
-                          size={12}
-                          stroke={2}
+                  {f.repeat === 'custom' ? (
+                    <RowSB pt={pt} label={t('planner.intervallo')}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+                        <Text style={{ color: pt.ink3, fontSize: 11.5, fontFamily: pt.sans }}>
+                          {t('planner.ogni')}
+                        </Text>
+                        <TextInput
+                          testID="rep-interval"
+                          keyboardType="number-pad"
+                          value={String(f.interval)}
+                          onChangeText={(v) =>
+                            set(
+                              'interval',
+                              Math.max(1, Math.min(365, Number(v.replace(/\D/g, '')) || 1)),
+                            )
+                          }
+                          style={[
+                            fieldBox(pt),
+                            inputText,
+                            { width: 76, paddingVertical: 8, textAlign: 'center' },
+                          ]}
                         />
-                      }
-                    />
-                  ))}
-                </ScrollView>
-              ) : null}
-            </Field>
+                        <SelectField
+                          pt={pt}
+                          testID="unit"
+                          value={f.unit}
+                          options={UNITS.map((u) => ({ id: u.id, label: t(u.key) }))}
+                          onChange={(v) => set('unit', v)}
+                        />
+                      </View>
+                    </RowSB>
+                  ) : null}
+                  {f.repeat !== 'none' ? (
+                    <RowSB pt={pt} label={t('planner.fino_al')} last>
+                      <Pick
+                        pt={pt}
+                        kind="date"
+                        testID="sheet-until"
+                        value={f.until}
+                        clearable
+                        placeholder={t('planner.infinito')}
+                        onChange={(v) => set('until', v)}
+                      />
+                    </RowSB>
+                  ) : null}
+                  {f.notify === 'custom' ? (
+                    <RowSB pt={pt} label={t('planner.minuti_prima')} last>
+                      <TextInput
+                        testID="not-minutes"
+                        keyboardType="number-pad"
+                        value={String(f.notifyMin)}
+                        onChangeText={(v) =>
+                          set(
+                            'notifyMin',
+                            Math.max(0, Math.min(40320, Number(v.replace(/\D/g, '')) || 0)),
+                          )
+                        }
+                        style={[
+                          fieldBox(pt),
+                          inputText,
+                          { width: 96, paddingVertical: 8, textAlign: 'center' },
+                        ]}
+                      />
+                    </RowSB>
+                  ) : null}
+                </Field>
 
-            {/* luogo */}
-            <Field pt={pt} gap={17} label={t('planner.luogo')} labelColor={pt.label}>
-              <View
-                style={[
-                  fieldBox(pt),
-                  { flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 6 },
-                ]}
-              >
-                <TextInput
-                  testID="sheet-location"
-                  value={f.location}
-                  maxLength={255}
-                  autoCorrect={false}
-                  onChangeText={(v) => {
-                    set('location', v);
-                    // scrivendo a mano l'aggancio cade: coordinate vecchie accanto a un indirizzo nuovo sono peggio di niente
-                    setPlace(null);
-                    forget();
-                    search.type(v);
-                  }}
-                  onBlur={() => setTimeout(search.close, 200)}
-                  placeholder={t('planner.cerca_un_indirizzo_o_un')}
-                  placeholderTextColor={pt.ink3}
-                  style={{
-                    flex: 1,
-                    paddingHorizontal: 13,
-                    paddingVertical: 10,
-                    color: pt.ink,
-                    fontSize: 14.5,
-                    fontFamily: pt.sans,
-                  }}
-                />
-                <IconBtn
-                  pt={pt}
-                  testID="loc-map"
-                  label={t('planner.apri_nella_mappa')}
-                  onPress={openMap}
-                >
-                  <SheetGlyph name="pin" color={pt.ink2} />
-                </IconBtn>
-                {book ? (
-                  <IconBtn
-                    pt={pt}
-                    testID="loc-book"
-                    label={t('planner.luoghi_salvati')}
-                    onPress={() => setSubSheet('places')}
-                  >
-                    <SheetGlyph name="bookmark" color={pt.ink2} />
-                  </IconBtn>
-                ) : null}
-              </View>
-              <PlaceHits pt={pt} hits={search.hits} onPick={pickHit} />
-              {shownPlace || waiting ? (
-                <PlaceStatus
-                  pt={pt}
-                  place={shownPlace ?? { name: null, lat: null, lon: null, ref: null }}
-                  waiting={waiting}
-                  onClear={() => {
-                    setPlace(null);
-                    forget();
-                  }}
-                />
-              ) : f.location.trim() ? (
-                <Text
-                  testID="place-by-hand"
-                  style={{
-                    color: pt.ink3,
-                    fontSize: 11.5,
-                    marginTop: 7,
-                    marginHorizontal: 2,
-                    fontFamily: pt.sans,
-                  }}
-                >
-                  {t('planner.posto_a_mano')}
-                </Text>
-              ) : null}
-              {notFound ? (
-                <Text
-                  testID="place-not-found"
-                  style={{ color: pt.ink3, marginTop: 6, fontFamily: pt.sans }}
-                >
-                  {t('planner.posizione_non_trovata_resta_il')}
-                </Text>
-              ) : null}
-            </Field>
-
-            {/* invitati */}
-            {book ? (
-              <Field pt={pt} gap={17} label={t('planner.invitati')} labelColor={pt.label}>
-                <GuestsField
-                  pt={pt}
-                  guests={guests}
-                  nameOf={(g) =>
-                    g.name || contacts.find((c) => c.email === g.email)?.name || g.email
-                  }
-                  onChange={(g) => {
-                    setDirty(true);
-                    setGuests(g);
-                  }}
-                  onOpenBook={() => setSubSheet('contacts')}
-                />
-              </Field>
+                {/* calendario e categoria affiancati (nel planner la categoria da sola); sotto, le proposte */}
+                <Field pt={pt} gap={17}>
+                  <View style={{ flexDirection: 'row', gap: 9 }}>
+                    {!inPlanner && calChoices.length ? (
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <FieldLabel pt={pt} color={pt.label}>
+                          {t('planner.calendario')}
+                        </FieldLabel>
+                        <SelectField
+                          pt={pt}
+                          wide
+                          height={META_H}
+                          testID="cal"
+                          title={t('planner.calendario')}
+                          value={activeCal}
+                          options={[
+                            ...calChoices.map((c) => ({
+                              id: c.uuid,
+                              label: c.name,
+                              dot: c.color ?? pt.accent,
+                            })),
+                            { id: NEW_CALENDAR, label: `＋ ${t('planner.nuovo_calendario')}` },
+                          ]}
+                          onChange={(v) => {
+                            if (v !== NEW_CALENDAR) return set('calendar', v);
+                            // su iPhone una finestra si apre solo quando quella dell'elenco ha finito di chiudersi
+                            setTimeout(() => setSubSheet('calendar'), 350);
+                          }}
+                        />
+                      </View>
+                    ) : null}
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <FieldLabel pt={pt} color={pt.label}>
+                        {t('planner.categoria')}
+                      </FieldLabel>
+                      <View
+                        style={[
+                          fieldBox(pt),
+                          { flexDirection: 'row', alignItems: 'center', paddingLeft: 14 },
+                        ]}
+                      >
+                        {/* il cerchio del colore: toccandolo si apre l'elenco dei colori con i loro nomi */}
+                        <SelectField
+                          pt={pt}
+                          bigDots
+                          testID="color"
+                          title={t('planner.colore')}
+                          value={f.color ?? '__base'}
+                          options={[
+                            {
+                              id: '__base',
+                              label: `${t('planner.col_categoria')} · ${categoryOptions.find((o) => o.id === (f.category ?? (project ? '__project' : '__none')))?.label ?? ''}`,
+                              dot: baseColor,
+                            },
+                            ...EVENT_COLORS.map((c) => ({
+                              id: c.hex,
+                              label: t(c.key),
+                              dot: c.hex,
+                            })),
+                          ]}
+                          onChange={(v) => set('color', v === '__base' ? null : v)}
+                          trigger={(open) => (
+                            <Swatch
+                              pt={{ ...pt, card: pt.sheet }}
+                              testID="color-btn"
+                              color={tint}
+                              on
+                              size={15}
+                              hit={12}
+                              onPress={open}
+                            />
+                          )}
+                        />
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <SelectField
+                            pt={pt}
+                            wide
+                            bare
+                            height={META_H - 1}
+                            testID="cat"
+                            title={t('planner.categoria')}
+                            value={f.category ?? (project ? '__project' : '__none')}
+                            options={categoryOptions}
+                            onChange={(v) =>
+                              edit((s) => ({
+                                ...s,
+                                category: v === '__none' || v === '__project' ? null : v,
+                                color: null,
+                              }))
+                            }
+                          />
+                        </View>
+                      </View>
+                    </View>
+                  </View>
+                  {picks.length ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      keyboardShouldPersistTaps="handled"
+                      style={{ marginTop: 9, marginHorizontal: -16 }}
+                      contentContainerStyle={{
+                        gap: 6,
+                        alignItems: 'center',
+                        paddingHorizontal: 16,
+                      }}
+                    >
+                      {picks.map((c) => (
+                        <Tag
+                          key={c.uuid}
+                          pt={pt}
+                          testID={`cat-${c.uuid}`}
+                          label={c.name}
+                          color={longHex(c.color, pt.accent)}
+                          on={f.category === c.uuid}
+                          onFill={pt.fillOn}
+                          onPress={() =>
+                            edit((s) => ({
+                              ...s,
+                              category: s.category === c.uuid ? null : c.uuid,
+                              color: null,
+                            }))
+                          }
+                          trailing={
+                            <SheetGlyph
+                              name={c.why === 'last' ? 'clock' : 'spark'}
+                              color={pt.ink2}
+                              size={12}
+                              stroke={2}
+                            />
+                          }
+                        />
+                      ))}
+                    </ScrollView>
+                  ) : null}
+                </Field>
+              </>
             ) : null}
+
+            {kind === 'event' ? null : <View style={{ height: 12 }} />}
+            {/* luogo */}
+            {kind === 'birthday' ? null : (
+              <>
+                <Field pt={pt} gap={17} label={t('planner.luogo')} labelColor={pt.label}>
+                  <View
+                    style={[
+                      fieldBox(pt),
+                      { flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 6 },
+                    ]}
+                  >
+                    <TextInput
+                      testID="sheet-location"
+                      value={f.location}
+                      maxLength={255}
+                      autoCorrect={false}
+                      onChangeText={(v) => {
+                        set('location', v);
+                        // scrivendo a mano l'aggancio cade: coordinate vecchie accanto a un indirizzo nuovo sono peggio di niente
+                        setPlace(null);
+                        forget();
+                        search.type(v);
+                      }}
+                      onBlur={() => setTimeout(search.close, 200)}
+                      placeholder={t('planner.cerca_un_indirizzo_o_un')}
+                      placeholderTextColor={pt.ink3}
+                      style={{
+                        flex: 1,
+                        paddingHorizontal: 13,
+                        paddingVertical: 10,
+                        color: pt.ink,
+                        fontSize: 14.5,
+                        fontFamily: pt.sans,
+                      }}
+                    />
+                    <IconBtn
+                      pt={pt}
+                      testID="loc-map"
+                      label={t('planner.apri_nella_mappa')}
+                      onPress={openMap}
+                    >
+                      <SheetGlyph name="pin" color={pt.ink2} />
+                    </IconBtn>
+                    {book ? (
+                      <IconBtn
+                        pt={pt}
+                        testID="loc-book"
+                        label={t('planner.luoghi_salvati')}
+                        onPress={() => setSubSheet('places')}
+                      >
+                        <SheetGlyph name="bookmark" color={pt.ink2} />
+                      </IconBtn>
+                    ) : null}
+                  </View>
+                  <PlaceHits pt={pt} hits={search.hits} onPick={pickHit} />
+                  {shownPlace || waiting ? (
+                    <PlaceStatus
+                      pt={pt}
+                      place={shownPlace ?? { name: null, lat: null, lon: null, ref: null }}
+                      waiting={waiting}
+                      onClear={() => {
+                        setPlace(null);
+                        forget();
+                      }}
+                    />
+                  ) : f.location.trim() ? (
+                    <Text
+                      testID="place-by-hand"
+                      style={{
+                        color: pt.ink3,
+                        fontSize: 11.5,
+                        marginTop: 7,
+                        marginHorizontal: 2,
+                        fontFamily: pt.sans,
+                      }}
+                    >
+                      {t('planner.posto_a_mano')}
+                    </Text>
+                  ) : null}
+                  {notFound ? (
+                    <Text
+                      testID="place-not-found"
+                      style={{ color: pt.ink3, marginTop: 6, fontFamily: pt.sans }}
+                    >
+                      {t('planner.posizione_non_trovata_resta_il')}
+                    </Text>
+                  ) : null}
+                </Field>
+
+                {/* invitati */}
+                {book ? (
+                  <Field
+                    pt={pt}
+                    gap={17}
+                    label={t(kind === 'trip' ? 'planner.kind_con' : 'planner.invitati')}
+                    labelColor={pt.label}
+                  >
+                    <GuestsField
+                      pt={pt}
+                      guests={guests}
+                      nameOf={(g) =>
+                        g.name || contacts.find((c) => c.email === g.email)?.name || g.email
+                      }
+                      onChange={(g) => {
+                        setDirty(true);
+                        setGuests(g);
+                      }}
+                      onOpenBook={() => setSubSheet('contacts')}
+                    />
+                  </Field>
+                ) : null}
+              </>
+            )}
 
             {/* note */}
             <Field pt={pt} gap={17} label={t('planner.note')} labelColor={pt.label}>
               <TextInput
                 testID="sheet-notes"
-                value={f.notes}
-                onChangeText={(v) => set('notes', v)}
+                value={kind === 'birthday' ? bday.rest : f.notes}
+                onChangeText={(v) => {
+                  if (kind !== 'birthday') return set('notes', v);
+                  setDirty(true);
+                  setBday({ ...bday, rest: v });
+                }}
                 multiline
                 maxLength={4000}
                 placeholder={t('planner.qualcosa_da_ricordare')}
                 placeholderTextColor={pt.ink3}
-                style={[fieldInput, { minHeight: 160, lineHeight: 23, textAlignVertical: 'top' }]}
+                style={[
+                  fieldInput,
+                  {
+                    minHeight: kind === 'event' ? 160 : 84,
+                    lineHeight: 23,
+                    textAlignVertical: 'top',
+                  },
+                ]}
               />
             </Field>
 

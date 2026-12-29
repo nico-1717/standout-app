@@ -6,11 +6,10 @@ import { mix } from '@/features/buy/buyTheme';
 import { Text } from '@/ui/CappedText';
 
 import { cleanEmail, type BookRepo, type Contact, type Place } from './book';
-import { shortBirthday } from './DateMarks';
 import { addDaysIso } from './dates';
 import { EVENT_COLORS } from './eventColors';
 import type { EventView } from './events';
-import { isBirthday } from './looks';
+import { isBirthday, shortBirthday } from './looks';
 import { whenShort } from './manageFacts';
 import {
   osmTile,

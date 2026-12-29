@@ -26,3 +26,7 @@ export function addMonths(iso: string, n: number): string {
   return `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 export { addDaysIso };
+
+/** I giorni da `a` a `b` (negativi se `b` viene prima). */
+export const daysBetween = (a: string, b: string) =>
+  Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
