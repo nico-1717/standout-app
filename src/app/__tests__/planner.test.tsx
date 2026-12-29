@@ -166,6 +166,44 @@ describe.each(['standard', 'paper'] as const)('Planner day screen (%s)', (style)
     expect(screen.queryByTestId('day-empty')).toBeNull();
   });
 
+  test("a project's block has a button that starts its pomodoro; the others have none", async () => {
+    const repo = setup();
+    const study = repo.create({
+      title: 'Thesis',
+      date: TODAY,
+      start: '10:00',
+      end: '11:30',
+      projectUuid: 'p1',
+    });
+    const short = repo.create({
+      title: 'Thesis',
+      date: TODAY,
+      start: '12:00',
+      end: '12:15',
+      projectUuid: 'p1',
+    });
+    const other = repo.create({ title: 'Dentist', date: TODAY, start: '15:00', end: '16:00' });
+    await renderIt();
+    expect(screen.queryByTestId(`ev-pomo-${other}@${TODAY}`)).toBeNull();
+    // also on a quarter of an hour
+    expect(screen.getByTestId(`ev-pomo-${short}@${TODAY}`)).toBeTruthy();
+    mockPush.mockClear();
+    await fireEvent.press(screen.getByTestId(`ev-pomo-${study}@${TODAY}`));
+    expect(mockPush).toHaveBeenLastCalledWith({
+      pathname: '/pomodoro',
+      params: { project: 'p1', auto: 'pomo' },
+    });
+    // while selecting, a tap picks the block: no button
+    await fireEvent(screen.getByTestId(`ev-${other}@${TODAY}`), 'longPress');
+    await fireEvent(screen.getByTestId(`ev-${other}@${TODAY}`), 'pressOut');
+    // holding becomes a selection only after the finger has been lifted without moving
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    expect(screen.getByTestId('select-bar')).toBeTruthy();
+    expect(screen.queryByTestId(`ev-pomo-${study}@${TODAY}`)).toBeNull();
+  });
+
   test('search: finds an event on another day, tapping it jumps there', async () => {
     const repo = setup();
     const far = new Date(Date.now() + 9 * 86_400_000);

@@ -101,6 +101,7 @@ queste differenze sono **volute**:
 | Categoria del prossimo tocco (`CategoryTray.tsx`) | mezzo foglio sotto la giornata con le tessere colorate | l'elenco nel foglio |
 | Impostazioni (`planner-settings.tsx`, `SettingsTiles.tsx`, `WeatherTile.tsx`) | tessere, ognuna col suo disegno: meteo, Google, persone, luoghi, categorie, routine, ore, frase, affermazione, avvisi | la finestra di prima |
 | Progetti del giorno (`dayProjects.ts`) | tastino al posto dei preferiti: ogni progetto con le ore che restano da mettere | preferiti |
+| Avvia sul blocco di un progetto (`PlannerParts.tsx`) | tastino tondo alto quanto nome e orario: il pomodoro parte subito, con la lunghezza solita del progetto; sui blocchi stretti è più piccolo (nome su una riga), su quelli strettissimi non c'è | tastino piccolo che apre il pomodoro col progetto scelto |
 
 La versione del sito è già scritta nel ramo `calendar-planner-split` del repository del sito. Quando si porta: i testi di
 `src/core/i18n/appFirst.ts` passano nei `lang/*.json` del sito e il file si toglie. Le ore libere dei progetti contano ancora

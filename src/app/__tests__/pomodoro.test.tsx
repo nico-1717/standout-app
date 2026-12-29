@@ -153,6 +153,15 @@ describe('Pomodoro screen', () => {
     expect(pomodoro.active()).toMatchObject({ project_uuid: a });
   });
 
+  test('from a project block of the Planner: a countdown, also after using the stopwatch', async () => {
+    const { pomodoro, projects } = setup();
+    const a = projects.create({ name: 'Thesis' })!;
+    mockSettings = { ...mockSettings, last_mode: 1 };
+    mockParams = { project: a, auto: 'pomo' };
+    await renderIt();
+    expect(pomodoro.active()).toMatchObject({ project_uuid: a, mode: 0 });
+  });
+
   test('from the widget with a focus already running: nothing new starts', async () => {
     const { pomodoro, projects } = setup();
     const a = projects.create({ name: 'Thesis' })!;

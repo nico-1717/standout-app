@@ -914,6 +914,11 @@ export default function PlannerScreen() {
     const dp = partsOf(d);
     return { bands: dp.bands, grid: [...dp.grid, ...foldedOf(dp)] };
   };
+  /** il tastino di un blocco di progetto: il suo pomodoro parte subito, con la lunghezza solita di quel progetto */
+  const startFocus = (ev: EventView) => {
+    if (ev.projectUuid)
+      router.push({ pathname: '/pomodoro', params: { project: ev.projectUuid, auto: 'pomo' } });
+  };
   const openAny = (ev: EventView) =>
     isFolded(ev) ? setRoutineBlock({ group: ev.routineGroup!, day: ev.date }) : open(ev);
   const renderDays = (first: string, cur: boolean, startY: number) => {
@@ -1061,6 +1066,7 @@ export default function PlannerScreen() {
                   onHold={pickEvent}
                   onPick={picks ? pickEvent : undefined}
                   picks={pickMarks ?? undefined}
+                  onFocus={startFocus}
                   onMove={moveEvent}
                   onDragActive={setDragging}
                   onEmptyTap={(minutes) => (picks ? undefined : tapGrid(d, minutes))}
@@ -1205,6 +1211,7 @@ export default function PlannerScreen() {
                   onHold={pickEvent}
                   onPick={picks ? pickEvent : undefined}
                   picks={pickMarks ?? undefined}
+                  onFocus={startFocus}
                   onMove={moveEvent}
                   onDragActive={setDragging}
                   onEmptyTap={(minutes) => (picks ? undefined : tapGrid(d, minutes))}

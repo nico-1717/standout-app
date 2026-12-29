@@ -117,6 +117,28 @@ export function CheckBox({
   );
 }
 
+/** il nome (16) e l'orario (1 + 13) di un blocco: il tastino del pomodoro è alto quanto loro */
+const PLAY = 30;
+
+/** il triangolo di «avvia», disegnato coi bordi: un filo a destra del centro, dove l'occhio lo vede in mezzo */
+function PlayMark({ size, color }: { size: number; color: string }) {
+  return (
+    <View
+      style={{
+        width: 0,
+        height: 0,
+        marginLeft: size * 0.22,
+        borderTopWidth: size / 2,
+        borderBottomWidth: size / 2,
+        borderLeftWidth: size * 0.84,
+        borderTopColor: 'transparent',
+        borderBottomColor: 'transparent',
+        borderLeftColor: color,
+      }}
+    />
+  );
+}
+
 /**
  * Un blocco nella griglia del giorno. La posizione e l'altezza seguono la densità viva (`ppm`, un valore condiviso)
  * sul thread dell'interfaccia, come `top: calc(var(--pxm) * minuti)` del sito: pizzicando non si ridisegna niente.
@@ -141,6 +163,8 @@ export function EventBlock(
     /** in selezione: il tocco sceglie l'evento invece di aprirlo */
     onPick?: (ev: EventView) => void;
     picked?: boolean;
+    /** il tastino sui blocchi di un progetto: fa partire il suo pomodoro */
+    onFocus?: (ev: EventView) => void;
   },
 ) {
   const { pt, block, ppm } = p;
@@ -177,6 +201,14 @@ export function EventBlock(
   const hasPlace = !!placeText && !p.onPick;
   const hasPoint = ev.placeLat !== null && ev.placeLon !== null;
   const pinSize = base < 28 ? 14 : 18;
+  // il tastino del pomodoro: alto quanto nome e orario insieme; su un blocco basso si stringe con lui, su uno stretto
+  // (più giorni affiancati) è più piccolo, e se accanto non resta posto per leggere il nome non c'è
+  const focus = ev.projectUuid && !p.onPick && colW - 3 >= 96 ? p.onFocus : undefined;
+  const wide = colW - 3 >= 130;
+  const play = focus ? Math.min(wide ? PLAY : 22, Math.max(14, base - 4)) : 0;
+  const textLeft = focus ? play + (wide ? 16 : 13) : 8;
+  // accanto al tastino di un blocco stretto si va a capo in mezzo alle parole: una riga sola, e dell'orario l'inizio
+  const tight = !!focus && !wide;
   const frame = useAnimatedStyle(() => ({
     transform: [{ translateY: top * ppm.value }],
     height: Math.max(18, block.height * ppm.value - 1),
@@ -232,6 +264,9 @@ export function EventBlock(
           flex: 1,
           paddingVertical: base < 28 ? 2 : 5,
           paddingHorizontal: 8,
+          paddingLeft: textLeft,
+          // su un blocco basso nome e tastino stanno insieme nel mezzo
+          justifyContent: focus && !tall ? 'center' : 'flex-start',
         }}
       >
         <View
@@ -265,7 +300,7 @@ export function EventBlock(
             />
           ) : null}
           <Text
-            numberOfLines={tall ? 3 : 1}
+            numberOfLines={tall && !tight ? 3 : 1}
             style={{
               flexGrow: hasPlace || white ? 0 : 1,
               flexShrink: 1,
@@ -313,21 +348,64 @@ export function EventBlock(
         </View>
         {tall ? (
           <Text
+            testID={`ev-time-${ev.uid}`}
+            numberOfLines={tight ? 1 : undefined}
             style={{
               color: white?.ink2 ?? pt.ink2,
               fontSize: 10.5,
+              lineHeight: 13,
               fontWeight: '500',
               letterSpacing: 0.42,
               marginTop: 1,
               fontFamily: pt.sans,
             }}
           >
-            {dragging
-              ? `${timeOf(top)} – ${timeOf(top + block.height)}`
-              : `${ev.start} – ${ev.end}`}
+            {tight
+              ? dragging
+                ? timeOf(top)
+                : ev.start
+              : dragging
+                ? `${timeOf(top)} – ${timeOf(top + block.height)}`
+                : `${ev.start} – ${ev.end}`}
           </Text>
         ) : null}
       </Pressable>
+      {focus ? (
+        <Pressable
+          testID={`ev-pomo-${ev.uid}`}
+          accessibilityRole="button"
+          accessibilityLabel={t('pomodoro.avvia_su_questo')}
+          onPress={() => focus(ev)}
+          onLongPress={p.onMove ? drag.arm : undefined}
+          onPressOut={p.onMove ? drag.release : undefined}
+          delayLongPress={300}
+          style={({ pressed }) => ({
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            width: textLeft,
+            // su un blocco alto si tocca solo in cima: il resto apre l'evento, come sempre
+            height: tall ? PLAY + 10 : '100%',
+            paddingLeft: 8,
+            paddingTop: tall ? 5 + (PLAY - play) / 2 : 0,
+            justifyContent: tall ? 'flex-start' : 'center',
+            opacity: pressed ? 0.6 : 1,
+          })}
+        >
+          <View
+            style={{
+              width: play,
+              height: play,
+              borderRadius: play / 2,
+              backgroundColor: color,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <PlayMark size={play * 0.4} color={mix(color, '#000000', 0.22)} />
+          </View>
+        </Pressable>
+      ) : null}
       {placeOpen ? (
         <PlacePopup
           pt={pt}
@@ -617,6 +695,8 @@ export function DayGrid(
     /** in selezione gli eventi si scelgono toccandoli (uid → scelto) */
     onPick?: (ev: EventView) => void;
     picks?: Record<string, true>;
+    /** fa partire il pomodoro del progetto di un blocco */
+    onFocus?: (ev: EventView) => void;
     /** cosa si sta posando col tocco lungo: colore, nome e (per un'abitudine) i minuti fissi */
     tool?: {
       color: string;

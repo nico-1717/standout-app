@@ -157,23 +157,31 @@ export default function PomodoroScreen() {
       : null,
   );
   const [picking, setPicking] = useState(false);
-  /** «Start focus» on the widget: start now, on the project chosen there (null = no project) */
-  const [widgetStart, setWidgetStart] = useState<{ n: number; project: string | null } | null>(
-    null,
-  );
+  /**
+   * «Start focus» on the widget (`now`, in the last way used) or on a project block of the Planner (`pomo`, always a
+   * countdown): start now, on the project chosen there (null = no project)
+   */
+  const [widgetStart, setWidgetStart] = useState<{
+    n: number;
+    project: string | null;
+    mode?: 0;
+  } | null>(null);
   const [seenAuto, setSeenAuto] = useState<string | undefined>(undefined);
   if (autoParam !== seenAuto) {
     setSeenAuto(autoParam);
     // a focus or a break already running: the widget only opens the timer
     const busy = !!services?.pomodoro.active() || !!settings.current_break;
-    if (autoParam === 'now' && !busy) {
+    if ((autoParam === 'now' || autoParam === 'pomo') && !busy) {
       const chosen = typeof projectParam === 'string' && projectParam !== '' ? projectParam : null;
-      setWidgetStart((w) => ({ n: (w?.n ?? 0) + 1, project: chosen }));
+      const only = autoParam === 'pomo' ? 0 : undefined;
+      if (only === 0) setMode(0);
+      setWidgetStart((w) => ({ n: (w?.n ?? 0) + 1, project: chosen, mode: only }));
     }
   }
   useEffect(() => {
     // the link is used once: the next tap on the widget works again
-    if (autoParam === 'now') router.setParams({ auto: undefined, project: undefined });
+    if (autoParam === 'now' || autoParam === 'pomo')
+      router.setParams({ auto: undefined, project: undefined });
   }, [autoParam, router]);
   const [sheet, setSheet] = useState<null | 'length' | 'early' | 'goal'>(null);
   /** the window of what repeats: a goal, a block of today, adding one, or the list */
@@ -316,16 +324,23 @@ export default function PomodoroScreen() {
 
   /* ---------------- actions ---------------- */
   const start = async (
-    o: { project?: string | null; focus?: number; agoMin?: number; remember?: boolean } = {},
+    o: {
+      project?: string | null;
+      focus?: number;
+      agoMin?: number;
+      remember?: boolean;
+      mode?: 0 | 1;
+    } = {},
   ) => {
+    const way = o.mode ?? mode;
     void askPermission();
     const on = o.project !== undefined ? o.project : project;
     if (o.project !== undefined) setProject(o.project);
     const planned =
       o.focus ?? (o.project !== undefined && on ? (prefs.len[on]?.[0] ?? usual[0]) : minutes);
     const id = services.pomodoro.start({
-      mode,
-      plannedMin: mode === 0 ? planned : undefined,
+      mode: way,
+      plannedMin: way === 0 ? planned : undefined,
       projectUuid: on,
       agoSec: o.agoMin ? o.agoMin * 60 : undefined,
     });
@@ -334,7 +349,7 @@ export default function PomodoroScreen() {
     // a length of this time only, or of a project, does not become the usual one
     const remember = o.remember ?? !(until || (on && prefs.len[on]));
     updatePomodoroSettings(
-      mode === 0
+      way === 0
         ? { last_mode: 0, ...(remember ? { last_pomodoro_duration_min: planned } : {}) }
         : { last_mode: 1 },
     );
@@ -710,9 +725,9 @@ export default function PomodoroScreen() {
         <AutoStart
           key={'w' + widgetStart.n}
           go={() => {
-            const chosen = widgetStart.project;
+            const { project: chosen, mode: only } = widgetStart;
             setWidgetStart(null);
-            void start({ project: chosen });
+            void start({ project: chosen, mode: only });
           }}
         />
       ) : null}
