@@ -123,7 +123,7 @@ describe('planner settings popup (as the website one)', () => {
     expect(screen.getByTestId('ps-cat-c1')).toBeTruthy();
     expect(screen.getByTestId('ps-cat-c2')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('ps-cat-add'));
-    expect(mockPush).toHaveBeenLastCalledWith('/planner-manage');
+    expect(mockPush).toHaveBeenLastCalledWith('/planner-manage?view=categories');
     await fireEvent.press(screen.getByTestId('ps-fold-routines'));
     await fireEvent.press(screen.getByTestId('ps-routine-r1'));
     expect(mockPush).toHaveBeenLastCalledWith('/planner-routines');
