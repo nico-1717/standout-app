@@ -64,9 +64,7 @@ name: What is being written is never under the keyboard
 - waitForAnimationToEnd
 - takeScreenshot: 95-priorities
 - tapOn:
-    id: 'priority-(new|[0-9]+)'
-    index: 0
-    optional: true
+    id: priority-empty
 - inputText: Study for the exam
 - waitForAnimationToEnd
 - takeScreenshot: 96-priority-written

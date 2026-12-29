@@ -659,6 +659,46 @@ export interface Layers {
   lit: Set<number>;
   /** with the hours in place of the days: the days of the pen taken */
   mine?: ReadonlySet<number>;
+  /** what is over the strokes of the days gone by and of today: the part of the plan that was not done */
+  veil?: string;
+  /** the days that are more pale than full */
+  pale?: ReadonlySet<number>;
+}
+
+/**
+ * The ink fills up: the strokes of the days gone by, and of today, are pale from the top down to where the plan was done. It goes over
+ * the strokes in the colour of the page: where there is no stroke it is not seen. `who` = the projects of the stroke of a day.
+ * (velo() on the website)
+ */
+function veilOf(
+  model: CalModel,
+  quads: Quad[],
+  who: (d: number) => string[],
+): { veil: string; pale: Set<number> } {
+  let veil = '';
+  const pale = new Set<number>();
+  for (const q of quads) {
+    const first = firstOf(q.month);
+    const off = dow(first);
+    const h = strokeHeight(q);
+    const lean = q.w > 30 ? 2.5 : 1.2;
+    for (let i = 0; i < lengthOf(q.month) && first + i <= model.today; i++) {
+      const ids = who(first + i);
+      if (!ids.length) continue;
+      const done = model.partOfPlan(ids, first + i);
+      if (done === 1) continue;
+      if (done < 0.62) pale.add(first + i);
+      // more projects are a pile, which comes out below
+      const tall = h + Math.min(5, (q.h - h - 1) / 2) * (ids.length - 1) + 3;
+      const x = q.x + ((i + off) % 7) * q.w;
+      const y = rowY(q, Math.floor((i + off) / 7)) - 1;
+      const down = y + tall * (1 - done);
+      const back = lean * (1 - 2 * (1 - done));
+      const n = (v: number) => v.toFixed(1);
+      veil += `M${n(x + lean)} ${n(y)}h${n(q.w)}L${n(x + q.w + back)} ${n(down)}h${n(-q.w)}Z`;
+    }
+  }
+  return { veil, pale };
 }
 
 /**
@@ -937,7 +977,13 @@ export function drawLayers(
           }
       }
     }
-    return { strokes, thin, lit, little };
+    return {
+      strokes,
+      thin,
+      lit,
+      little,
+      ...veilOf(model, quads, (d) => sheet.get(d) ?? []),
+    };
   }
   if (sel) {
     const mine = days(sel);
@@ -961,6 +1007,14 @@ export function drawLayers(
     if (hours) return { strokes, thin, lit, little: NOBODY, mine };
     penDays(sel, mine);
     for (const d of mine) lit.add(d);
+    if (sheets)
+      return {
+        strokes,
+        thin,
+        lit,
+        little: NOBODY,
+        ...veilOf(model, quads, (d) => (mine.has(d) ? [sel] : [])),
+      };
   } else {
     const below: [string, Set<number>][] = [];
     for (const id of model.inOrder(model.roots())) {

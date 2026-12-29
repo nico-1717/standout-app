@@ -38,6 +38,7 @@ import {
   shortHours,
   strokeColor,
   type CalModel,
+  type DayTime,
   type FlagTitle,
 } from '../calModel';
 import { fullTime, heightOf } from '../dayGlass';
@@ -210,13 +211,22 @@ export function MonthsDrawn({
       return s;
     };
     if (hours === 'all') {
-      const time = new Map<number, ReturnType<CalModel['dayTime']>>();
+      const time = new Map<number, DayTime>();
       for (const q of quads)
         for (let d = firstOf(q.month); d < firstOf(q.month + 1); d++) {
           const x = model.dayTime(d, days);
           if (x.total >= 1) time.set(d, x);
         }
-      return { strokes: [], thin: [], lit: NOBODY, little: NO_LITTLE, mine: null, time };
+      return {
+        strokes: [],
+        thin: [],
+        lit: NOBODY,
+        little: NO_LITTLE,
+        mine: null,
+        veil: '',
+        pale: NOBODY,
+        time,
+      };
     }
     return {
       ...drawLayers(model, quads, sel, days, { dark: c.dark, bg: c.bg }, !small, hours === 'pen'),
@@ -289,6 +299,7 @@ export function MonthsDrawn({
             strokeLinejoin="round"
           />
         ))}
+        {layers.veil ? <Path d={layers.veil} fill={c.bg} opacity={c.dark ? 0.72 : 0.68} /> : null}
         {steps.map((s) => (
           <Path
             key={s.day}
@@ -408,7 +419,9 @@ export function MonthsDrawn({
             {cells.map((i) => {
               const d = first + i;
               const resting = i >= 0 && rest.has(d);
-              const on = i >= 0 && !resting && layers.lit.has(d);
+              // on white paper a pale stroke wants a dark number
+              const on =
+                i >= 0 && !resting && layers.lit.has(d) && (c.dark || !layers.pale?.has(d));
               if (i >= 0 && layers.mine?.has(d)) return null;
               return (
                 <DayNumber

@@ -111,6 +111,28 @@ export function soundsLike(
 
 /* ---------------- the model ---------------- */
 
+/** What was planned on a day, with how much of it was done, and the time of the projects: in the plan, and out of it. */
+export interface DayDone {
+  asked: { id: string; minutes: number; done: number }[];
+  did: { id: string; minutes: number }[];
+  other: { id: string; minutes: number }[];
+}
+/** A part of the time of a day; null = free. */
+export interface TimePart {
+  id: string | null;
+  minutes: number;
+  /** today: how much of it is already done */
+  done?: number;
+  /** done without having been planned */
+  extra?: boolean;
+}
+export interface DayTime {
+  total: number;
+  parts: TimePart[];
+  /** of a day gone by, how much was planned */
+  plan?: number;
+}
+
 export interface Pen {
   id: string;
   parent: string | null;
@@ -630,31 +652,103 @@ export class CalModel {
     return parts;
   }
   /**
-   * All the time of a day and who takes it; what is missing is free (id null). The biggest first. Of a day gone by, what was done.
-   * (tempoDi() on the website)
+   * All the time of a day and who takes it; what is missing is free (id null). The biggest first. Of a day gone by, what was done, and
+   * how much was planned. (tempoDi() on the website)
    */
-  dayTime(
-    d: number,
-    days: (id: string) => ReadonlySet<number>,
-  ): { total: number; parts: { id: string | null; minutes: number }[] } {
-    const bigFirst = (l: { id: string | null; minutes: number }[]) =>
-      l.sort((a, b) => b.minutes - a.minutes);
+  dayTime(d: number, days: (id: string) => ReadonlySet<number>): DayTime {
+    const bigFirst = (l: TimePart[]) => l.sort((a, b) => b.minutes - a.minutes);
     if (d < this.today) {
-      const parts = [...(this.data.done.get(I(d)) ?? [])]
-        .filter(([id]) => this.pens.has(id))
-        .map(([id, minutes]) => ({ id, minutes }));
-      return { total: parts.reduce((n, p) => n + p.minutes, 0), parts: bigFirst(parts) };
+      const { asked, did, other } = this.dayDone(d);
+      const plan = asked.reduce((n, p) => n + p.minutes, 0);
+      const parts: TimePart[] = [...did, ...other.map((p) => ({ ...p, extra: plan > 0 }))];
+      const mine = did.reduce((n, p) => n + p.minutes, 0);
+      const more = other.reduce((n, p) => n + p.minutes, 0);
+      return { total: Math.max(plan, mine) + more, parts: bigFirst(parts), plan };
     }
     if (this.rest.has(d)) return { total: 0, parts: [] };
-    const total = Math.max(this.freeOn(d), d === this.today ? this.doneOn(d) : 0);
-    let parts: { id: string | null; minutes: number }[] = this.dayParts(d, days).filter(
-      (p) => p.minutes >= 1,
-    );
+    const now = d === this.today;
+    const total = Math.max(this.freeOn(d), now ? this.doneOn(d) : 0);
+    let parts: TimePart[] = this.dayParts(d, days).filter((p) => p.minutes >= 1);
     const taken = parts.reduce((n, p) => n + p.minutes, 0);
-    if (taken > total)
-      parts = parts.map((p) => ({ id: p.id, minutes: (p.minutes * total) / taken }));
-    else if (total - taken >= 1) parts.push({ id: null, minutes: total - taken });
+    if (taken > total) parts = parts.map((p) => ({ ...p, minutes: (p.minutes * total) / taken }));
+    let left = Math.max(0, total - taken);
+    if (now) {
+      const { asked, other } = this.match(parts as { id: string; minutes: number }[], d);
+      parts = asked;
+      // what was not planned takes the time that is still free
+      for (const p of other) {
+        const minutes = Math.min(left, p.minutes);
+        if (minutes >= 1) parts.push({ id: p.id, minutes, extra: true });
+        left -= minutes;
+      }
+    }
+    if (left >= 1) parts.push({ id: null, minutes: left });
     return { total, parts: bigFirst(parts) };
+  }
+
+  /* ---------------- what was done of the plan ---------------- */
+
+  /**
+   * What was asked on a day and what was done: the time in a project goes to the plan of that project, or of the nearest one above it,
+   * or of what is inside it (not of what repeats there, that wants its own time). What is of nobody was not planned. (combina() on the website)
+   */
+  private match(plan: { id: string; minutes: number }[], d: number): DayDone {
+    const asked = plan.map((p) => ({ ...p, done: 0 }));
+    const did: { id: string; minutes: number }[] = [];
+    const other: { id: string; minutes: number }[] = [];
+    const place = new Map(asked.map((p) => [p.id, p]));
+    const done = [...(this.data.done.get(I(d)) ?? [])].filter(([id]) => this.pens.has(id));
+    // the ones inside first: who is above fills what they left
+    done.sort((a, b) => this.line(b[0]).length - this.line(a[0]).length);
+    for (const [id, minutes] of done) {
+      const above = [...this.line(id)].reverse().find((x) => place.has(x));
+      const inside = above
+        ? []
+        : asked.filter((p) => !this.pen(p.id).week && this.line(p.id).includes(id));
+      if (!above && !inside.length) {
+        other.push({ id, minutes });
+        continue;
+      }
+      did.push({ id, minutes });
+      let left = minutes;
+      for (const p of above ? [place.get(above)!] : inside) {
+        const n = Math.min(left, p.minutes - p.done);
+        p.done += n;
+        left -= n;
+      }
+    }
+    return { asked, did, other };
+  }
+  private readonly dones = new Map<number, DayDone>();
+  /** What was planned on a day gone by, or today, and what was done of it. */
+  dayDone(d: number): DayDone {
+    let x = this.dones.get(d);
+    if (!x) {
+      const plan =
+        d < this.today
+          ? [...(this.data.plan.get(I(d)) ?? [])]
+              .filter(([id]) => this.pens.has(id) && !this.rest.has(d))
+              .map(([id, minutes]) => ({ id, minutes }))
+          : this.dayParts(d);
+      this.dones.set(d, (x = this.match(plan, d)));
+    }
+    return x;
+  }
+  /**
+   * How much of the plan of some projects was done on a day (0-1), without what repeats, that has its own line. If nothing was planned,
+   * it is enough to have worked on them. (quantoFatto() on the website)
+   */
+  partOfPlan(ids: string[], d: number): number {
+    const mine = new Set(ids.flatMap((id) => this.branch(id)));
+    let all = 0;
+    let done = 0;
+    for (const p of this.dayDone(d).asked)
+      if (mine.has(p.id) && !this.pen(p.id).week) {
+        all += p.minutes;
+        done += p.done;
+      }
+    const q = all >= 1 ? done / all : ids.some((id) => this.doneOwn(id, d) >= 10) ? 1 : 0;
+    return q > 0.97 ? 1 : q < 0.03 ? 0 : q;
   }
   /** The time of a project on a day, to be shared among its parts. */
   timeOn(id: string, d: number): number {

@@ -1,10 +1,11 @@
 import { rowsOf, rowY, type Quad } from './calGrid';
-import { dow, firstOf, lengthOf, strokeColor, type CalModel } from './calModel';
+import { dow, firstOf, lengthOf, strokeColor, type CalModel, type DayTime } from './calModel';
 
 /**
- * The time of every day (the clock near the tank): each day is a glass as tall as its free time, or as what was done on a day gone by.
- * Inside, from the bottom, there is what repeats, striped, and then the projects, each one as tall as its hours. The number of the day is
- * under it, always on the same line. (vetri() on the website)
+ * The time of every day (the clock near the tank): each day is a glass as tall as its free time. Inside, from the bottom, there is what
+ * repeats, striped, and then the projects, each one as tall as its hours. The number of the day is under it, always on the same line.
+ * Of a day gone by the glass is the plan, and it is full as much as was done; if more was done it goes over the edge, and what was not
+ * planned is pale, on top. Today the plan is pale, and becomes bright while it is done. (vetri() on the website)
  */
 
 /** the room under a glass: the number of the day, and some air */
@@ -15,6 +16,8 @@ const LEAN = 0.11;
 export const REST_H = 34;
 /** what a flag takes over a glass */
 const FLAG_ROOM = 27;
+/** between the edge of a glass and what was not planned */
+const AIR = 3;
 
 /** The time that fills a glass: the longest day of the usual week. */
 export const fullTime = (m: CalModel) => Math.max(180, ...(m.times.a ?? m.usual()));
@@ -25,10 +28,17 @@ export const glassHeight = (full: number) =>
 /** How tall the glass of a day is; 0 = there is none. */
 export function heightOf(m: CalModel, d: number, tall: number, full: number): number {
   if (d >= m.today && m.rest.has(d)) return REST_H;
-  const minutes =
-    d < m.today ? m.doneOn(d) : Math.max(m.freeOn(d), d === m.today ? m.doneOn(d) : 0);
+  if (d < m.today) {
+    const t = m.dayTime(d, NOBODY);
+    return t.total < 1 ? 0 : pastHeight(t, tall, full) + airOf(t);
+  }
+  const minutes = Math.max(m.freeOn(d), d === m.today ? m.doneOn(d) : 0);
   return minutes < 1 ? 0 : Math.max(4, Math.min(1, minutes / full) * tall);
 }
+const NOBODY = () => new Set<number>();
+const pastHeight = (t: DayTime, tall: number, full: number) =>
+  Math.max(4, Math.min(1, t.total / full) * tall);
+const airOf = (t: DayTime) => (t.parts.some((p) => p.extra) ? AIR : 0);
 
 /** The room that each week of these months needs over its numbers: the empty ones take almost nothing. (altezze() on the website) */
 export function weekHeights(
@@ -53,7 +63,10 @@ export function weekHeights(
 }
 
 /** Who is over whom, the same on every day: what repeats (the longest at the bottom), then the projects as in the list, then what is free. */
-export function inGlass<T extends { id: string | null }>(m: CalModel, parts: T[]): T[] {
+export function inGlass<T extends { id: string | null; extra?: boolean }>(
+  m: CalModel,
+  parts: T[],
+): T[] {
   const place = new Map<string, number>();
   const visit = (id: string) => {
     place.set(id, place.size + 1);
@@ -62,6 +75,8 @@ export function inGlass<T extends { id: string | null }>(m: CalModel, parts: T[]
   m.children(null).forEach(visit);
   const key = (p: T) => {
     if (!p.id) return 1e9;
+    // what was not planned is over the others
+    if (p.extra) return 1e6 + place.get(p.id)!;
     const { week } = m.pen(p.id);
     return week ? -week.reduce((a, b) => a + b, 0) : place.get(p.id)!;
   };
@@ -82,12 +97,21 @@ export interface GlassLayer {
   x: number;
   y: number;
   size: number;
+  /** what the number says, when it is not all its time: what is still to do; 0 = it is done */
+  left?: number;
+  /** the number is on the pale part */
+  pale: boolean;
+  /** the pale part: what is still to do, or all of what was not planned */
+  veil: { d: string; extra: boolean } | null;
+  /** up to where it is done, today */
+  line: string;
 }
 export interface DayGlass {
   day: number;
   /** the line it stands on */
   base: number;
   h: number;
+  /** '' = there was no plan */
   box: string;
   layers: GlassLayer[];
 }
@@ -108,7 +132,7 @@ const placeIn = (q: Quad, d: number) => {
 export function dayGlasses(
   m: CalModel,
   quads: Quad[],
-  time: ReadonlyMap<number, { total: number; parts: { id: string | null; minutes: number }[] }>,
+  time: ReadonlyMap<number, DayTime>,
 ): DayGlass[] {
   const full = fullTime(m);
   const out: DayGlass[] = [];
@@ -118,14 +142,28 @@ export function dayGlasses(
       const t = time.get(day);
       if (!t) continue;
       const { x, w, base } = placeIn(q, day);
-      const h = heightOf(m, day, q.glass, full);
+      const past = t.plan !== undefined;
+      const h = past ? pastHeight(t, q.glass, full) : heightOf(m, day, q.glass, full);
       const each = h / t.total;
       const layers: GlassLayer[] = [];
       let a = 0;
+      let over = false;
       for (const p of inGlass(m, t.parts)) {
         const tall = p.minutes * each;
+        // out of the plan of a day gone by: over the edge of the glass
+        if (past && p.extra && !over) {
+          over = true;
+          a = Math.max(a, t.plan! * each) + AIR;
+        }
         const pen = p.id ? m.pen(p.id) : null;
         const thin = tall <= 2.6;
+        // what is done of it, today
+        const done = p.done === undefined ? null : Math.min(1, p.done / p.minutes);
+        const all = done !== null && (done > 0.97 || (1 - done) * p.minutes < 3);
+        const up = done && !all ? tall * done : 0;
+        const rest = tall - up;
+        const veiled = p.extra || (done !== null && !all);
+        const low = up && rest >= 14 ? up + rest / 2 : tall / 2;
         layers.push({
           id: p.id,
           minutes: p.minutes,
@@ -137,13 +175,35 @@ export function dayGlasses(
               ? piece(x + 2, base, w - 4, a + 0.6, a + 1.6)
               : piece(x + 2.2, base, w - 4.4, a + (a ? 1.7 : 0.8), a + tall - 0.8),
           thick: thin ? 1 : 1.4,
-          x: x + w / 2 + (a + tall / 2) * LEAN,
-          y: base - a - tall / 2,
+          x: x + w / 2 + (a + low) * LEAN,
+          y: base - a - low,
+          ...(done === null ? null : { left: all ? 0 : p.minutes - p.done! }),
+          pale: veiled && low > up,
+          veil:
+            veiled && !thin
+              ? {
+                  d: piece(x + 2.2, base, w - 4.4, a + (up || (a ? 1.7 : 0.8)), a + tall - 0.8),
+                  extra: !!p.extra,
+                }
+              : null,
+          // not across its number
+          line:
+            up && (rest >= 14 || tall < 11.4)
+              ? `M${(x + 1.5 + (a + up) * LEAN).toFixed(1)} ${(base - a - up).toFixed(1)}h${(w - 3).toFixed(1)}`
+              : '',
           size: tall < 11.4 || Math.round(p.minutes / 5) < 1 ? 0 : tall >= 16 ? 13 : 11,
         });
         a += tall;
       }
-      out.push({ day, base, h, box: piece(x + 1, base, w - 2, 0, h), layers });
+      // of a day gone by the glass is the plan; without one there is only what was done
+      const edge = past ? t.plan! * each : h;
+      out.push({
+        day,
+        base,
+        h: past ? h + airOf(t) : h,
+        box: edge >= 1 ? piece(x + 1, base, w - 2, 0, edge) : '',
+        layers,
+      });
     }
   }
   return out;

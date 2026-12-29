@@ -456,6 +456,52 @@ describe('the calendar of the projects', () => {
     expect(screen.getByTestId('cal-deadline')).toBeTruthy();
   });
 
+  test('the overview says how the plan is followed, with or without what was not planned', async () => {
+    const { db, projects } = setup();
+    const p = projects.create({ name: 'Reti' })!;
+    const app = projects.create({ name: 'Standout' })!;
+    mockParams = { view: 'cal' };
+    const view = await render(tree(<ProjectsScreen />));
+    await press('cal-open-overview');
+    expect(screen.queryByTestId('cal-follow-said')).toBeNull();
+    expect(screen.getByTestId('cal-follow')).toHaveTextContent(/first planned day/);
+    await act(async () => view.unmount());
+    const day = '2030-03-03';
+    db.run(
+      `INSERT INTO plan_days (uuid, project_uuid, day, kind, minutes, source) VALUES ('p', ?, ?, 'study', 100, 'auto')`,
+      [p, day],
+    );
+    for (const [id, minutes] of [
+      [p, 75],
+      [app, 40],
+    ] as const)
+      db.run(
+        `INSERT INTO pomodoro_sessions (uuid, project_uuid, mode, status, start_time, end_time, duration_seconds)
+         VALUES (?, ?, 0, 'completato', ?, ?, ?)`,
+        [`s-${id}`, id, `${day} 08:00:00`, `${day} 09:00:00`, minutes * 60],
+      );
+    await render(tree(<ProjectsScreen />));
+    await press('cal-open-overview');
+    expect(screen.getByTestId('cal-follow-said')).toHaveTextContent('You did 75% of your plan');
+    expect(screen.getByTestId('cal-follow-days')).toHaveTextContent('You were under every day.');
+    expect(screen.getByTestId('cal-follow-verdict')).toHaveTextContent(
+      'You ask a bit too much of yourself. You plan 1h 40m a day and you do 1h 15m.',
+    );
+    expect(screen.getByTestId('cal-follow-out')).toHaveTextContent(
+      'Standout, 40m: not in the graph',
+    );
+    await act(async () => {
+      fireEvent(screen.getByTestId('cal-follow-only'), 'valueChange', false);
+    });
+    expect(screen.getByTestId('cal-follow-out')).toHaveTextContent(
+      'Standout, 40m: in the graph too',
+    );
+    await press('cal-follow-90');
+    expect(screen.getByTestId('cal-follow-said')).toHaveTextContent(
+      'You usually do 75% of your plan',
+    );
+  });
+
   test('the weeks scroll sideways, and the arrows take the row with them', async () => {
     setup();
     mockParams = { view: 'cal' };

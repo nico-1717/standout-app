@@ -5,13 +5,17 @@ import Svg, { ClipPath, Defs, G, Path } from 'react-native-svg';
 import { Text } from '@/ui/CappedText';
 
 import { MOON, type Quad } from '../calGrid';
-import { mix, shortHours, type CalModel } from '../calModel';
+import { mix, shortHours, wordColor, type CalModel, type DayTime } from '../calModel';
 import { dayGlasses, glassRests, stripes, type DayGlass, type GlassLayer } from '../dayGlass';
 import type { Cl } from './look';
 
 /** «3h10», with the letters smaller. */
 function Hours({ of, c }: { of: GlassLayer; c: Cl }) {
-  const [, big, rest] = /^(\d+)(\D\d*)$/.exec(shortHours(Math.round(of.minutes / 5) * 5))!;
+  // today: what is still to do, and a tick when there is nothing
+  const minutes = of.left ?? of.minutes;
+  const [, big, rest] = minutes
+    ? /^(\d+)(\D\d*)$/.exec(shortHours(Math.max(5, Math.round(minutes / 5) * 5)))!
+    : [null, '✓', ''];
   return (
     <Text
       maxFontSizeMultiplier={1}
@@ -22,12 +26,12 @@ function Hours({ of, c }: { of: GlassLayer; c: Cl }) {
         top: of.y - 8,
         width: 64,
         textAlign: 'center',
-        color: of.id ? '#ffffff' : c.link,
+        color: !of.id ? c.link : of.pale && !c.dark ? wordColor(of.color, false) : '#ffffff',
         fontSize: of.size,
         lineHeight: 16,
         fontWeight: '800',
         letterSpacing: of.size * -0.03,
-        ...(of.striped
+        ...(of.striped && !(of.pale && !c.dark)
           ? {
               textShadowColor: 'rgba(0,0,0,.6)',
               textShadowRadius: 2.5,
@@ -62,7 +66,7 @@ export function DayGlasses({
 }: {
   model: CalModel;
   quads: Quad[];
-  time: ReadonlyMap<number, ReturnType<CalModel['dayTime']>>;
+  time: ReadonlyMap<number, DayTime>;
   rest: ReadonlySet<number>;
   width: number;
   height: number;
@@ -85,7 +89,11 @@ export function DayGlasses({
   const box = c.dark ? ['#141418', '#5D5D66'] : ['#F6F6F8', '#B4B4BE'];
   return (
     <>
-      <Svg width={width} height={height} style={{ position: 'absolute', left: 0, top: 0 }}>
+      <Svg
+        width={width}
+        height={height}
+        style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible' }}
+      >
         <Defs>
           {striped.map((s, i) => (
             <ClipPath key={i} id={`${cut}s${i}`}>
@@ -128,6 +136,27 @@ export function DayGlasses({
             <Path d={s.lines} stroke={mix(s.color, '#ffffff', 0.9)} strokeWidth={3} fill="none" />
           </G>
         ))}
+        {/* the pale parts: what is still to do today, and what was not planned */}
+        {glasses.flatMap((g) =>
+          g.layers.map((l, i) =>
+            l.veil ? (
+              <Path
+                key={`${g.day}-${i}`}
+                d={l.veil.d}
+                fill={l.veil.extra && g.day < model.today ? c.bg : box[0]}
+                stroke={l.veil.extra && g.day < model.today ? c.bg : box[0]}
+                strokeWidth={1.6}
+                strokeLinejoin="round"
+                opacity={l.veil.extra ? 0.48 : c.dark ? 0.64 : 0.7}
+              />
+            ) : null,
+          ),
+        )}
+        <Path
+          d={glasses.flatMap((g) => g.layers.map((l) => l.line)).join('')}
+          stroke={c.dark ? '#ffffff' : c.t}
+          strokeWidth={1.6}
+        />
         {rests.length ? (
           <>
             <Path

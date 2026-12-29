@@ -18,6 +18,7 @@ import {
   type NextStep,
 } from '../calModel';
 import { useCal } from './api';
+import { FollowPlan } from './Follow';
 import { TitleFlag, useCl, type Cl } from './look';
 import { Head, Nothing } from './parts';
 import type { CalWords } from './words';
@@ -371,6 +372,7 @@ export function OverviewWindow() {
           </Pressable>
         )),
       )}
+      <FollowPlan w={w + LINE} />
     </View>
   );
 }
