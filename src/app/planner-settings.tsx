@@ -215,9 +215,18 @@ export default function PlannerSettingsScreen() {
           count={lists.cats.length}
         >
           {lists.cats.map((c) =>
-            row(c.name, () => router.push('/planner-manage'), c.color, `ps-cat-${c.uuid}`),
+            row(
+              c.name,
+              () => router.push('/planner-manage?view=categories'),
+              c.color,
+              `ps-cat-${c.uuid}`,
+            ),
           )}
-          {add(t('planner.nuova_categoria'), () => router.push('/planner-manage'), 'ps-cat-add')}
+          {add(
+            t('planner.nuova_categoria'),
+            () => router.push('/planner-manage?view=categories'),
+            'ps-cat-add',
+          )}
         </Fold>
 
         <Fold

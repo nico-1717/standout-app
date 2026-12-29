@@ -154,6 +154,13 @@ export class BookRepo {
   }
 
   /** Toglie un contatto. Gli invitati che lo ricordavano restano, scritti a mano. */
+  /* gli eventi a cui è invitato qualcuno, dalla sua email */
+  eventsWith(email: string): string[] {
+    return this.db
+      .all<{ event_uuid: string }>('SELECT event_uuid FROM event_guests WHERE email = ?', [email])
+      .map((r) => r.event_uuid);
+  }
+
   removeContact(uuid: string): void {
     this.db.transaction(() => {
       this.db.run('UPDATE event_guests SET contact_uuid = NULL WHERE contact_uuid = ?', [uuid]);

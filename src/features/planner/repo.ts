@@ -10,7 +10,13 @@ import type { WireRow, WireValue } from '@/core/sync/types';
 
 import { dropGuestsOf } from './book';
 import { eventsInRange, type EventRow, type EventView } from './events';
-import { styleFromName, type CalendarLook, type CalendarStyle, type DayIconName } from './looks';
+import {
+  isProjectDate,
+  styleFromName,
+  type CalendarLook,
+  type CalendarStyle,
+  type DayIconName,
+} from './looks';
 import { isPlannerCalendar, isPlannerThing, plannerCalendarUuid } from './scope';
 import { inputOf, minutesOf, normalise, timeOf, type Context, type EventInput } from './model';
 
@@ -24,6 +30,7 @@ export interface WeekRow {
 }
 
 const STYLE_KEY = 'calendar_style:';
+const FLAGS_KEY = 'calendar_project_dates';
 
 export interface Calendar {
   uuid: string;
@@ -152,6 +159,15 @@ export class PlannerRepo {
   private chosenStyle(uuid: string): CalendarStyle | null {
     const kept = getState(this.db, STYLE_KEY + uuid);
     return kept ? (JSON.parse(kept) as CalendarStyle) : null;
+  }
+
+  /** Le date importanti dei progetti (le bandierine) si possono togliere dal calendario, come un calendario spento. */
+  projectDatesShown(): boolean {
+    return getState(this.db, FLAGS_KEY) !== '0';
+  }
+
+  showProjectDates(on: boolean): void {
+    setState(this.db, FLAGS_KEY, on ? '1' : '0');
   }
 
   setCalendarStyle(uuid: string, style: CalendarStyle): void {
@@ -294,11 +310,13 @@ export class PlannerRepo {
         .filter((c) => c.is_hidden)
         .map((c) => c.uuid),
     );
+    const flags = only !== 'calendar' || this.projectDatesShown();
     const list = this.eventsInRange(from, to).filter(
       (e) =>
         !(e.calendarUuid && off.has(e.calendarUuid)) &&
         !(e.categoryUuid && hidden.has(e.categoryUuid)) &&
-        !(only === 'calendar' && isPlannerThing(e, own)),
+        !(only === 'calendar' && isPlannerThing(e, own)) &&
+        (flags || !isProjectDate(e)),
     );
     return this.withLinkColors(list);
   }

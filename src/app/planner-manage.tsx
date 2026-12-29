@@ -1,370 +1,97 @@
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ScrollView } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
-import { CalendarSheet } from '@/features/planner/CalendarSheet';
-import { DayIcon } from '@/features/planner/DateMarks';
-import { LineIcon } from '@/features/planner/PlannerIcons';
-import type { Calendar } from '@/features/planner/repo';
-import { BookSections } from '@/features/planner/BookSections';
-import { plannerTheme } from '@/features/planner/plannerTheme';
+import { CalendarsView } from '@/features/planner/CalendarsView';
+import { CategoriesView } from '@/features/planner/CategoriesView';
+import { PeopleView } from '@/features/planner/PeopleView';
+import { plannerTheme, sheetTheme } from '@/features/planner/plannerTheme';
+import { ListHead, SheetPanel } from '@/features/planner/sheetUi';
+import { localToday } from '@/features/tasks/groups';
 
-/** Le stesse tinte che il sito offre per calendari e categorie. */
-const SWATCHES = [
-  '#E8B86B',
-  '#A9C3AE',
-  '#D9B7C0',
-  '#C6B6A6',
-  '#9DB4D0',
-  '#C9A0DC',
-  '#E39A8A',
-  '#9A9A9A',
-];
+const VIEWS = ['calendars', 'categories', 'people'] as const;
+type View = (typeof VIEWS)[number];
+const TITLE: Record<View, string> = {
+  calendars: 'planner.calendari',
+  categories: 'planner.categorie',
+  people: 'planner.persone_e_luoghi',
+};
 
-/** «Calendari e categorie» del planner: nomi, colori, visibilità e parole chiave. */
+/**
+ * Il foglio che si apre dal filtro (i calendari) e dalle impostazioni: i calendari, le categorie, le persone e i luoghi.
+ * `?view=` dice da quale si parte; dai calendari si va agli altri e si torna indietro.
+ */
 export default function PlannerManage() {
   const th = useTheme();
   const { t, i18n } = useTranslation();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ view?: string }>();
+  const start = VIEWS.find((v) => v === params.view) ?? 'calendars';
+  const [view, setView] = useState<View>(start);
   const { services, version, changed, uiStyle, plannerSettings, account } = useApp();
-  const pt = plannerTheme(uiStyle, th, plannerSettings.palette, plannerSettings.contrast_level);
+  const { palette, contrast_level: contrast } = plannerSettings;
+  const page = useMemo(
+    () => plannerTheme(uiStyle, th, palette, contrast),
+    [uiStyle, th, palette, contrast],
+  );
+  const pt = useMemo(() => sheetTheme(page, null), [page]);
   const repo = services?.planner ?? null;
   const book = services?.book ?? null;
-  const [calSheet, setCalSheet] = useState<{ calendar: Calendar | null } | null>(null);
-  const [newCat, setNewCat] = useState('');
-  const [words, setWords] = useState<Record<string, string>>({});
-
-  const data = useMemo(() => {
-    void version;
-    return repo
-      ? {
-          cals: repo.realCalendars(),
-          cats: repo.categories(),
-          kws: repo.keywords(),
-          contacts: book?.contacts() ?? [],
-          places: book?.places() ?? [],
-        }
-      : { cals: [], cats: [], kws: [], contacts: [], places: [] };
-  }, [repo, book, version]);
   if (!repo) return null;
-
-  const swatches = (current: string | null, pick: (c: string) => void, id: string) => (
-    <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
-      {SWATCHES.map((c) => (
-        <Pressable
-          hitSlop={8}
-          key={c}
-          testID={`${id}-${c}`}
-          accessibilityRole="radio"
-          accessibilityLabel={c}
-          accessibilityState={{ selected: current === c }}
-          onPress={() => {
-            pick(c);
-            changed();
-          }}
-          style={{
-            width: 28,
-            height: 28,
-            borderRadius: 14,
-            backgroundColor: c,
-            borderWidth: current === c ? 3 : 0,
-            borderColor: pt.ink,
-          }}
-        />
-      ))}
-    </View>
-  );
-  const input = {
-    color: pt.ink,
-    fontFamily: pt.sans,
-    fontSize: 16,
-    paddingVertical: 8,
-    flex: 1,
-  } as const;
-  const card = {
-    backgroundColor: pt.card,
-    borderRadius: 18,
-    borderWidth: 0.5,
-    borderColor: pt.hair,
-    padding: 14,
-    gap: 10,
-  } as const;
-  const heading = {
-    color: pt.ink,
-    fontSize: 22,
-    fontFamily: pt.serif,
-    fontWeight: pt.style === 'standard' ? '700' : '400',
-  } as const;
-
-  function addWord(catUuid: string) {
-    const w = (words[catUuid] ?? '').trim();
-    if (!w || !repo) return;
-    const ok = repo.addKeyword(catUuid, w);
-    if (!ok) {
-      const owner = data.kws.find((k) => k.keyword === w.toLowerCase());
-      const catName = data.cats.find((c) => c.uuid === owner?.category_uuid)?.name ?? '';
-      Alert.alert(
-        t('planner.parola_gia_usata'),
-        t('planner.parola_gia_assegnata', { parola: w, categoria: catName }),
-      );
-      return;
-    }
-    setWords({ ...words, [catUuid]: '' });
-    changed();
-  }
-
+  const close = () => router.back();
+  const today = localToday();
+  const common = { pt, page, repo, today, version, changed };
   return (
-    <View style={{ flex: 1, backgroundColor: pt.page }}>
-      <View
-        style={{
-          paddingTop: Math.max(insets.top - 20, 12),
-          paddingHorizontal: 16,
-          paddingBottom: 8,
-          flexDirection: 'row',
-          alignItems: 'center',
-        }}
-      >
-        <Text style={{ ...heading, flex: 1 }}>
-          {t('planner.calendari')} · {t('planner.categorie')}
-        </Text>
-        <Pressable testID="manage-done" accessibilityRole="button" onPress={() => router.back()}>
-          <Text style={{ color: pt.accentInk, fontSize: 16, fontFamily: pt.sans }}>
-            {t('comune.fine')}
-          </Text>
-        </Pressable>
-      </View>
+    <SheetPanel
+      pt={pt}
+      bg={pt.sheet}
+      tall
+      onBackdrop={close}
+      onClose={close}
+      head={
+        <ListHead
+          pt={pt}
+          title={t(TITLE[view])}
+          onBack={view === start ? undefined : () => setView(start)}
+          backLabel={t(TITLE[start])}
+          done={t('comune.fine')}
+          onDone={close}
+        />
+      }
+    >
       <ScrollView
-        contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 60 }}
+        key={view}
+        testID={`manage-${view}`}
         keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 6, paddingBottom: 44 }}
       >
-        <Text style={heading}>{t('planner.calendari')}</Text>
-        {data.cals.map((c) => (
-          <View key={c.uuid} style={{ ...card, flexDirection: 'row', alignItems: 'center' }}>
-            <Pressable
-              hitSlop={11}
-              testID={`cal-vis-${c.uuid}`}
-              accessibilityRole="switch"
-              accessibilityLabel={c.name}
-              accessibilityState={{ checked: !!c.is_visible }}
-              onPress={() => {
-                repo.updateCalendar(c.uuid, { is_visible: !c.is_visible });
-                changed();
-              }}
-              style={{
-                width: 22,
-                height: 22,
-                borderRadius: 11,
-                borderWidth: 2,
-                borderColor: c.color ?? pt.accent,
-                backgroundColor: c.is_visible ? (c.color ?? pt.accent) : 'transparent',
-              }}
-            />
-            <Pressable
-              testID={`cal-open-${c.uuid}`}
-              accessibilityRole="button"
-              accessibilityHint={t('planner.cal_modifica')}
-              onPress={() => setCalSheet({ calendar: c })}
-              style={{
-                flex: 1,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 10,
-                minHeight: 30,
-              }}
-            >
-              <Text
-                numberOfLines={1}
-                style={{ flex: 1, color: pt.ink, fontSize: 16, fontFamily: pt.sans }}
-              >
-                {c.name}
-              </Text>
-              {c.is_default ? (
-                <Text style={{ color: pt.ink3, fontSize: 12 }}>{t('planner.pre_principale')}</Text>
-              ) : null}
-              {c.icon ? <DayIcon name={c.icon} color={c.color ?? pt.ink2} size={20} /> : null}
-              <LineIcon name="right" color={pt.ink3} size={15} />
-            </Pressable>
-          </View>
-        ))}
-        <Pressable
-          testID="cal-new"
-          accessibilityRole="button"
-          onPress={() => setCalSheet({ calendar: null })}
-          style={{ ...card, alignItems: 'center' }}
-        >
-          <Text style={{ color: pt.accentInk, fontSize: 16, fontFamily: pt.sans }}>
-            ＋ {t('planner.nuovo_calendario')}
-          </Text>
-        </Pressable>
-
-        <Text style={{ ...heading, marginTop: 10 }}>{t('planner.categorie')}</Text>
-        <Text style={{ color: pt.ink2, fontSize: 13, fontFamily: pt.sans }}>
-          {t('planner.parole_che_assegnano_questa_categoria')}
-        </Text>
-        {data.cats.map((c) => {
-          const mine = data.kws.filter((k) => k.category_uuid === c.uuid);
-          return (
-            <View key={c.uuid} style={card}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <Pressable
-                  hitSlop={11}
-                  testID={`cat-vis-${c.uuid}`}
-                  accessibilityRole="switch"
-                  accessibilityState={{ checked: !c.is_hidden }}
-                  onPress={() => {
-                    repo.updateCategory(c.uuid, { is_hidden: !c.is_hidden });
-                    changed();
-                  }}
-                  style={{
-                    width: 22,
-                    height: 22,
-                    borderRadius: 11,
-                    borderWidth: 2,
-                    borderColor: c.color,
-                    backgroundColor: c.is_hidden ? 'transparent' : c.color,
-                  }}
-                />
-                <TextInput
-                  testID={`cat-name-${c.uuid}`}
-                  defaultValue={c.name}
-                  style={input}
-                  onEndEditing={(e) => {
-                    const n = e.nativeEvent.text.trim();
-                    if (n && n !== c.name) {
-                      repo.updateCategory(c.uuid, { name: n });
-                      changed();
-                    }
-                  }}
-                />
-                <Pressable
-                  testID={`cat-del-${c.uuid}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('planner.elimina')}
-                  onPress={() =>
-                    Alert.alert(c.name, undefined, [
-                      { text: t('comune.annulla'), style: 'cancel' },
-                      {
-                        text: t('planner.elimina'),
-                        style: 'destructive',
-                        onPress: () => {
-                          repo.removeCategory(c.uuid);
-                          changed();
-                        },
-                      },
-                    ])
-                  }
-                >
-                  <Text style={{ color: '#B4645F', fontSize: 14 }}>{t('planner.elimina')}</Text>
-                </Pressable>
-              </View>
-              {swatches(
-                c.color,
-                (col) => repo.updateCategory(c.uuid, { color: col }),
-                `cat-color-${c.uuid}`,
-              )}
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                {mine.length ? (
-                  mine.map((k) => (
-                    <Pressable
-                      key={k.uuid}
-                      testID={`kw-${k.uuid}`}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${k.keyword} – ${t('planner.elimina')}`}
-                      onPress={() => {
-                        repo.removeKeyword(k.uuid);
-                        changed();
-                      }}
-                      style={{
-                        paddingHorizontal: 10,
-                        paddingVertical: 4,
-                        borderRadius: 999,
-                        backgroundColor: pt.accentSoft,
-                      }}
-                    >
-                      <Text style={{ color: pt.accentInk, fontSize: 13 }}>{k.keyword} ×</Text>
-                    </Pressable>
-                  ))
-                ) : (
-                  <Text style={{ color: pt.ink3, fontSize: 13 }}>
-                    {t('planner.nessuna_parola_l')}
-                  </Text>
-                )}
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <TextInput
-                  testID={`kw-new-${c.uuid}`}
-                  value={words[c.uuid] ?? ''}
-                  onChangeText={(v) => setWords({ ...words, [c.uuid]: v })}
-                  onSubmitEditing={() => addWord(c.uuid)}
-                  placeholder={t('planner.parole_separate_da_virgola')}
-                  placeholderTextColor={pt.ink3}
-                  style={input}
-                />
-                <Pressable
-                  testID={`kw-add-${c.uuid}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('comune.aggiungi')}
-                  onPress={() => addWord(c.uuid)}
-                >
-                  <Text style={{ color: pt.accentInk, fontSize: 22 }}>＋</Text>
-                </Pressable>
-              </View>
-            </View>
-          );
-        })}
-        <View style={{ ...card, flexDirection: 'row', alignItems: 'center' }}>
-          <TextInput
-            testID="cat-new"
-            value={newCat}
-            onChangeText={setNewCat}
-            placeholder={t('planner.nuova_categoria')}
-            placeholderTextColor={pt.ink3}
-            style={input}
+        {view === 'calendars' ? (
+          <CalendarsView
+            {...common}
+            links={[
+              {
+                icon: 'tag',
+                label: t('planner.categorie'),
+                testID: 'manage-to-categories',
+                onPress: () => setView('categories'),
+              },
+              {
+                icon: 'people',
+                label: t('planner.persone_e_luoghi'),
+                testID: 'manage-to-people',
+                onPress: () => setView('people'),
+              },
+            ]}
           />
-          <Pressable
-            testID="cat-add"
-            accessibilityRole="button"
-            accessibilityLabel={t('comune.aggiungi')}
-            onPress={() => {
-              const n = newCat.trim();
-              if (!n) return;
-              repo.addCategory(n, SWATCHES[data.cats.length % SWATCHES.length]!);
-              setNewCat('');
-              changed();
-            }}
-          >
-            <Text style={{ color: pt.accentInk, fontSize: 22 }}>＋</Text>
-          </Pressable>
-        </View>
-        {book ? (
-          <BookSections
-            book={book}
-            contacts={data.contacts}
-            places={data.places}
-            search={account}
-            lang={i18n.language}
-            look={{ pt, card, input, heading }}
-            changed={changed}
-          />
+        ) : view === 'categories' ? (
+          <CategoriesView {...common} />
+        ) : book ? (
+          <PeopleView {...common} book={book} search={account} lang={i18n.language} />
         ) : null}
       </ScrollView>
-      {calSheet ? (
-        <CalendarSheet
-          pt={pt}
-          repo={repo}
-          calendar={calSheet.calendar}
-          onClose={() => setCalSheet(null)}
-          onSaved={() => {
-            setCalSheet(null);
-            changed();
-          }}
-        />
-      ) : null}
-    </View>
+    </SheetPanel>
   );
 }

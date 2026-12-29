@@ -5,10 +5,12 @@ import { useTranslation } from 'react-i18next';
 import { mix } from '@/features/buy/buyTheme';
 import { Text } from '@/ui/CappedText';
 
-import { DayIcon, dayEdge, dayFill, markInk, MonthMark, RoundIcon } from './DateMarks';
+import { DayIcon, dayEdge, dayFill, LookCell, markInk, MonthMark, RoundIcon } from './DateMarks';
+import { ColorRow } from './ColorRow';
 import { EVENT_COLORS } from './eventColors';
 import {
   CALENDAR_LOOKS,
+  calendarColor,
   styleFromName,
   type CalendarLook,
   type CalendarStyle,
@@ -64,7 +66,7 @@ export function CalendarSheet(p: {
   // senza un colore suo il calendario ha quello dell'app: finché non se ne sceglie uno resta così
   const [startColor] = useState(() =>
     longHex(
-      calendar ? (calendar.color ?? page.accent) : null,
+      calendar ? calendarColor(calendar, page.accent) : null,
       EVENT_COLORS[p.repo.calendars().length % EVENT_COLORS.length]!.hex,
     ),
   );
@@ -219,27 +221,7 @@ export function CalendarSheet(p: {
         </Field>
 
         <Field pt={pt} gap={20} label={t('planner.colore')} labelColor={pt.label}>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, rowGap: 14 }}>
-            {EVENT_COLORS.map((c) => (
-              <Pressable
-                key={c.hex}
-                testID={`calsheet-color-${c.hex}`}
-                accessibilityRole="radio"
-                accessibilityLabel={t(c.key)}
-                accessibilityState={{ selected: c.hex === color }}
-                hitSlop={6}
-                onPress={() => setColor(c.hex)}
-                style={{
-                  width: 30,
-                  height: 30,
-                  borderRadius: 15,
-                  backgroundColor: c.hex,
-                  boxShadow:
-                    c.hex === color ? `0 0 0 2.5px ${pt.sheet}, 0 0 0 4.5px ${pt.ink}` : undefined,
-                }}
-              />
-            ))}
-          </View>
+          <ColorRow pt={pt} edge={pt.sheet} value={color} onChange={setColor} />
         </Field>
 
         <Field pt={pt} gap={20} label={t('planner.cal_aspetto')} labelColor={pt.label}>
@@ -363,7 +345,6 @@ function LookCard(p: {
   onPress: () => void;
 }) {
   const { pt, page, look, color } = p;
-  const full = look === 'day';
   const icon = look === 'plain' ? null : look === 'day' ? p.icon : FIRST_ICON[look];
   return (
     <Pressable
@@ -383,20 +364,7 @@ function LookCard(p: {
         backgroundColor: p.on ? pt.fillOn : pt.fill,
       }}
     >
-      <View
-        style={{
-          width: 56,
-          height: 58,
-          borderRadius: 11,
-          paddingHorizontal: 3,
-          justifyContent: 'center',
-          backgroundColor: full ? dayFill(page, color) : page.card,
-          borderWidth: full ? 1 : 0.5,
-          borderColor: full ? dayEdge(page, color) : page.hair2,
-        }}
-      >
-        <MonthMark pt={page} title="Abc" look={{ look, icon, color }} />
-      </View>
+      <LookCell pt={page} look={look} icon={icon} color={color} />
       <Text
         numberOfLines={1}
         adjustsFontSizeToFit

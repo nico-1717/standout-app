@@ -23,20 +23,33 @@ jest.mock('expo-router', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-jest.mock('@/core/app/AppProvider', () => ({
-  useApp: () => ({
-    services: mockServices,
-    version: 0,
-    changed: jest.fn(),
-    account: mockAccount,
-    uiStyle: 'standard',
-    plannerSettings: {
-      ...jest.requireActual('@/features/planner/settings').DEFAULT_PLANNER_SETTINGS,
-      first_week_start: null,
-      first_week_number: 1,
-    },
-  }),
-}));
+jest.mock('@/core/app/AppProvider', () => {
+  const React = jest.requireActual<typeof import('react')>('react');
+  // come nell'app: dopo una modifica tutte le schermate rileggono
+  let version = 0;
+  const all = new Set<() => void>();
+  const changed = () => {
+    version += 1;
+    all.forEach((f) => f());
+  };
+  return {
+    useApp: () => ({
+      services: mockServices,
+      version: React.useSyncExternalStore(
+        (f) => (all.add(f), () => void all.delete(f)),
+        () => version,
+      ),
+      changed,
+      account: mockAccount,
+      uiStyle: 'standard',
+      plannerSettings: {
+        ...jest.requireActual('@/features/planner/settings').DEFAULT_PLANNER_SETTINGS,
+        first_week_start: null,
+        first_week_number: 1,
+      },
+    }),
+  };
+});
 
 const DUOMO = {
   name: 'Duomo di Milano',
@@ -193,42 +206,45 @@ describe('place search in the event sheet', () => {
   });
 });
 
-describe('saved places page', () => {
-  test('search an address, pick it: the saved place keeps the name, coordinates and shows a map', async () => {
-    const { book } = setup();
+describe('saved places', () => {
+  const newPlace = async () => {
     await wrap(<PlannerManage />);
-    await fireEvent.changeText(screen.getByTestId('place-new-address'), 'duomo');
+    await fireEvent.press(screen.getByTestId('manage-to-people'));
+    await fireEvent.press(screen.getByTestId('place-new'));
+    await fireEvent.changeText(screen.getByTestId('place-address'), 'duomo');
     await flush(SEARCH_DELAY_MS + 50);
     await fireEvent.press(screen.getByTestId('place-hit-0'));
     await flush();
-    expect(screen.getByTestId('place-new-address').props.value).toBe(DUOMO.full);
-    expect(screen.getByTestId('place-new-label').props.value).toBe('Duomo di Milano'); // il nome si propone
+  };
+
+  test('search an address, pick it: the saved place keeps the name, coordinates and shows a map', async () => {
+    const { book } = setup();
+    await newPlace();
+    expect(screen.getByTestId('place-address').props.value).toBe(DUOMO.full);
+    expect(screen.getByTestId('place-name').props.value).toBe('Duomo di Milano'); // il nome si propone
     expect(screen.getByTestId('place-map')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('place-add'));
-    expect(book.places()[0]).toMatchObject({
+    await fireEvent.press(screen.getByTestId('place-save'));
+    const saved = book.places()[0]!;
+    expect(saved).toMatchObject({
       label: 'Duomo di Milano',
       address: DUOMO.full,
       place_lat: 45.464,
       place_lon: 9.19,
       place_ref: 'g-duomo',
     });
-    expect(screen.queryByTestId('place-status')).toBeNull(); // il modulo si svuota
-    await wrap(<PlannerManage />); // la pagina rilegge: il luogo salvato ha la sua mappa
-    expect(screen.getAllByTestId(`place-onmap-${book.places()[0]!.uuid}`).length).toBeGreaterThan(
-      0,
-    );
+    // riaprendolo c'è la sua mappa, e salvando senza toccare niente il punto resta
+    await fireEvent.press(screen.getByTestId(`place-${saved.uuid}`));
+    expect(screen.getByTestId('place-map')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('place-save'));
+    expect(book.places()[0]).toMatchObject({ place_lat: 45.464, place_ref: 'g-duomo' });
   });
 
   test('typing by hand after a pick drops the coordinates', async () => {
     const { book } = setup();
-    await wrap(<PlannerManage />);
-    await fireEvent.changeText(screen.getByTestId('place-new-address'), 'duomo');
-    await flush(SEARCH_DELAY_MS + 50);
-    await fireEvent.press(screen.getByTestId('place-hit-0'));
-    await flush();
-    await fireEvent.changeText(screen.getByTestId('place-new-address'), 'Via Roma 1');
-    await fireEvent.changeText(screen.getByTestId('place-new-label'), 'Gym');
-    await fireEvent.press(screen.getByTestId('place-add'));
+    await newPlace();
+    await fireEvent.changeText(screen.getByTestId('place-address'), 'Via Roma 1');
+    await fireEvent.changeText(screen.getByTestId('place-name'), 'Gym');
+    await fireEvent.press(screen.getByTestId('place-save'));
     expect(book.places()[0]).toMatchObject({ label: 'Gym', place_lat: null, place_ref: null });
   });
 });

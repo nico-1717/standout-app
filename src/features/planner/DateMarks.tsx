@@ -5,7 +5,7 @@ import Svg, { Path } from 'react-native-svg';
 import { mix } from '@/features/buy/buyTheme';
 import { Text } from '@/ui/CappedText';
 
-import type { DayIconName, EventLook } from './looks';
+import type { CalendarLook, DayIconName, EventLook } from './looks';
 import type { PlannerTheme } from './plannerTheme';
 
 /** Disegni pieni, di un colore solo, 24×24. */
@@ -292,6 +292,35 @@ export function BandMark(p: { pt: PlannerTheme; title: string; note?: string; lo
         {title}
       </Text>
       {note}
+    </View>
+  );
+}
+
+/** La casella di un giorno con dentro un evento di quel calendario: com'è nel mese, in piccolo. */
+export function LookCell(p: {
+  pt: PlannerTheme;
+  look: CalendarLook;
+  icon: DayIconName | null;
+  color: string;
+  size?: number;
+}) {
+  const { pt, color } = p;
+  const s = p.size ?? 56;
+  const full = p.look === 'day';
+  return (
+    <View
+      style={{
+        width: s,
+        height: s,
+        borderRadius: s * 0.2,
+        paddingHorizontal: 3,
+        justifyContent: 'center',
+        backgroundColor: full ? dayFill(pt, color) : pt.card,
+        borderWidth: full ? 1 : 0.5,
+        borderColor: full ? dayEdge(pt, color) : pt.hair2,
+      }}
+    >
+      <MonthMark pt={pt} title="Abc" look={{ look: p.look, icon: p.icon, color }} />
     </View>
   );
 }

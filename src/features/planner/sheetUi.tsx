@@ -215,11 +215,14 @@ export function Toggle({
   on,
   onChange,
   testID,
+  color,
 }: {
   pt: PlannerTheme;
   on: boolean;
   onChange: (v: boolean) => void;
   testID: string;
+  /** acceso, il suo colore (di solito quello dell'app) */
+  color?: string;
 }) {
   const off =
     pt.style === 'paper' ? (pt.dark ? '#332E26' : '#EAE4DA') : pt.dark ? '#39393D' : '#E5E5EA';
@@ -233,7 +236,7 @@ export function Toggle({
         width: 44,
         height: 26,
         borderRadius: 13,
-        backgroundColor: on ? pt.accent : off,
+        backgroundColor: on ? (color ?? pt.accent) : off,
         justifyContent: 'center',
       }}
     >
@@ -245,7 +248,7 @@ export function Toggle({
           width: 20,
           height: 20,
           borderRadius: 10,
-          backgroundColor: pt.card,
+          backgroundColor: color ? '#FFFFFF' : pt.card,
           boxShadow: '0 1px 3px rgba(0,0,0,.22)',
           transform: [{ translateX: on ? 18 : 0 }],
         }}
@@ -405,6 +408,12 @@ const ICONS = {
   lines: 'M4 6h16M4 12h10M4 18h13',
   tag: 'M4 5.5A1.5 1.5 0 015.5 4h6L20 12.5 12.5 20 4 11.5zM8.5 8.5h.01',
   check: 'M5 12.5l4.5 4.5L19 7.5',
+  plus: 'M12 5v14M5 12h14',
+  people:
+    'M9 11.5a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM2.5 20c.3-3.5 3-5.5 6.5-5.5s6.2 2 6.5 5.5M16 5a3.5 3.5 0 010 6.3M18 15c2 .7 3.3 2.4 3.5 5',
+  eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.500 2.5 12 2.5 12zM12 15a3 3 0 100-6 3 3 0 000 6z',
+  pen: 'M4 20l1-4.5L16 4.5l3.5 3.5L8.500 19zM14 6.500L17.500 10',
+  next: 'M4 12h15M13 6l6 6-6 6',
   goto: 'M6.4 5h11.2A2.4 2.4 0 0120 7.4v10.2a2.4 2.4 0 01-2.4 2.4H6.4A2.4 2.4 0 014 17.6V7.4A2.4 2.4 0 016.4 5zM4 10h16M9 15h6M13 13l2 2-2 2',
   calendar:
     'M6.4 5h11.2A2.4 2.4 0 0120 7.4v10.2a2.4 2.4 0 01-2.4 2.4H6.4A2.4 2.4 0 014 17.6V7.4A2.4 2.4 0 016.4 5zM4 10h16M9 5V3M15 5V3',
@@ -788,6 +797,87 @@ export function TxtBtn({
         }}
       >
         {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+/** La testata di un foglio di elenchi: indietro (se si è arrivati da un altro), il nome in maiuscoletto, «Fine». */
+export function ListHead(p: {
+  pt: PlannerTheme;
+  title: string;
+  onBack?: () => void;
+  backLabel?: string;
+  done: string;
+  onDone: () => void;
+}) {
+  const { pt } = p;
+  return (
+    <>
+      <View style={{ width: 70, alignItems: 'flex-start' }}>
+        {p.onBack ? (
+          <Pressable
+            testID="manage-back"
+            accessibilityRole="button"
+            accessibilityLabel={p.backLabel}
+            hitSlop={12}
+            onPress={p.onBack}
+            style={{ transform: [{ rotate: '90deg' }] }}
+          >
+            <SheetGlyph name="chevron" color={pt.ink} size={22} stroke={2.2} />
+          </Pressable>
+        ) : null}
+      </View>
+      <Text
+        numberOfLines={1}
+        style={{
+          flexShrink: 1,
+          color: pt.ink2,
+          fontSize: 10.5,
+          fontWeight: '500',
+          letterSpacing: 2,
+          textTransform: 'uppercase',
+          fontFamily: pt.sans,
+        }}
+      >
+        {p.title}
+      </Text>
+      <View style={{ width: 70, alignItems: 'flex-end' }}>
+        <TxtBtn pt={pt} strong testID="manage-done" label={p.done} onPress={p.onDone} />
+      </View>
+    </>
+  );
+}
+
+/** Il tasto largo «＋ nuovo…» in fondo a un elenco. */
+export function AddButton(p: {
+  pt: PlannerTheme;
+  label: string;
+  testID: string;
+  onPress: () => void;
+}) {
+  const { pt } = p;
+  return (
+    <Pressable
+      testID={p.testID}
+      accessibilityRole="button"
+      onPress={p.onPress}
+      style={({ pressed }) => ({
+        height: 50,
+        borderRadius: 20,
+        flexDirection: 'row',
+        gap: 9,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: pt.fill,
+        borderWidth: 0.5,
+        borderColor: pt.hair,
+        transform: [{ scale: pressed ? 0.98 : 1 }],
+      })}
+    >
+      <SheetGlyph name="plus" color={pt.accentInk} size={18} stroke={2.2} />
+      <Text style={{ color: pt.accentInk, fontSize: 15.5, fontWeight: '600', fontFamily: pt.sans }}>
+        {p.label}
       </Text>
     </Pressable>
   );

@@ -9,16 +9,13 @@ import { upsertRow } from '@/core/sync/rows';
 import { ThemeProvider } from '@/core/theme/ThemeProvider';
 import { BookRepo } from '@/features/planner/book';
 import { PlannerRepo } from '@/features/planner/repo';
+import { addDaysIso } from '@/features/planner/dates';
 import { localToday } from '@/features/tasks/groups';
 
 import PlannerManage from '../planner-manage';
 import PlannerScreen from '../(tabs)/planner';
 
 let mockServices: unknown;
-let mockVersion = 0;
-const mockChanged = jest.fn(() => {
-  mockVersion += 1;
-});
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), setParams: jest.fn() }),
@@ -27,25 +24,36 @@ jest.mock('expo-router', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-jest.mock('@/core/app/AppProvider', () => ({
-  useApp: () => ({
-    services: mockServices,
-    version: mockVersion,
-    changed: mockChanged,
-    uiStyle: 'standard',
-    plannerSettings: {
-      ...jest.requireActual('@/features/planner/settings').DEFAULT_PLANNER_SETTINGS,
-      first_week_start: null,
-      first_week_number: 1,
-    },
-  }),
-}));
+jest.mock('@/core/app/AppProvider', () => {
+  const React = jest.requireActual<typeof import('react')>('react');
+  // come nell'app: dopo una modifica tutte le schermate rileggono
+  let version = 0;
+  const all = new Set<() => void>();
+  const changed = () => {
+    version += 1;
+    all.forEach((f) => f());
+  };
+  return {
+    useApp: () => ({
+      services: mockServices,
+      version: React.useSyncExternalStore(
+        (f) => (all.add(f), () => void all.delete(f)),
+        () => version,
+      ),
+      changed,
+      uiStyle: 'standard',
+      plannerSettings: {
+        ...jest.requireActual('@/features/planner/settings').DEFAULT_PLANNER_SETTINGS,
+        first_week_start: null,
+        first_week_number: 1,
+      },
+    }),
+  };
+});
 
 const TODAY = localToday();
 
 function setup() {
-  mockVersion = 0;
-  mockChanged.mockClear();
   const db = memoryDb();
   migrate(db);
   setState(db, 'planner_section', 'planner');
@@ -170,71 +178,82 @@ describe('Event sheet: guests and saved places', () => {
   });
 });
 
-describe('Address book and saved places page', () => {
+describe('People and places', () => {
   beforeEach(() => jest.restoreAllMocks());
-
-  test('contacts: add, refuse bad and repeated addresses, edit, delete', async () => {
-    const { book } = setup();
+  const open = async () => {
     await wrap(<PlannerManage />);
-    expect(screen.getByTestId('contacts-empty')).toBeTruthy();
-    await fireEvent.changeText(screen.getByTestId('contact-new-email'), 'nope');
-    await fireEvent.press(screen.getByTestId('contact-add'));
-    expect(screen.getByTestId('contact-new-error')).toBeTruthy();
-    await fireEvent.changeText(screen.getByTestId('contact-new-name'), 'Anna');
-    await fireEvent.changeText(screen.getByTestId('contact-new-email'), 'Anna@Example.com');
-    await fireEvent.press(screen.getByTestId('contact-add'));
-    expect(book.contacts().map((c) => [c.name, c.email])).toEqual([['Anna', 'anna@example.com']]);
-    await fireEvent.changeText(screen.getByTestId('contact-new-email'), 'anna@example.com');
-    await fireEvent.press(screen.getByTestId('contact-add'));
-    expect(screen.getByTestId('contact-new-error')).toBeTruthy();
-    expect(book.contacts()).toHaveLength(1);
-
-    await wrap(<PlannerManage />);
-    const id = book.contacts()[0]!.uuid;
-    await fireEvent(screen.getAllByTestId(`contact-name-${id}`)[0]!, 'endEditing', {
-      nativeEvent: { text: 'Anna Rossi' },
-    });
-    expect(book.contacts()[0]!.name).toBe('Anna Rossi');
-    await fireEvent(screen.getAllByTestId(`contact-email-${id}`)[0]!, 'endEditing', {
-      nativeEvent: { text: 'bad' },
-    });
-    expect(screen.getAllByTestId(`contact-error-${id}`).length).toBeGreaterThan(0);
-    expect(book.contacts()[0]!.email).toBe('anna@example.com');
-
+    await fireEvent.press(screen.getByTestId('manage-to-people'));
+  };
+  const erase = () =>
     jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
       buttons?.find((b) => b.style === 'destructive')?.onPress?.();
     });
-    await fireEvent.press(screen.getAllByTestId(`contact-del-${id}`)[0]!);
+
+  test('people: add, refuse bad and repeated addresses, edit, delete', async () => {
+    const { book } = setup();
+    await open();
+    expect(screen.getByTestId('contacts-empty')).toBeTruthy();
+    const add = async (name: string, email: string) => {
+      await fireEvent.press(screen.getByTestId('person-new'));
+      await fireEvent.changeText(screen.getByTestId('person-name'), name);
+      await fireEvent.changeText(screen.getByTestId('person-email'), email);
+      await fireEvent.press(screen.getByTestId('person-save'));
+    };
+    await add('Anna', 'nope');
+    expect(screen.getByTestId('person-error')).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId('person-email'), 'Anna@Example.com');
+    await fireEvent.press(screen.getByTestId('person-save'));
+    expect(book.contacts().map((c) => [c.name, c.email])).toEqual([['Anna', 'anna@example.com']]);
+    await add('Again', 'anna@example.com');
+    expect(screen.getByTestId('person-error')).toBeTruthy();
+    expect(book.contacts()).toHaveLength(1);
+    await fireEvent.press(screen.getByTestId('person-cancel'));
+
+    await fireEvent.press(screen.getByTestId('person-edit'));
+    await fireEvent.changeText(screen.getByTestId('person-name'), 'Anna Rossi');
+    await fireEvent.press(screen.getByTestId('person-save'));
+    expect(book.contacts()[0]!.name).toBe('Anna Rossi');
+    erase();
+    await fireEvent.press(screen.getByTestId('person-edit'));
+    await fireEvent.press(screen.getByTestId('person-delete'));
     expect(book.contacts()).toEqual([]);
+  });
+
+  test('a person shows the birthday and the next time you meet', async () => {
+    const { planner, book } = setup();
+    const soon = addDaysIso(TODAY, 1);
+    book.addContact('sara@mail.com', 'Sara');
+    planner.create({ title: "Sara's birthday", date: soon, allDay: true });
+    const dinner = planner.create({ title: 'Dinner', date: soon, start: '20:30', end: '22:00' });
+    book.setGuests(dinner, [{ email: 'sara@mail.com', name: 'Sara' }]);
+    await open();
+    expect(screen.getByTestId('person-card')).toHaveTextContent(/Birthdaytomorrow.*tomorrow 20:30/);
   });
 
   test('places: add, edit address and words, delete', async () => {
     const { book } = setup();
-    await wrap(<PlannerManage />);
+    await open();
     expect(screen.getByTestId('places-empty')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('place-add')); // senza nome: niente
+    await fireEvent.press(screen.getByTestId('place-new'));
+    await fireEvent.press(screen.getByTestId('place-save')); // senza nome: niente
     expect(book.places()).toEqual([]);
-    await fireEvent.changeText(screen.getByTestId('place-new-label'), 'Gym');
-    await fireEvent.changeText(screen.getByTestId('place-new-address'), 'Via Roma 1');
-    await fireEvent.press(screen.getByTestId('place-add'));
+    await fireEvent.changeText(screen.getByTestId('place-name'), 'Gym');
+    await fireEvent.changeText(screen.getByTestId('place-address'), 'Via Roma 1');
+    await fireEvent.press(screen.getByTestId('place-save'));
     expect(book.places().map((p) => [p.label, p.address])).toEqual([['Gym', 'Via Roma 1']]);
 
-    await wrap(<PlannerManage />);
     const id = book.places()[0]!.uuid;
-    await fireEvent(screen.getAllByTestId(`place-address-${id}`)[0]!, 'endEditing', {
-      nativeEvent: { text: 'Via Milano 2' },
-    });
-    await fireEvent(screen.getAllByTestId(`place-words-${id}`)[0]!, 'endEditing', {
-      nativeEvent: { text: 'Palestra, Allenamento' },
-    });
+    await fireEvent.press(screen.getByTestId(`place-${id}`));
+    await fireEvent.changeText(screen.getByTestId('place-address'), 'Via Milano 2');
+    await fireEvent.changeText(screen.getByTestId('place-words'), 'Palestra, Allenamento');
+    await fireEvent.press(screen.getByTestId('place-save'));
     expect(book.places()[0]).toMatchObject({
       address: 'Via Milano 2',
       keywords: 'palestra, allenamento',
     });
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
-      buttons?.find((b) => b.style === 'destructive')?.onPress?.();
-    });
-    await fireEvent.press(screen.getAllByTestId(`place-del-${id}`)[0]!);
+    erase();
+    await fireEvent.press(screen.getByTestId(`place-${id}`));
+    await fireEvent.press(screen.getByTestId('place-delete'));
     expect(book.places()).toEqual([]);
   });
 });

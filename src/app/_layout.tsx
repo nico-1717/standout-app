@@ -56,7 +56,10 @@ function Shell() {
             options={{ presentation: 'transparentModal', animation: 'fade' }}
           />
           <Stack.Screen name="sync" options={{ presentation: 'modal' }} />
-          <Stack.Screen name="planner-manage" options={{ presentation: 'modal' }} />
+          <Stack.Screen
+            name="planner-manage"
+            options={{ presentation: 'transparentModal', animation: 'none' }}
+          />
           <Stack.Screen name="planner-routines" options={{ presentation: 'modal' }} />
           <Stack.Screen
             name="planner-settings"

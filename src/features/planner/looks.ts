@@ -59,6 +59,12 @@ const NAMED: [RegExp, DayIconName][] = [
 /** I colori di chi non ne ha uno suo. */
 const OWN_COLOR: Partial<Record<CalendarLook, string>> = { day: '#30D158', birthday: '#FF8AC0' };
 
+/** Il colore di un calendario: il suo, quello del suo aspetto (le feste verdi, i compleanni rosa), o quello dell'app. */
+export const calendarColor = (
+  c: { color: string | null; look?: CalendarLook },
+  accent: string,
+): string => c.color ?? OWN_COLOR[c.look ?? 'plain'] ?? accent;
+
 const allDay = (ev: EventView) => ev.allDay || ev.multiday;
 
 export function eventLook(
@@ -73,10 +79,20 @@ export function eventLook(
   return { ...style, color };
 }
 
+/** Un compleanno, in qualunque calendario stia: lo dice il titolo (o il calendario, che ha solo quelli). */
+export const isBirthday = (ev: { title: string; allDay: boolean; multiday: boolean }) =>
+  (ev.allDay || ev.multiday) && BIRTHDAY.test(ev.title);
+
+/** La data importante di un progetto: una consegna, un esame. */
+export const isProjectDate = (ev: {
+  projectUuid: string | null;
+  importance: string;
+  type: string;
+}) => !!ev.projectUuid && ev.importance !== 'normal' && ev.type === 'event';
+
 function styleOf(ev: EventView, cal: Calendar | null): CalendarStyle {
   // la data importante di un progetto (consegna, esame) è una bandierina, come nel calendario dei progetti
-  if (ev.projectUuid && ev.importance !== 'normal' && ev.type === 'event')
-    return { look: 'flag', icon: 'flag' };
+  if (isProjectDate(ev)) return { look: 'flag', icon: 'flag' };
   const style = cal ? { look: cal.look ?? 'plain', icon: cal.icon ?? null } : null;
   // un volo alle 10 nel calendario delle vacanze è un evento con la sua ora: colora il giorno solo chi lo prende tutto
   if (style && style.look !== 'plain' && (style.look === 'flag' || allDay(ev))) {

@@ -16,7 +16,10 @@ const mockChanged = jest.fn(() => {
   mockVersion += 1;
 });
 
-jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn() }) }));
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ back: jest.fn() }),
+  useLocalSearchParams: () => ({}),
+}));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
@@ -75,11 +78,14 @@ describe('Planner calendars and categories', () => {
     await fireEvent.press(screen.getByTestId('cal-vis-cal-main'));
     expect(repo.calendars().find((c) => c.uuid === 'cal-main')!.is_visible).toBeFalsy();
 
-    await fireEvent.changeText(screen.getByTestId('cat-new'), 'Sport');
-    await fireEvent.press(screen.getByTestId('cat-add'));
-    const sport = repo.categories().find((c) => c.name === 'Sport')!;
-    await fireEvent.press(screen.getByTestId(`cat-color-${sport.uuid}-#9DB4D0`));
-    expect(repo.categories().find((c) => c.uuid === sport.uuid)!.color).toBe('#9DB4D0');
+    await fireEvent.press(screen.getByTestId('manage-to-categories'));
+    await fireEvent.press(screen.getByTestId('cat-new'));
+    await fireEvent.changeText(screen.getByTestId('catsheet-name'), 'Sport');
+    await fireEvent.press(screen.getByTestId('color-pick-#F7B267'));
+    await fireEvent.press(screen.getByTestId('catsheet-save'));
+    expect(repo.categories().map((c) => [c.name, c.color])).toEqual([['Sport', '#F7B267']]);
+    await fireEvent.press(screen.getByTestId('manage-back'));
+    expect(screen.getByTestId('cal-new')).toBeTruthy();
   });
 
   test('keywords: add, refuse a word that belongs to another category, remove', async () => {
@@ -88,15 +94,25 @@ describe('Planner calendars and categories', () => {
     const b = repo.addCategory('Study', '#9DB4D0');
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     await renderIt();
-    await fireEvent.changeText(screen.getByTestId(`kw-new-${a}`), 'Gym');
-    await fireEvent.press(screen.getByTestId(`kw-add-${a}`));
-    expect(repo.keywords().map((k) => k.keyword)).toEqual(['gym']);
-    await fireEvent.changeText(screen.getByTestId(`kw-new-${b}`), 'gym');
-    await fireEvent.press(screen.getByTestId(`kw-add-${b}`));
+    await fireEvent.press(screen.getByTestId('manage-to-categories'));
+    const open = (id: string) => fireEvent.press(screen.getByTestId(`cat-open-${id}`));
+    const type = async (w: string) => {
+      await fireEvent.changeText(screen.getByTestId('catsheet-word-new'), w);
+      await fireEvent(screen.getByTestId('catsheet-word-new'), 'submitEditing');
+    };
+    await open(a);
+    await type('Gym, Run');
+    await fireEvent.press(screen.getByTestId('catsheet-save'));
+    expect(repo.keywords().map((k) => k.keyword)).toEqual(['gym', 'run']);
+    await open(b);
+    await type('gym');
     expect(alert).toHaveBeenCalled();
-    expect(repo.keywords()).toHaveLength(1);
-    await fireEvent.press(screen.getByTestId(`kw-${repo.keywords()[0]!.uuid}`));
-    expect(repo.keywords()).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId('catsheet-save'));
+    expect(repo.keywords()).toHaveLength(2);
+    await open(a);
+    await fireEvent.press(screen.getByTestId('catsheet-word-gym'));
+    await fireEvent.press(screen.getByTestId('catsheet-save'));
+    expect(repo.keywords().map((k) => k.keyword)).toEqual(['run']);
   });
 
   test('the main calendar cannot be deleted; another one can, after confirming', async () => {
@@ -130,7 +146,7 @@ describe('Planner calendars and categories', () => {
     const lab = await add('Lab', async () => {
       await fireEvent.press(screen.getByTestId('calsheet-look-day'));
       await fireEvent.press(screen.getByTestId('calsheet-icon-plane'));
-      await fireEvent.press(screen.getByTestId('calsheet-color-#F7B267'));
+      await fireEvent.press(screen.getByTestId('color-pick-#F7B267'));
     });
     expect(lab).toMatchObject({ look: 'day', icon: 'plane', color: '#F7B267' });
   });
@@ -142,5 +158,30 @@ describe('Planner calendars and categories', () => {
     await fireEvent.changeText(screen.getByTestId('calsheet-name'), 'Mine');
     await fireEvent.press(screen.getByTestId('calsheet-save'));
     expect(repo.calendars()[0]).toMatchObject({ name: 'Mine', color: null });
+  });
+
+  test('a category proposes the words that come back in its titles', async () => {
+    const repo = setup();
+    const a = repo.addCategory('Sport', '#A9C3AE');
+    for (const title of ['Volleyball with Luca', 'Volleyball match'])
+      repo.create({ title, date: '2026-01-05', categoryUuid: a });
+    await renderIt();
+    await fireEvent.press(screen.getByTestId('manage-to-categories'));
+    await fireEvent.press(screen.getByTestId(`cat-open-${a}`));
+    await fireEvent.press(screen.getByTestId('catsheet-idea-volleyball'));
+    expect(screen.getByText('Volleyball tomorrow 15')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('catsheet-save'));
+    expect(repo.keywords().map((k) => k.keyword)).toEqual(['volleyball']);
+  });
+
+  test('the dates of the projects can be taken off the calendar, not off the planner', async () => {
+    const repo = setup();
+    const day = '2030-01-05';
+    repo.create({ title: 'Exam', date: day, projectUuid: 'p1', importance: 'high' });
+    expect(repo.visibleEventsInRange(day, day, 'calendar')).toHaveLength(1);
+    await renderIt();
+    await fireEvent.press(screen.getByTestId('cal-vis-projects'));
+    expect(repo.visibleEventsInRange(day, day, 'calendar')).toHaveLength(0);
+    expect(repo.visibleEventsInRange(day, day)).toHaveLength(1);
   });
 });
