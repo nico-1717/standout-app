@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<testsuites>
+  <testsuite name="Test Suite" device="iPhone 17 Pro - iOS 26.2 - E532DC3C-15C7-4959-93EC-4FB8FC0D4585" tests="1" failures="0" time="226.7" timestamp="2026-12-29T09:38:30">
+    <testcase id="What is being written is never under the keyboard" name="What is being written is never under the keyboard" classname="What is being written is never under the keyboard" file=".maestro/63-keyboard.yaml" time="226.627" timestamp="2026-12-29T09:38:30" status="SUCCESS"/>
+  </testsuite>
+</testsuites>

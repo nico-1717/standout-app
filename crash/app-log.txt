@@ -1,0 +1,400 @@
+	Outbound unidirectional/bidirectional streams: 0/0
+	DATA_BLOCKED frames sent/received: 0/0
+	STREAM_DATA_BLOCKED frames sent/received: 0/0
+2026-12-29 09:42:19.141 Df Standout[83731:3479d] [com.apple.network:quic] quic_frame_write_CONNECTION_CLOSE [C11.1.1.7:2] [-fe6d1b71551e3163] sending CONNECTION_CLOSE, code 0x12e, type CRYPTO, reason TLS alert error
+2026-12-29 09:42:19.141 Df Standout[83731:3479d] [com.apple.network:connection] [C18 4C26D7B4-7A09-47CC-B541-DE7567954840 IPv4#0ec8c80b:443 quic-connection, url: https://clients3.google.com/generate_204, tls, definite, attribution: developer] cancel
+2026-12-29 09:42:19.141 E  Standout[83731:3479d] [com.apple.network:connection] nw_connection_copy_protocol_metadata_internal_block_invoke [C18] Client called nw_connection_copy_protocol_metadata_internal on unconnected nw_connection
+2026-12-29 09:42:19.141 E  Standout[83731:3479d] [com.apple.network:connection] nw_connection_copy_protocol_metadata_internal_block_invoke [C18] Client called nw_connection_copy_protocol_metadata_internal on unconnected nw_connection
+2026-12-29 09:42:19.142 E  Standout[83731:3479d] [com.apple.network:connection] nw_connection_copy_connected_local_endpoint_block_invoke [C18] Client called nw_connection_copy_connected_local_endpoint on unconnected nw_connection
+2026-12-29 09:42:19.142 E  Standout[83731:3479d] [com.apple.network:connection] nw_connection_copy_connected_remote_endpoint_block_invoke [C18] Client called nw_connection_copy_connected_remote_endpoint on unconnected nw_connection
+2026-12-29 09:42:19.142 Df Standout[83731:3479d] [com.apple.network:connection] [C18 4C26D7B4-7A09-47CC-B541-DE7567954840 IPv4#0ec8c80b:443 quic-connection, url: https://clients3.google.com/generate_204, tls, definite, attribution: developer] cancelled
+	[C18 92E76798-D69C-4766-B050-0B5BE966040B <NULL><-><NULL>]
+	Connected Path: (null)
+	Duration: 14.337s, QUIC @0.000s took 0.000s,  took 4294967.295s
+2026-12-29 09:42:19.142 Df Standout[83731:3479d] [com.apple.network:connection] nw_connection_report_state_with_handler_on_nw_queue [C18] reporting state cancelled
+2026-12-29 09:42:19.142 Df Standout[83731:3479d] [com.apple.network:boringssl] nw_protocol_boringssl_error(2283) [C18:1][0x123feb6e0] Lower protocol stack error post TLS handshake. [53: Software caused connection abort]
+2026-12-29 09:42:19.142 Df Standout[83731:3479d] [com.apple.network:boringssl] nw_protocol_boringssl_error(2301) [C18:1][0x123feb6e0] Propagating error up the stack
+2026-12-29 09:42:19.143 Df Standout[83731:3479d] [com.apple.network:boringssl] nw_protocol_boringssl_error(2283) [C18:1][0x123feb6e0] Lower protocol stack error post TLS handshake. [53: Software caused connection abort]
+2026-12-29 09:42:19.143 Df Standout[83731:3479d] [com.apple.network:boringssl] nw_protocol_boringssl_error(2301) [C18:1][0x123feb6e0] Propagating error up the stack
+2026-12-29 09:42:19.143 Df Standout[83731:3479d] [com.apple.network:quic] quic_conn_log_summary [C11.1.1.7:2] [-fe6d1b71551e3163] 
+	Connection attempts: 1, RETRY received: no, PTOs: 1
+	Early data: no, Keep-alives sent/acknowledged: 0/0, ECN state: handshake validation succeeded, L4S: disabled
+	RTT: base 3 ms, network 4 ms, latest 4 ms, minimum 3 ms, smoothed 3 ms (variance 1 ms)
+	Path MTU: 1280, minimum MSS: 1200
+	Migration events: 0, paths validated: 0
+	Inbound unidirectional/bidirectional streams: 0/0
+	Outbound unidirectional/bidirectional streams: 0/0
+	DATA_BLOCKED frames sent/received: 0/0
+	STREAM_DATA_BLOCKED frames sent/received: 0/0
+2026-12-29 09:42:19.143 Df Standout[83731:3479d] [com.apple.network:quic] quic_frame_write_CONNECTION_CLOSE [C11.1.1.8:2] [-e09f1edc2ca10ce7] sending CONNECTION_CLOSE, code 0x12e, type CRYPTO, reason TLS alert error
+2026-12-29 09:42:19.143 Df Standout[83731:3479d] [com.apple.network:connection] [C19 12596CC5-A662-4809-9460-2F3CA7C0A975 IPv4#20525d20:443 quic-connection, url: https://clients3.google.com/generate_204, tls, definite, attribution: developer] cancel
+2026-12-29 09:42:19.144 E  Standout[83731:3479d] [com.apple.network:connection] nw_connection_copy_protocol_metadata_internal_block_invoke [C19] Client called nw_connection_copy_protocol_metadata_internal on unconnected nw_connection
+2026-12-29 09:42:19.144 E  Standout[83731:3479d] [com.apple.network:connection] nw_connection_copy_protocol_metadata_internal_block_invoke [C19] Client called nw_connection_copy_protocol_metadata_internal on unconnected nw_connection
+2026-12-29 09:42:19.144 E  Standout[83731:3479d] [com.apple.network:connection] nw_connection_copy_connected_local_endpoint_block_invoke [C19] Client called nw_connection_copy_connected_local_endpoint on unconnected nw_connection
+2026-12-29 09:42:19.144 E  Standout[83731:3479d] [com.apple.network:connection] nw_connection_copy_connected_remote_endpoint_block_invoke [C19] Client called nw_connection_copy_connected_remote_endpoint on unconnected nw_connection
+2026-12-29 09:42:19.144 Df Standout[83731:3479d] [com.apple.network:connection] [C19 12596CC5-A662-4809-9460-2F3CA7C0A975 IPv4#20525d20:443 quic-connection, url: https://clients3.google.com/generate_204, tls, definite, attribution: developer] cancelled
+	[C19 96D206A6-3197-474C-AA4B-E2D9EADD0185 <NULL><-><NULL>]
+	Connected Path: (null)
+	Duration: 14.230s, QUIC @0.000s took 0.000s,  took 4294967.295s
+2026-12-29 09:42:19.144 Df Standout[83731:3479d] [com.apple.network:connection] nw_connection_report_state_with_handler_on_nw_queue [C19] reporting state cancelled
+2026-12-29 09:42:19.144 Df Standout[83731:3479d] [com.apple.network:boringssl] nw_protocol_boringssl_error(2283) [C19:1][0x123ff9a10] Lower protocol stack error post TLS handshake. [53: Software caused connection abort]
+2026-12-29 09:42:19.144 Df Standout[83731:3479d] [com.apple.network:boringssl] nw_protocol_boringssl_error(2301) [C19:1][0x123ff9a10] Propagating error up the stack
+2026-12-29 09:42:19.144 Df Standout[83731:3479d] [com.apple.network:boringssl] nw_protocol_boringssl_error(2283) [C19:1][0x123ff9a10] Lower protocol stack error post TLS handshake. [53: Software caused connection abort]
+2026-12-29 09:42:19.144 Df Standout[83731:3479d] [com.apple.network:boringssl] nw_protocol_boringssl_error(2301) [C19:1][0x123ff9a10] Propagating error up the stack
+2026-12-29 09:42:19.144 Df Standout[83731:3479d] [com.apple.network:quic] quic_conn_log_summary [C11.1.1.8:2] [-e09f1edc2ca10ce7] 
+	Connection attempts: 1, RETRY received: no, PTOs: 1
+	Early data: no, Keep-alives sent/acknowledged: 0/0, ECN state: handshake validation succeeded, L4S: disabled
+	RTT: base 2 ms, network 4 ms, latest 4 ms, minimum 2 ms, smoothed 3 ms (variance 1 ms)
+	Path MTU: 1280, minimum MSS: 1200
+	Migration events: 0, paths validated: 0
+	Inbound unidirectional/bidirectional streams: 0/0
+	Outbound unidirectional/bidirectional streams: 0/0
+	DATA_BLOCKED frames sent/received: 0/0
+	STREAM_DATA_BLOCKED frames sent/received: 0/0
+2026-12-29 09:42:19.146 Df Standout[83731:3479d] [com.apple.network:connection] nw_connection_report_state_with_handler_on_nw_queue [C11] reporting state cancelled error server closed session with no notification
+2026-12-29 09:42:19.146 Df Standout[83731:3479d] [com.apple.CFNetwork:Default] Task <362F6A2A-7A99-46FF-BE95-E7CD4512A43B>.<5> can retry(N) with reason(2) for error [1:89]
+2026-12-29 09:42:19.152 Df Standout[83731:3479d] [com.apple.CFNetwork:Default] Task <362F6A2A-7A99-46FF-BE95-E7CD4512A43B>.<5> HTTP load canceled, 0/0 bytes (error code: -999 [1:89])
+2026-12-29 09:42:19.152 Df Standout[83731:3479d] [com.apple.CFNetwork:Default] Connection 11: done
+2026-12-29 09:42:22.591 Df Standout[83731:3479c] [com.apple.launchservices:db] NotifyToken::RegisterDispatch(com.apple.LaunchServices.database) fired for session key LSSessionKey(system: 0 uid: 501)
+2026-12-29 09:42:24.128 Df Standout[83731:3479c] [com.apple.CFNetwork:Default] Task <9C10ED39-1951-4C8A-84A2-8EEBAACD1540>.<7> resuming, timeouts(0.0, 604800.0) qos(0x19) voucher((null)) activity(00000000-0000-0000-0000-000000000000)
+2026-12-29 09:42:24.132 Df Standout[83731:3479c] [com.apple.CFNetwork:Default] Connection 0: creating secure tcp or quic connection
+2026-12-29 09:42:24.135 Df Standout[83731:3479c] [com.apple.CFNetwork:Default] Connection 21: enabling TLS
+2026-12-29 09:42:24.135 Df Standout[83731:3479c] [com.apple.CFNetwork:Default] Connection 21: starting, TC(0x0)
+2026-12-29 09:42:24.136 Df Standout[83731:3479c] [com.apple.network:connection] [C21 8986493C-2FC6-445E-B18D-6C8C5EC71F81 Hostname#d97b8d77:443 quic-connection, url: https://clients3.google.com/generate_204, definite, attribution: developer, context: com.apple.CFNetwork.NSURLSession.{F4B19C3F-C515-43B8-8DE8-B69901894324}{(null)}{Y}{2}{0x0} (private), proc: D6CE0C21-4871-331D-B978-6FF6B14541C9, delegated upid: 0] start
+2026-12-29 09:42:24.136 Df Standout[83731:3479c] [com.apple.network:connection] [C21 Hostname#d97b8d77:443 initial parent-flow ((null))] event: path:start @0.000s
+2026-12-29 09:42:24.137 Df Standout[83731:3479c] [com.apple.network:connection] [C21 Hostname#d97b8d77:443 waiting parent-flow (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.000s, uuid: 308E8CEA-8AB2-42CC-8709-62600ABB9C23
+2026-12-29 09:42:24.137 Df Standout[83731:3479c] [com.apple.network:connection] [C21 Hostname#d97b8d77:443 in_progress parent-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @0.001s
+2026-12-29 09:42:24.137 Df Standout[83731:3479c] [com.apple.network:connection] nw_connection_report_state_with_handler_on_nw_queue [C21] reporting state preparing
+2026-12-29 09:42:24.138 Df Standout[83731:3479c] [com.apple.network:connection] [C21 Hostname#d97b8d77:443 in_progress parent-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_child @0.002s
+2026-12-29 09:42:24.139 Df Standout[83731:3479c] [com.apple.network:connection] [C21.1 Hostname#d97b8d77:443 initial path ((null))] event: path:start @0.002s
+2026-12-29 09:42:24.139 Df Standout[83731:3479c] [com.apple.network:connection] [C21.1 Hostname#d97b8d77:443 waiting path (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.002s, uuid: 308E8CEA-8AB2-42CC-8709-62600ABB9C23
+2026-12-29 09:42:24.139 Df Standout[83731:3479c] [com.apple.network:connection] [C21.1 Hostname#d97b8d77:443 in_progress transform (satisfied (Path is satisfied), interface: en0)] event: transform:start @0.002s
+2026-12-29 09:42:24.139 Df Standout[83731:3479c] [com.apple.network:connection] [C21.1.1 Hostname#d97b8d77:443 initial path ((null))] event: path:start @0.003s
+2026-12-29 09:42:24.139 Df Standout[83731:3479c] [com.apple.network:connection] [C21.1.1 Hostname#d97b8d77:443 waiting path (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.003s, uuid: 7222D8BF-F03C-4A07-9F35-2DF39A1A49D1
+2026-12-29 09:42:24.140 Df Standout[83731:3479c] [com.apple.network:connection] [C21.1.1 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] event: resolver:start_dns @0.004s
+2026-12-29 09:42:24.143 Df Standout[83731:3479c] [com.apple.CFNetwork:Default] Task <9C10ED39-1951-4C8A-84A2-8EEBAACD1540>.<7> setting up Connection 21
+2026-12-29 09:42:24.148 Df Standout[83731:3479c] [com.apple.network:connection] nw_endpoint_resolver_update [C21.1.1 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] Adding endpoint handler for IPv4#b049f887:443
+2026-12-29 09:42:24.148 Df Standout[83731:3479c] [com.apple.network:connection] nw_endpoint_resolver_update [C21.1.1 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] Adding endpoint handler for IPv4#1ea857f2:443
+2026-12-29 09:42:24.148 Df Standout[83731:3479c] [com.apple.network:connection] nw_endpoint_resolver_update [C21.1.1 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] Adding endpoint handler for IPv4#b4e096e5:443
+2026-12-29 09:42:24.148 Df Standout[83731:3479c] [com.apple.network:connection] nw_endpoint_resolver_update [C21.1.1 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] Adding endpoint handler for IPv4#0822dfc4:443
+2026-12-29 09:42:24.148 Df Standout[83731:3479c] [com.apple.network:connection] nw_endpoint_resolver_update [C21.1.1 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] Adding endpoint handler for IPv4#a29e152d:443
+2026-12-29 09:42:24.148 Df Standout[83731:3479c] [com.apple.network:connection] nw_endpoint_resolver_update [C21.1.1 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] Adding endpoint handler for IPv4#7c143590:443
+2026-12-29 09:42:24.148 Df Standout[83731:3479c] [com.apple.network:connection] nw_endpoint_resolver_update [C21.1.1 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] Adding endpoint handler for IPv4#0ec8c80b:443
+2026-12-29 09:42:24.149 Df Standout[83731:3479c] [com.apple.network:connection] nw_endpoint_resolver_update [C21.1.1 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] Adding endpoint handler for IPv4#20525d20:443
+2026-12-29 09:42:24.149 Df Standout[83731:3479c] [com.apple.network:connection] [C21.1.1 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] event: resolver:receive_dns @0.013s
+2026-12-29 09:42:24.149 Df Standout[83731:3479c] [com.apple.network:connection] [C21.1.1.1 IPv4#b049f887:443 initial path ((null))] event: path:start @0.013s
+2026-12-29 09:42:24.150 Df Standout[83731:3479c] [com.apple.network:connection] [C21.1.1.1 IPv4#b049f887:443 waiting path (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.013s, uuid: 365D1A69-FDC7-4A0D-A105-0FBA85643C72
+2026-12-29 09:42:24.154 Df Standout[83731:3479c] [com.apple.network:quic] quic_conn_initialize_inner [C21.1.1.1:2] [-2b2de71f4af72cb7] created QUIC connection (spin bit enabled)
+2026-12-29 09:42:24.155 Df Standout[83731:3479c] [com.apple.network:connection] [C21.1.1.1 IPv4#b049f887:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @0.019s
+2026-12-29 09:42:24.158 Df Standout[83731:3479c] [com.apple.network:quic] quic_crypto_new_flow [C21.1.1.1:2] [-2b2de71f4af72cb7] TLS stream is: [C22]
+2026-12-29 09:42:24.158 Df Standout[83731:3479c] [com.apple.network:connection] [C22 80D1E626-3EB4-40C3-A23E-EA1F54DACDC8 IPv4#b049f887:443 quic-connection, url: https://clients3.google.com/generate_204, tls, definite, attribution: developer, context: com.apple.CFNetwork.NSURLSession.{F4B19C3F-C515-43B8-8DE8-B69901894324}{(null)}{Y}{2}{0x0} (private), proc: D6CE0C21-4871-331D-B978-6FF6B14541C9, delegated upid: 0] start
+2026-12-29 09:42:24.159 Df Standout[83731:3479c] [com.apple.network:connection] [C22 IPv4#b049f887:443 initial socket-flow (satisfied (Path is satisfied), interface: en0)] event: path:start @0.000s
+2026-12-29 09:42:24.159 Df Standout[83731:3479c] [com.apple.network:connection] [C22 IPv4#b049f887:443 waiting socket-flow (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.000s, uuid: 365D1A69-FDC7-4A0D-A105-0FBA85643C72
+2026-12-29 09:42:24.159 Df Standout[83731:3479c] [com.apple.network:connection] [C22 IPv4#b049f887:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @0.000s
+2026-12-29 09:42:24.159 Df Standout[83731:3479c] [com.apple.network:connection] nw_connection_report_state_with_handler_on_nw_queue [C22] reporting state preparing
+2026-12-29 09:42:24.160 Df Standout[83731:3479c] [com.apple.network:connection] nw_flow_connected [C22 IPv4#b049f887:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] Transport protocol connected (quic-connection)
+2026-12-29 09:42:24.160 Df Standout[83731:3479c] [com.apple.network:connection] [C22 IPv4#b049f887:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:finish_transport @0.001s
+2026-12-29 09:42:24.160 Df Standout[83731:3479c] [com.apple.network:boringssl] boringssl_session_apply_protocol_options_for_transport_block_invoke_2(2323) [C22:1][0x1264b6810] TLS configured [min_version(0x0304) max_version(0x0304) name(redacted) tickets(false) false_start(false) enforce_ev(false) enforce_ats(false) ats_non_pfs_ciphersuite_allowed(false) ech(false) pqtls(true), pake(false)]
+2026-12-29 09:42:24.161 Df Standout[83731:3479c] [com.apple.network:boringssl] boringssl_context_info_handler(2390) [C22:1][0x1264b6810] Client handshake started
+2026-12-29 09:42:24.161 Df Standout[83731:3479c] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C22:1][0x1264b6810] Client handshake state: TLS client enter_early_data
+2026-12-29 09:42:24.162 Df Standout[83731:3479c] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C22:1][0x1264b6810] Client handshake state: TLS client read_server_hello
+2026-12-29 09:42:24.162 Df Standout[83731:3479c] [com.apple.network:connection] nw_socket_handle_socket_event [C21.1.1.1:2] Socket received CONNECTED event
+2026-12-29 09:42:24.166 Df Standout[83731:3479c] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C22:1][0x1264b6810] Client handshake state: TLS 1.3 client read_hello_retry_request
+2026-12-29 09:42:24.166 Df Standout[83731:3479c] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C22:1][0x1264b6810] Client handshake state: TLS 1.3 client read_server_hello
+2026-12-29 09:42:24.166 Df Standout[83731:3479c] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C22:1][0x1264b6810] Client handshake state: TLS 1.3 client read_encrypted_extensions
+2026-12-29 09:42:24.167 Df Standout[83731:3479c] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C22:1][0x1264b6810] Client handshake state: TLS 1.3 client read_certificate_request
+2026-12-29 09:42:24.170 Df Standout[83731:3479c] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C22:1][0x1264b6810] Client handshake state: TLS 1.3 client read_server_certificate
+2026-12-29 09:42:24.170 Df Standout[83731:3479c] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C22:1][0x1264b6810] Client handshake state: TLS 1.3 client read_server_certificate_verify
+2026-12-29 09:42:24.170 Df Standout[83731:3479c] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async(1833) [C22:1][0x1264b6810] Performing external trust evaluation
+2026-12-29 09:42:24.170 A  Standout[83731:3479c] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:24.171 A  Standout[83731:3479c] (Security) SecKeyCopyAttributes
+2026-12-29 09:42:24.171 A  Standout[83731:3479c] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:24.171 Df Standout[83731:3479c] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(1818) [C22:1][0x1264b6810] Asyncing for external verify block
+2026-12-29 09:42:24.171 Df Standout[83731:3479c] [com.apple.CFNetwork:Default] Connection 21: asked to evaluate TLS Trust
+2026-12-29 09:42:24.172 Df Standout[83731:3479c] [com.apple.CFNetwork:Default] Task <9C10ED39-1951-4C8A-84A2-8EEBAACD1540>.<7> auth completion disp=1 cred=0x0
+2026-12-29 09:42:24.172 Df Standout[83731:3479c] [com.apple.securityd:trust] (Trust 0x600003524dc0) No pending evals, starting
+2026-12-29 09:42:24.172 A  Standout[83731:3479c] (Security) SecTrustEvaluateIfNecessaryFastAsync
+2026-12-29 09:42:24.173 Df Standout[83731:3479c] [com.apple.xpc:connection] [0x126747a80] activating connection: mach=true listener=false peer=false name=com.apple.trustd
+2026-12-29 09:42:24.173 Df Standout[83731:3479c] [com.apple.securityd:trust] (Trust 0x600003524dc0) Completed async eval kickoff
+2026-12-29 09:42:24.246 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.2 Hostname#d97b8d77:443 initial path ((null))] event: path:start @0.109s
+2026-12-29 09:42:24.246 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.2 Hostname#d97b8d77:443 waiting path (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.110s, uuid: B6D97457-D052-45EA-805F-7AC29415A2C1
+2026-12-29 09:42:24.247 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.2 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] event: resolver:start_dns @0.111s
+2026-12-29 09:42:24.249 Df Standout[83731:35646] [com.apple.network:connection] nw_endpoint_resolver_update [C21.1.2 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] Adding endpoint handler for IPv4#b049f887:443
+2026-12-29 09:42:24.249 Df Standout[83731:35646] [com.apple.network:connection] nw_endpoint_resolver_update [C21.1.2 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] Adding endpoint handler for IPv4#1ea857f2:443
+2026-12-29 09:42:24.249 Df Standout[83731:35646] [com.apple.network:connection] nw_endpoint_resolver_update [C21.1.2 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] Adding endpoint handler for IPv4#b4e096e5:443
+2026-12-29 09:42:24.249 Df Standout[83731:35646] [com.apple.network:connection] nw_endpoint_resolver_update [C21.1.2 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] Adding endpoint handler for IPv4#0822dfc4:443
+2026-12-29 09:42:24.249 Df Standout[83731:35646] [com.apple.network:connection] nw_endpoint_resolver_update [C21.1.2 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] Adding endpoint handler for IPv4#a29e152d:443
+2026-12-29 09:42:24.249 Df Standout[83731:35646] [com.apple.network:connection] nw_endpoint_resolver_update [C21.1.2 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] Adding endpoint handler for IPv4#7c143590:443
+2026-12-29 09:42:24.249 Df Standout[83731:35646] [com.apple.network:connection] nw_endpoint_resolver_update [C21.1.2 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] Adding endpoint handler for IPv4#0ec8c80b:443
+2026-12-29 09:42:24.249 Df Standout[83731:35646] [com.apple.network:connection] nw_endpoint_resolver_update [C21.1.2 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] Adding endpoint handler for IPv4#20525d20:443
+2026-12-29 09:42:24.249 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.2 Hostname#d97b8d77:443 in_progress resolver (satisfied (Path is satisfied), interface: en0)] event: resolver:receive_dns @0.113s
+2026-12-29 09:42:24.250 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.2.1 IPv4#b049f887:443 initial path ((null))] event: path:start @0.113s
+2026-12-29 09:42:24.250 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.2.1 IPv4#b049f887:443 waiting path (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.113s, uuid: 1094212B-A175-491F-9834-B14DEE0CBF38
+2026-12-29 09:42:24.251 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.2.1 IPv4#b049f887:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @0.115s
+2026-12-29 09:42:24.255 Df Standout[83731:35646] [com.apple.network:connection] nw_socket_handle_socket_event [C21.1.2.1:3] Socket received CONNECTED event
+2026-12-29 09:42:24.255 Df Standout[83731:35646] [com.apple.network:connection] nw_flow_connected [C21.1.2.1 IPv4#b049f887:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] Transport protocol connected (socket)
+2026-12-29 09:42:24.256 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.2.1 IPv4#b049f887:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:finish_transport @0.119s
+2026-12-29 09:42:24.256 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_session_apply_protocol_options_for_transport_block_invoke_2(2323) [C21.1.2.1:2][0x123f445b0] TLS configured [min_version(0x0303) max_version(0x0304) name(redacted) tickets(false) false_start(false) enforce_ev(false) enforce_ats(false) ats_non_pfs_ciphersuite_allowed(false) ech(false) pqtls(true), pake(false)]
+2026-12-29 09:42:24.256 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2390) [C21.1.2.1:2][0x123f445b0] Client handshake started
+2026-12-29 09:42:24.256 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.1:2][0x123f445b0] Client handshake state: TLS client enter_early_data
+2026-12-29 09:42:24.256 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.1:2][0x123f445b0] Client handshake state: TLS client read_server_hello
+2026-12-29 09:42:24.260 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.1:2][0x123f445b0] Client handshake state: TLS 1.3 client read_hello_retry_request
+2026-12-29 09:42:24.260 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.1:2][0x123f445b0] Client handshake state: TLS 1.3 client read_server_hello
+2026-12-29 09:42:24.261 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.1:2][0x123f445b0] Client handshake state: TLS 1.3 client read_encrypted_extensions
+2026-12-29 09:42:24.261 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.1:2][0x123f445b0] Client handshake state: TLS 1.3 client read_certificate_request
+2026-12-29 09:42:24.261 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.1:2][0x123f445b0] Client handshake state: TLS 1.3 client read_server_certificate
+2026-12-29 09:42:24.261 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.1:2][0x123f445b0] Client handshake state: TLS 1.3 client read_server_certificate_verify
+2026-12-29 09:42:24.261 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async(1833) [C21.1.2.1:2][0x123f445b0] Performing external trust evaluation
+2026-12-29 09:42:24.261 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:24.261 A  Standout[83731:35646] (Security) SecKeyCopyAttributes
+2026-12-29 09:42:24.261 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:24.261 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(1818) [C21.1.2.1:2][0x123f445b0] Asyncing for external verify block
+2026-12-29 09:42:24.262 Df Standout[83731:35646] [com.apple.CFNetwork:Default] Connection 21: asked to evaluate TLS Trust
+2026-12-29 09:42:24.263 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.2 IPv4#1ea857f2:443 initial path ((null))] event: path:start @0.126s
+2026-12-29 09:42:24.263 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.2 IPv4#1ea857f2:443 waiting path (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.127s, uuid: 4C25EFFB-F55A-45FC-98BD-33B3C51627B0
+2026-12-29 09:42:24.263 Df Standout[83731:35646] [com.apple.network:quic] quic_conn_initialize_inner [C21.1.1.2:2] [-776923886eb22a16] created QUIC connection (spin bit disabled)
+2026-12-29 09:42:24.264 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.2 IPv4#1ea857f2:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @0.127s
+2026-12-29 09:42:24.264 Df Standout[83731:35646] [com.apple.network:quic] quic_crypto_new_flow [C21.1.1.2:2] [-776923886eb22a16] TLS stream is: [C23]
+2026-12-29 09:42:24.264 Df Standout[83731:35646] [com.apple.network:connection] [C23 731390D7-431F-47C5-AAAA-77A712D46056 IPv4#1ea857f2:443 quic-connection, url: https://clients3.google.com/generate_204, tls, definite, attribution: developer, context: com.apple.CFNetwork.NSURLSession.{F4B19C3F-C515-43B8-8DE8-B69901894324}{(null)}{Y}{2}{0x0} (private), proc: D6CE0C21-4871-331D-B978-6FF6B14541C9, delegated upid: 0] start
+2026-12-29 09:42:24.264 Df Standout[83731:35646] [com.apple.network:connection] [C23 IPv4#1ea857f2:443 initial socket-flow (satisfied (Path is satisfied), interface: en0)] event: path:start @0.000s
+2026-12-29 09:42:24.264 Df Standout[83731:35646] [com.apple.network:connection] [C23 IPv4#1ea857f2:443 waiting socket-flow (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.000s, uuid: 4C25EFFB-F55A-45FC-98BD-33B3C51627B0
+2026-12-29 09:42:24.265 Df Standout[83731:35646] [com.apple.network:connection] [C23 IPv4#1ea857f2:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @0.000s
+2026-12-29 09:42:24.265 Df Standout[83731:35646] [com.apple.network:connection] nw_connection_report_state_with_handler_on_nw_queue [C23] reporting state preparing
+2026-12-29 09:42:24.265 Df Standout[83731:35646] [com.apple.network:connection] nw_flow_connected [C23 IPv4#1ea857f2:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] Transport protocol connected (quic-connection)
+2026-12-29 09:42:24.265 Df Standout[83731:35646] [com.apple.network:connection] [C23 IPv4#1ea857f2:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:finish_transport @0.000s
+2026-12-29 09:42:24.265 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_session_apply_protocol_options_for_transport_block_invoke_2(2323) [C23:1][0x12334e7f0] TLS configured [min_version(0x0304) max_version(0x0304) name(redacted) tickets(false) false_start(false) enforce_ev(false) enforce_ats(false) ats_non_pfs_ciphersuite_allowed(false) ech(false) pqtls(true), pake(false)]
+2026-12-29 09:42:24.266 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2390) [C23:1][0x12334e7f0] Client handshake started
+2026-12-29 09:42:24.266 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C23:1][0x12334e7f0] Client handshake state: TLS client enter_early_data
+2026-12-29 09:42:24.266 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C23:1][0x12334e7f0] Client handshake state: TLS client read_server_hello
+2026-12-29 09:42:24.266 Df Standout[83731:35646] [com.apple.network:connection] nw_socket_handle_socket_event [C21.1.1.2:2] Socket received CONNECTED event
+2026-12-29 09:42:24.270 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C23:1][0x12334e7f0] Client handshake state: TLS 1.3 client read_hello_retry_request
+2026-12-29 09:42:24.270 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C23:1][0x12334e7f0] Client handshake state: TLS 1.3 client read_server_hello
+2026-12-29 09:42:24.270 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C23:1][0x12334e7f0] Client handshake state: TLS 1.3 client read_encrypted_extensions
+2026-12-29 09:42:24.270 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C23:1][0x12334e7f0] Client handshake state: TLS 1.3 client read_certificate_request
+2026-12-29 09:42:24.273 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C23:1][0x12334e7f0] Client handshake state: TLS 1.3 client read_server_certificate
+2026-12-29 09:42:24.273 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C23:1][0x12334e7f0] Client handshake state: TLS 1.3 client read_server_certificate_verify
+2026-12-29 09:42:24.274 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async(1833) [C23:1][0x12334e7f0] Performing external trust evaluation
+2026-12-29 09:42:24.274 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:24.274 A  Standout[83731:35646] (Security) SecKeyCopyAttributes
+2026-12-29 09:42:24.274 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:24.274 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(1818) [C23:1][0x12334e7f0] Asyncing for external verify block
+2026-12-29 09:42:24.275 Df Standout[83731:35646] [com.apple.CFNetwork:Default] Connection 21: asked to evaluate TLS Trust
+2026-12-29 09:42:24.376 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.3 IPv4#b4e096e5:443 initial path ((null))] event: path:start @0.240s
+2026-12-29 09:42:24.376 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.3 IPv4#b4e096e5:443 waiting path (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.240s, uuid: 4402A051-EAC9-4375-96CF-02529BCC3C15
+2026-12-29 09:42:24.378 Df Standout[83731:35646] [com.apple.network:quic] quic_conn_initialize_inner [C21.1.1.3:2] [-5c4ef2a0084f6a00] created QUIC connection (spin bit enabled)
+2026-12-29 09:42:24.378 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.3 IPv4#b4e096e5:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @0.242s
+2026-12-29 09:42:24.381 Df Standout[83731:35646] [com.apple.network:quic] quic_crypto_new_flow [C21.1.1.3:2] [-5c4ef2a0084f6a00] TLS stream is: [C24]
+2026-12-29 09:42:24.381 Df Standout[83731:35646] [com.apple.network:connection] [C24 8C34B134-7EFA-4654-9CCC-F53FF8C1881F IPv4#b4e096e5:443 quic-connection, url: https://clients3.google.com/generate_204, tls, definite, attribution: developer, context: com.apple.CFNetwork.NSURLSession.{F4B19C3F-C515-43B8-8DE8-B69901894324}{(null)}{Y}{2}{0x0} (private), proc: D6CE0C21-4871-331D-B978-6FF6B14541C9, delegated upid: 0] start
+2026-12-29 09:42:24.381 Df Standout[83731:35646] [com.apple.network:connection] [C24 IPv4#b4e096e5:443 initial socket-flow (satisfied (Path is satisfied), interface: en0)] event: path:start @0.000s
+2026-12-29 09:42:24.382 Df Standout[83731:35646] [com.apple.network:connection] [C24 IPv4#b4e096e5:443 waiting socket-flow (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.000s, uuid: 4402A051-EAC9-4375-96CF-02529BCC3C15
+2026-12-29 09:42:24.383 Df Standout[83731:35646] [com.apple.network:connection] [C24 IPv4#b4e096e5:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @0.002s
+2026-12-29 09:42:24.383 Df Standout[83731:35646] [com.apple.network:connection] nw_connection_report_state_with_handler_on_nw_queue [C24] reporting state preparing
+2026-12-29 09:42:24.383 Df Standout[83731:35646] [com.apple.network:connection] nw_flow_connected [C24 IPv4#b4e096e5:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] Transport protocol connected (quic-connection)
+2026-12-29 09:42:24.384 Df Standout[83731:35646] [com.apple.network:connection] [C24 IPv4#b4e096e5:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:finish_transport @0.002s
+2026-12-29 09:42:24.384 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_session_apply_protocol_options_for_transport_block_invoke_2(2323) [C24:1][0x123f26280] TLS configured [min_version(0x0304) max_version(0x0304) name(redacted) tickets(false) false_start(false) enforce_ev(false) enforce_ats(false) ats_non_pfs_ciphersuite_allowed(false) ech(false) pqtls(true), pake(false)]
+2026-12-29 09:42:24.385 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2390) [C24:1][0x123f26280] Client handshake started
+2026-12-29 09:42:24.385 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C24:1][0x123f26280] Client handshake state: TLS client enter_early_data
+2026-12-29 09:42:24.386 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C24:1][0x123f26280] Client handshake state: TLS client read_server_hello
+2026-12-29 09:42:24.386 Df Standout[83731:35646] [com.apple.network:connection] nw_socket_handle_socket_event [C21.1.1.3:2] Socket received CONNECTED event
+2026-12-29 09:42:24.390 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C24:1][0x123f26280] Client handshake state: TLS 1.3 client read_hello_retry_request
+2026-12-29 09:42:24.390 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C24:1][0x123f26280] Client handshake state: TLS 1.3 client read_server_hello
+2026-12-29 09:42:24.390 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C24:1][0x123f26280] Client handshake state: TLS 1.3 client read_encrypted_extensions
+2026-12-29 09:42:24.391 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C24:1][0x123f26280] Client handshake state: TLS 1.3 client read_certificate_request
+2026-12-29 09:42:24.395 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C24:1][0x123f26280] Client handshake state: TLS 1.3 client read_server_certificate
+2026-12-29 09:42:24.395 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C24:1][0x123f26280] Client handshake state: TLS 1.3 client read_server_certificate_verify
+2026-12-29 09:42:24.395 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async(1833) [C24:1][0x123f26280] Performing external trust evaluation
+2026-12-29 09:42:24.395 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:24.395 A  Standout[83731:35646] (Security) SecKeyCopyAttributes
+2026-12-29 09:42:24.395 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:24.396 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(1818) [C24:1][0x123f26280] Asyncing for external verify block
+2026-12-29 09:42:24.397 Df Standout[83731:35646] [com.apple.CFNetwork:Default] Connection 21: asked to evaluate TLS Trust
+2026-12-29 09:42:24.495 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.4 IPv4#0822dfc4:443 initial path ((null))] event: path:start @0.359s
+2026-12-29 09:42:24.497 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.4 IPv4#0822dfc4:443 waiting path (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.361s, uuid: AC51495B-6AE4-4709-B418-47416F022001
+2026-12-29 09:42:24.501 Df Standout[83731:35646] [com.apple.network:quic] quic_conn_initialize_inner [C21.1.1.4:2] [-2f924b1144cf323b] created QUIC connection (spin bit enabled)
+2026-12-29 09:42:24.501 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.4 IPv4#0822dfc4:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @0.365s
+2026-12-29 09:42:24.513 Df Standout[83731:35646] [com.apple.network:quic] quic_crypto_new_flow [C21.1.1.4:2] [-2f924b1144cf323b] TLS stream is: [C25]
+2026-12-29 09:42:24.514 Df Standout[83731:35646] [com.apple.network:connection] [C25 C8789FAC-D100-43CF-91DF-70C852D8AE2A IPv4#0822dfc4:443 quic-connection, url: https://clients3.google.com/generate_204, tls, definite, attribution: developer, context: com.apple.CFNetwork.NSURLSession.{F4B19C3F-C515-43B8-8DE8-B69901894324}{(null)}{Y}{2}{0x0} (private), proc: D6CE0C21-4871-331D-B978-6FF6B14541C9, delegated upid: 0] start
+2026-12-29 09:42:24.515 Df Standout[83731:35646] [com.apple.network:connection] [C25 IPv4#0822dfc4:443 initial socket-flow (satisfied (Path is satisfied), interface: en0)] event: path:start @0.001s
+2026-12-29 09:42:24.533 Df Standout[83731:35646] [com.apple.network:connection] [C25 IPv4#0822dfc4:443 waiting socket-flow (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.018s, uuid: AC51495B-6AE4-4709-B418-47416F022001
+2026-12-29 09:42:24.544 Df Standout[83731:35646] [com.apple.network:connection] [C25 IPv4#0822dfc4:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @0.029s
+2026-12-29 09:42:24.544 Df Standout[83731:35646] [com.apple.network:connection] nw_connection_report_state_with_handler_on_nw_queue [C25] reporting state preparing
+2026-12-29 09:42:24.544 Df Standout[83731:35646] [com.apple.network:connection] nw_flow_connected [C25 IPv4#0822dfc4:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] Transport protocol connected (quic-connection)
+2026-12-29 09:42:24.544 Df Standout[83731:35646] [com.apple.network:connection] [C25 IPv4#0822dfc4:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:finish_transport @0.029s
+2026-12-29 09:42:24.564 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_session_apply_protocol_options_for_transport_block_invoke_2(2323) [C25:1][0x123fdd520] TLS configured [min_version(0x0304) max_version(0x0304) name(redacted) tickets(false) false_start(false) enforce_ev(false) enforce_ats(false) ats_non_pfs_ciphersuite_allowed(false) ech(false) pqtls(true), pake(false)]
+2026-12-29 09:42:24.565 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2390) [C25:1][0x123fdd520] Client handshake started
+2026-12-29 09:42:24.576 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C25:1][0x123fdd520] Client handshake state: TLS client enter_early_data
+2026-12-29 09:42:24.577 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C25:1][0x123fdd520] Client handshake state: TLS client read_server_hello
+2026-12-29 09:42:24.577 Df Standout[83731:35646] [com.apple.network:connection] nw_socket_handle_socket_event [C21.1.1.4:2] Socket received CONNECTED event
+2026-12-29 09:42:24.588 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C25:1][0x123fdd520] Client handshake state: TLS 1.3 client read_hello_retry_request
+2026-12-29 09:42:24.588 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C25:1][0x123fdd520] Client handshake state: TLS 1.3 client read_server_hello
+2026-12-29 09:42:24.588 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C25:1][0x123fdd520] Client handshake state: TLS 1.3 client read_encrypted_extensions
+2026-12-29 09:42:24.589 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C25:1][0x123fdd520] Client handshake state: TLS 1.3 client read_certificate_request
+2026-12-29 09:42:24.601 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C25:1][0x123fdd520] Client handshake state: TLS 1.3 client read_server_certificate
+2026-12-29 09:42:24.601 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C25:1][0x123fdd520] Client handshake state: TLS 1.3 client read_server_certificate_verify
+2026-12-29 09:42:24.601 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async(1833) [C25:1][0x123fdd520] Performing external trust evaluation
+2026-12-29 09:42:24.601 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:24.601 A  Standout[83731:35646] (Security) SecKeyCopyAttributes
+2026-12-29 09:42:24.609 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:24.609 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(1818) [C25:1][0x123fdd520] Asyncing for external verify block
+2026-12-29 09:42:24.609 Df Standout[83731:35646] [com.apple.CFNetwork:Default] Connection 21: asked to evaluate TLS Trust
+2026-12-29 09:42:24.680 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.5 IPv4#a29e152d:443 initial path ((null))] event: path:start @0.544s
+2026-12-29 09:42:24.680 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.5 IPv4#a29e152d:443 waiting path (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.544s, uuid: 465B8DB9-83FD-45E4-86EB-BB8008BCE05B
+2026-12-29 09:42:24.681 Df Standout[83731:35646] [com.apple.network:quic] quic_conn_initialize_inner [C21.1.1.5:2] [-9c34181ef4c0ca6f] created QUIC connection (spin bit enabled)
+2026-12-29 09:42:24.682 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.5 IPv4#a29e152d:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @0.545s
+2026-12-29 09:42:24.683 Df Standout[83731:35646] [com.apple.network:quic] quic_crypto_new_flow [C21.1.1.5:2] [-9c34181ef4c0ca6f] TLS stream is: [C26]
+2026-12-29 09:42:24.683 Df Standout[83731:35646] [com.apple.network:connection] [C26 B719042C-A1A8-4293-8C81-4C4D245771E0 IPv4#a29e152d:443 quic-connection, url: https://clients3.google.com/generate_204, tls, definite, attribution: developer, context: com.apple.CFNetwork.NSURLSession.{F4B19C3F-C515-43B8-8DE8-B69901894324}{(null)}{Y}{2}{0x0} (private), proc: D6CE0C21-4871-331D-B978-6FF6B14541C9, delegated upid: 0] start
+2026-12-29 09:42:24.684 Df Standout[83731:35646] [com.apple.network:connection] [C26 IPv4#a29e152d:443 initial socket-flow (satisfied (Path is satisfied), interface: en0)] event: path:start @0.000s
+2026-12-29 09:42:24.684 Df Standout[83731:35646] [com.apple.network:connection] [C26 IPv4#a29e152d:443 waiting socket-flow (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.000s, uuid: 465B8DB9-83FD-45E4-86EB-BB8008BCE05B
+2026-12-29 09:42:24.684 Df Standout[83731:35646] [com.apple.network:connection] [C26 IPv4#a29e152d:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @0.000s
+2026-12-29 09:42:24.684 Df Standout[83731:35646] [com.apple.network:connection] nw_connection_report_state_with_handler_on_nw_queue [C26] reporting state preparing
+2026-12-29 09:42:24.685 Df Standout[83731:35646] [com.apple.network:connection] nw_flow_connected [C26 IPv4#a29e152d:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] Transport protocol connected (quic-connection)
+2026-12-29 09:42:24.685 Df Standout[83731:35646] [com.apple.network:connection] [C26 IPv4#a29e152d:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:finish_transport @0.001s
+2026-12-29 09:42:24.685 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_session_apply_protocol_options_for_transport_block_invoke_2(2323) [C26:1][0x123fe9630] TLS configured [min_version(0x0304) max_version(0x0304) name(redacted) tickets(false) false_start(false) enforce_ev(false) enforce_ats(false) ats_non_pfs_ciphersuite_allowed(false) ech(false) pqtls(true), pake(false)]
+2026-12-29 09:42:24.685 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2390) [C26:1][0x123fe9630] Client handshake started
+2026-12-29 09:42:24.686 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C26:1][0x123fe9630] Client handshake state: TLS client enter_early_data
+2026-12-29 09:42:24.686 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C26:1][0x123fe9630] Client handshake state: TLS client read_server_hello
+2026-12-29 09:42:24.687 Df Standout[83731:35646] [com.apple.network:connection] nw_socket_handle_socket_event [C21.1.1.5:2] Socket received CONNECTED event
+2026-12-29 09:42:24.691 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C26:1][0x123fe9630] Client handshake state: TLS 1.3 client read_hello_retry_request
+2026-12-29 09:42:24.691 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C26:1][0x123fe9630] Client handshake state: TLS 1.3 client read_server_hello
+2026-12-29 09:42:24.691 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C26:1][0x123fe9630] Client handshake state: TLS 1.3 client read_encrypted_extensions
+2026-12-29 09:42:24.691 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C26:1][0x123fe9630] Client handshake state: TLS 1.3 client read_certificate_request
+2026-12-29 09:42:24.696 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C26:1][0x123fe9630] Client handshake state: TLS 1.3 client read_server_certificate
+2026-12-29 09:42:24.696 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C26:1][0x123fe9630] Client handshake state: TLS 1.3 client read_server_certificate_verify
+2026-12-29 09:42:24.696 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async(1833) [C26:1][0x123fe9630] Performing external trust evaluation
+2026-12-29 09:42:24.696 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:24.697 A  Standout[83731:35646] (Security) SecKeyCopyAttributes
+2026-12-29 09:42:24.699 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:24.699 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(1818) [C26:1][0x123fe9630] Asyncing for external verify block
+2026-12-29 09:42:24.700 Df Standout[83731:35646] [com.apple.CFNetwork:Default] Connection 21: asked to evaluate TLS Trust
+2026-12-29 09:42:24.788 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.6 IPv4#7c143590:443 initial path ((null))] event: path:start @0.651s
+2026-12-29 09:42:24.788 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.6 IPv4#7c143590:443 waiting path (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.652s, uuid: 9C78E6E9-FD49-4DBA-A0A9-ED86FA0A9A44
+2026-12-29 09:42:24.800 Df Standout[83731:35646] [com.apple.network:quic] quic_conn_initialize_inner [C21.1.1.6:2] [-0e28e696192efc44] created QUIC connection (spin bit enabled)
+2026-12-29 09:42:24.801 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.6 IPv4#7c143590:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @0.665s
+2026-12-29 09:42:24.802 Df Standout[83731:35646] [com.apple.network:quic] quic_crypto_new_flow [C21.1.1.6:2] [-0e28e696192efc44] TLS stream is: [C27]
+2026-12-29 09:42:24.803 Df Standout[83731:35646] [com.apple.network:connection] [C27 1D7C7630-57FD-4C4F-9299-97E3ED2CAD3B IPv4#7c143590:443 quic-connection, url: https://clients3.google.com/generate_204, tls, definite, attribution: developer, context: com.apple.CFNetwork.NSURLSession.{F4B19C3F-C515-43B8-8DE8-B69901894324}{(null)}{Y}{2}{0x0} (private), proc: D6CE0C21-4871-331D-B978-6FF6B14541C9, delegated upid: 0] start
+2026-12-29 09:42:24.803 Df Standout[83731:35646] [com.apple.network:connection] [C27 IPv4#7c143590:443 initial socket-flow (satisfied (Path is satisfied), interface: en0)] event: path:start @0.000s
+2026-12-29 09:42:24.803 Df Standout[83731:35646] [com.apple.network:connection] [C27 IPv4#7c143590:443 waiting socket-flow (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.000s, uuid: 9C78E6E9-FD49-4DBA-A0A9-ED86FA0A9A44
+2026-12-29 09:42:24.804 Df Standout[83731:35646] [com.apple.network:connection] [C27 IPv4#7c143590:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @0.000s
+2026-12-29 09:42:24.804 Df Standout[83731:35646] [com.apple.network:connection] nw_connection_report_state_with_handler_on_nw_queue [C27] reporting state preparing
+2026-12-29 09:42:24.804 Df Standout[83731:35646] [com.apple.network:connection] nw_flow_connected [C27 IPv4#7c143590:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] Transport protocol connected (quic-connection)
+2026-12-29 09:42:24.804 Df Standout[83731:35646] [com.apple.network:connection] [C27 IPv4#7c143590:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:finish_transport @0.001s
+2026-12-29 09:42:24.807 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_session_apply_protocol_options_for_transport_block_invoke_2(2323) [C27:1][0x1233542c0] TLS configured [min_version(0x0304) max_version(0x0304) name(redacted) tickets(false) false_start(false) enforce_ev(false) enforce_ats(false) ats_non_pfs_ciphersuite_allowed(false) ech(false) pqtls(true), pake(false)]
+2026-12-29 09:42:24.807 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2390) [C27:1][0x1233542c0] Client handshake started
+2026-12-29 09:42:24.808 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C27:1][0x1233542c0] Client handshake state: TLS client enter_early_data
+2026-12-29 09:42:24.811 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C27:1][0x1233542c0] Client handshake state: TLS client read_server_hello
+2026-12-29 09:42:24.812 Df Standout[83731:35646] [com.apple.network:connection] nw_socket_handle_socket_event [C21.1.1.6:2] Socket received CONNECTED event
+2026-12-29 09:42:24.817 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C27:1][0x1233542c0] Client handshake state: TLS 1.3 client read_hello_retry_request
+2026-12-29 09:42:24.817 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C27:1][0x1233542c0] Client handshake state: TLS 1.3 client read_server_hello
+2026-12-29 09:42:24.818 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C27:1][0x1233542c0] Client handshake state: TLS 1.3 client read_encrypted_extensions
+2026-12-29 09:42:24.818 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C27:1][0x1233542c0] Client handshake state: TLS 1.3 client read_certificate_request
+2026-12-29 09:42:24.823 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C27:1][0x1233542c0] Client handshake state: TLS 1.3 client read_server_certificate
+2026-12-29 09:42:24.823 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C27:1][0x1233542c0] Client handshake state: TLS 1.3 client read_server_certificate_verify
+2026-12-29 09:42:24.824 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async(1833) [C27:1][0x1233542c0] Performing external trust evaluation
+2026-12-29 09:42:24.824 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:24.824 A  Standout[83731:35646] (Security) SecKeyCopyAttributes
+2026-12-29 09:42:24.825 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:24.826 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(1818) [C27:1][0x1233542c0] Asyncing for external verify block
+2026-12-29 09:42:24.826 Df Standout[83731:35646] [com.apple.CFNetwork:Default] Connection 21: asked to evaluate TLS Trust
+2026-12-29 09:42:24.915 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.7 IPv4#0ec8c80b:443 initial path ((null))] event: path:start @0.778s
+2026-12-29 09:42:24.915 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.7 IPv4#0ec8c80b:443 waiting path (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.779s, uuid: 92E76798-D69C-4766-B050-0B5BE966040B
+2026-12-29 09:42:24.915 Df Standout[83731:35646] [com.apple.network:quic] quic_conn_initialize_inner [C21.1.1.7:2] [-c8b16067bb3aa385] created QUIC connection (spin bit enabled)
+2026-12-29 09:42:24.916 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.7 IPv4#0ec8c80b:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @0.779s
+2026-12-29 09:42:24.919 Df Standout[83731:35646] [com.apple.network:quic] quic_crypto_new_flow [C21.1.1.7:2] [-c8b16067bb3aa385] TLS stream is: [C28]
+2026-12-29 09:42:24.920 Df Standout[83731:35646] [com.apple.network:connection] [C28 6F9BC638-6D1D-4F1C-99DF-BAC5520268E9 IPv4#0ec8c80b:443 quic-connection, url: https://clients3.google.com/generate_204, tls, definite, attribution: developer, context: com.apple.CFNetwork.NSURLSession.{F4B19C3F-C515-43B8-8DE8-B69901894324}{(null)}{Y}{2}{0x0} (private), proc: D6CE0C21-4871-331D-B978-6FF6B14541C9, delegated upid: 0] start
+2026-12-29 09:42:24.922 Df Standout[83731:35646] [com.apple.network:connection] [C28 IPv4#0ec8c80b:443 initial socket-flow (satisfied (Path is satisfied), interface: en0)] event: path:start @0.000s
+2026-12-29 09:42:24.922 Df Standout[83731:35646] [com.apple.network:connection] [C28 IPv4#0ec8c80b:443 waiting socket-flow (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.000s, uuid: 92E76798-D69C-4766-B050-0B5BE966040B
+2026-12-29 09:42:24.923 Df Standout[83731:35646] [com.apple.network:connection] [C28 IPv4#0ec8c80b:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @0.001s
+2026-12-29 09:42:24.923 Df Standout[83731:35646] [com.apple.network:connection] nw_connection_report_state_with_handler_on_nw_queue [C28] reporting state preparing
+2026-12-29 09:42:24.924 Df Standout[83731:35646] [com.apple.network:connection] nw_flow_connected [C28 IPv4#0ec8c80b:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] Transport protocol connected (quic-connection)
+2026-12-29 09:42:24.924 Df Standout[83731:35646] [com.apple.network:connection] [C28 IPv4#0ec8c80b:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:finish_transport @0.002s
+2026-12-29 09:42:24.926 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_session_apply_protocol_options_for_transport_block_invoke_2(2323) [C28:1][0x123fd59b0] TLS configured [min_version(0x0304) max_version(0x0304) name(redacted) tickets(false) false_start(false) enforce_ev(false) enforce_ats(false) ats_non_pfs_ciphersuite_allowed(false) ech(false) pqtls(true), pake(false)]
+2026-12-29 09:42:24.933 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2390) [C28:1][0x123fd59b0] Client handshake started
+2026-12-29 09:42:24.934 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C28:1][0x123fd59b0] Client handshake state: TLS client enter_early_data
+2026-12-29 09:42:24.934 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C28:1][0x123fd59b0] Client handshake state: TLS client read_server_hello
+2026-12-29 09:42:24.935 Df Standout[83731:35646] [com.apple.network:connection] nw_socket_handle_socket_event [C21.1.1.7:2] Socket received CONNECTED event
+2026-12-29 09:42:24.938 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C28:1][0x123fd59b0] Client handshake state: TLS 1.3 client read_hello_retry_request
+2026-12-29 09:42:24.938 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C28:1][0x123fd59b0] Client handshake state: TLS 1.3 client read_server_hello
+2026-12-29 09:42:24.938 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C28:1][0x123fd59b0] Client handshake state: TLS 1.3 client read_encrypted_extensions
+2026-12-29 09:42:24.939 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C28:1][0x123fd59b0] Client handshake state: TLS 1.3 client read_certificate_request
+2026-12-29 09:42:24.942 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C28:1][0x123fd59b0] Client handshake state: TLS 1.3 client read_server_certificate
+2026-12-29 09:42:24.942 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C28:1][0x123fd59b0] Client handshake state: TLS 1.3 client read_server_certificate_verify
+2026-12-29 09:42:24.942 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async(1833) [C28:1][0x123fd59b0] Performing external trust evaluation
+2026-12-29 09:42:24.942 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:24.942 A  Standout[83731:35646] (Security) SecKeyCopyAttributes
+2026-12-29 09:42:24.942 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:24.942 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(1818) [C28:1][0x123fd59b0] Asyncing for external verify block
+2026-12-29 09:42:24.944 Df Standout[83731:35646] [com.apple.CFNetwork:Default] Connection 21: asked to evaluate TLS Trust
+2026-12-29 09:42:25.036 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.8 IPv4#20525d20:443 initial path ((null))] event: path:start @0.900s
+2026-12-29 09:42:25.036 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.8 IPv4#20525d20:443 waiting path (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.900s, uuid: 96D206A6-3197-474C-AA4B-E2D9EADD0185
+2026-12-29 09:42:25.040 Df Standout[83731:35646] [com.apple.network:quic] quic_conn_initialize_inner [C21.1.1.8:2] [-701a9826cf9fa8b2] created QUIC connection (spin bit enabled)
+2026-12-29 09:42:25.040 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.1.8 IPv4#20525d20:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @0.904s
+2026-12-29 09:42:25.043 Df Standout[83731:35646] [com.apple.network:quic] quic_crypto_new_flow [C21.1.1.8:2] [-701a9826cf9fa8b2] TLS stream is: [C29]
+2026-12-29 09:42:25.043 Df Standout[83731:35646] [com.apple.network:connection] [C29 23DB20CA-563F-4F1A-9C39-7E2AB9490E9D IPv4#20525d20:443 quic-connection, url: https://clients3.google.com/generate_204, tls, definite, attribution: developer, context: com.apple.CFNetwork.NSURLSession.{F4B19C3F-C515-43B8-8DE8-B69901894324}{(null)}{Y}{2}{0x0} (private), proc: D6CE0C21-4871-331D-B978-6FF6B14541C9, delegated upid: 0] start
+2026-12-29 09:42:25.043 Df Standout[83731:35646] [com.apple.network:connection] [C29 IPv4#20525d20:443 initial socket-flow (satisfied (Path is satisfied), interface: en0)] event: path:start @0.000s
+2026-12-29 09:42:25.044 Df Standout[83731:35646] [com.apple.network:connection] [C29 IPv4#20525d20:443 waiting socket-flow (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @0.000s, uuid: 96D206A6-3197-474C-AA4B-E2D9EADD0185
+2026-12-29 09:42:25.048 Df Standout[83731:35646] [com.apple.network:connection] [C29 IPv4#20525d20:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @0.004s
+2026-12-29 09:42:25.048 Df Standout[83731:35646] [com.apple.network:connection] nw_connection_report_state_with_handler_on_nw_queue [C29] reporting state preparing
+2026-12-29 09:42:25.048 Df Standout[83731:35646] [com.apple.network:connection] nw_flow_connected [C29 IPv4#20525d20:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] Transport protocol connected (quic-connection)
+2026-12-29 09:42:25.048 Df Standout[83731:35646] [com.apple.network:connection] [C29 IPv4#20525d20:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:finish_transport @0.004s
+2026-12-29 09:42:25.049 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_session_apply_protocol_options_for_transport_block_invoke_2(2323) [C29:1][0x1262c3760] TLS configured [min_version(0x0304) max_version(0x0304) name(redacted) tickets(false) false_start(false) enforce_ev(false) enforce_ats(false) ats_non_pfs_ciphersuite_allowed(false) ech(false) pqtls(true), pake(false)]
+2026-12-29 09:42:25.051 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2390) [C29:1][0x1262c3760] Client handshake started
+2026-12-29 09:42:25.051 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C29:1][0x1262c3760] Client handshake state: TLS client enter_early_data
+2026-12-29 09:42:25.052 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C29:1][0x1262c3760] Client handshake state: TLS client read_server_hello
+2026-12-29 09:42:25.052 Df Standout[83731:35646] [com.apple.network:connection] nw_socket_handle_socket_event [C21.1.1.8:2] Socket received CONNECTED event
+2026-12-29 09:42:25.056 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C29:1][0x1262c3760] Client handshake state: TLS 1.3 client read_hello_retry_request
+2026-12-29 09:42:25.056 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C29:1][0x1262c3760] Client handshake state: TLS 1.3 client read_server_hello
+2026-12-29 09:42:25.056 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C29:1][0x1262c3760] Client handshake state: TLS 1.3 client read_encrypted_extensions
+2026-12-29 09:42:25.057 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C29:1][0x1262c3760] Client handshake state: TLS 1.3 client read_certificate_request
+2026-12-29 09:42:25.061 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C29:1][0x1262c3760] Client handshake state: TLS 1.3 client read_server_certificate
+2026-12-29 09:42:25.061 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C29:1][0x1262c3760] Client handshake state: TLS 1.3 client read_server_certificate_verify
+2026-12-29 09:42:25.061 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async(1833) [C29:1][0x1262c3760] Performing external trust evaluation
+2026-12-29 09:42:25.061 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:25.061 A  Standout[83731:35646] (Security) SecKeyCopyAttributes
+2026-12-29 09:42:25.062 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:25.062 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(1818) [C29:1][0x1262c3760] Asyncing for external verify block
+2026-12-29 09:42:25.062 Df Standout[83731:35646] [com.apple.CFNetwork:Default] Connection 21: asked to evaluate TLS Trust
+2026-12-29 09:42:26.274 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.2.2 IPv4#1ea857f2:443 initial path ((null))] event: path:start @2.137s
+2026-12-29 09:42:26.274 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.2.2 IPv4#1ea857f2:443 waiting path (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @2.138s, uuid: 75416F6A-D82F-494B-BCE4-E1DD914BBB34
+2026-12-29 09:42:26.284 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.2.2 IPv4#1ea857f2:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @2.147s
+2026-12-29 09:42:26.288 Df Standout[83731:35646] [com.apple.network:connection] nw_socket_handle_socket_event [C21.1.2.2:3] Socket received CONNECTED event
+2026-12-29 09:42:26.289 Df Standout[83731:35646] [com.apple.network:connection] nw_flow_connected [C21.1.2.2 IPv4#1ea857f2:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] Transport protocol connected (socket)
+2026-12-29 09:42:26.289 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.2.2 IPv4#1ea857f2:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:finish_transport @2.152s
+2026-12-29 09:42:26.289 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_session_apply_protocol_options_for_transport_block_invoke_2(2323) [C21.1.2.2:2][0x1240e1860] TLS configured [min_version(0x0303) max_version(0x0304) name(redacted) tickets(false) false_start(false) enforce_ev(false) enforce_ats(false) ats_non_pfs_ciphersuite_allowed(false) ech(false) pqtls(true), pake(false)]
+2026-12-29 09:42:26.289 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2390) [C21.1.2.2:2][0x1240e1860] Client handshake started
+2026-12-29 09:42:26.291 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.2:2][0x1240e1860] Client handshake state: TLS client enter_early_data
+2026-12-29 09:42:26.291 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.2:2][0x1240e1860] Client handshake state: TLS client read_server_hello
+2026-12-29 09:42:26.296 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.2:2][0x1240e1860] Client handshake state: TLS 1.3 client read_hello_retry_request
+2026-12-29 09:42:26.296 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.2:2][0x1240e1860] Client handshake state: TLS 1.3 client read_server_hello
+2026-12-29 09:42:26.296 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.2:2][0x1240e1860] Client handshake state: TLS 1.3 client read_encrypted_extensions
+2026-12-29 09:42:26.296 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.2:2][0x1240e1860] Client handshake state: TLS 1.3 client read_certificate_request
+2026-12-29 09:42:26.297 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.2:2][0x1240e1860] Client handshake state: TLS 1.3 client read_server_certificate
+2026-12-29 09:42:26.297 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.2:2][0x1240e1860] Client handshake state: TLS 1.3 client read_server_certificate_verify
+2026-12-29 09:42:26.297 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async(1833) [C21.1.2.2:2][0x1240e1860] Performing external trust evaluation
+2026-12-29 09:42:26.297 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:26.297 A  Standout[83731:35646] (Security) SecKeyCopyAttributes
+2026-12-29 09:42:26.297 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:26.299 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(1818) [C21.1.2.2:2][0x1240e1860] Asyncing for external verify block
+2026-12-29 09:42:26.299 Df Standout[83731:35646] [com.apple.CFNetwork:Default] Connection 21: asked to evaluate TLS Trust
+2026-12-29 09:42:28.294 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.2.3 IPv4#b4e096e5:443 initial path ((null))] event: path:start @4.157s
+2026-12-29 09:42:28.294 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.2.3 IPv4#b4e096e5:443 waiting path (satisfied (Path is satisfied), interface: en0)] event: path:satisfied @4.157s, uuid: 608D1349-40DD-48D4-9C97-81A793A0CD30
+2026-12-29 09:42:28.295 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.2.3 IPv4#b4e096e5:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:start_connect @4.158s
+2026-12-29 09:42:28.298 Df Standout[83731:35646] [com.apple.network:connection] nw_socket_handle_socket_event [C21.1.2.3:3] Socket received CONNECTED event
+2026-12-29 09:42:28.298 Df Standout[83731:35646] [com.apple.network:connection] nw_flow_connected [C21.1.2.3 IPv4#b4e096e5:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] Transport protocol connected (socket)
+2026-12-29 09:42:28.298 Df Standout[83731:35646] [com.apple.network:connection] [C21.1.2.3 IPv4#b4e096e5:443 in_progress socket-flow (satisfied (Path is satisfied), interface: en0)] event: flow:finish_transport @4.162s
+2026-12-29 09:42:28.299 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_session_apply_protocol_options_for_transport_block_invoke_2(2323) [C21.1.2.3:2][0x124037c30] TLS configured [min_version(0x0303) max_version(0x0304) name(redacted) tickets(false) false_start(false) enforce_ev(false) enforce_ats(false) ats_non_pfs_ciphersuite_allowed(false) ech(false) pqtls(true), pake(false)]
+2026-12-29 09:42:28.299 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2390) [C21.1.2.3:2][0x124037c30] Client handshake started
+2026-12-29 09:42:28.300 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.3:2][0x124037c30] Client handshake state: TLS client enter_early_data
+2026-12-29 09:42:28.300 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.3:2][0x124037c30] Client handshake state: TLS client read_server_hello
+2026-12-29 09:42:28.303 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.3:2][0x124037c30] Client handshake state: TLS 1.3 client read_hello_retry_request
+2026-12-29 09:42:28.304 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.3:2][0x124037c30] Client handshake state: TLS 1.3 client read_server_hello
+2026-12-29 09:42:28.304 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.3:2][0x124037c30] Client handshake state: TLS 1.3 client read_encrypted_extensions
+2026-12-29 09:42:28.304 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.3:2][0x124037c30] Client handshake state: TLS 1.3 client read_certificate_request
+2026-12-29 09:42:28.304 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.3:2][0x124037c30] Client handshake state: TLS 1.3 client read_server_certificate
+2026-12-29 09:42:28.304 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_info_handler(2407) [C21.1.2.3:2][0x124037c30] Client handshake state: TLS 1.3 client read_server_certificate_verify
+2026-12-29 09:42:28.304 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async(1833) [C21.1.2.3:2][0x124037c30] Performing external trust evaluation
+2026-12-29 09:42:28.304 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:28.304 A  Standout[83731:35646] (Security) SecKeyCopyAttributes
+2026-12-29 09:42:28.304 A  Standout[83731:35646] (Security) SecKeyCopyPublicBytes
+2026-12-29 09:42:28.304 Df Standout[83731:35646] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(1818) [C21.1.2.3:2][0x124037c30] Asyncing for external verify block
+2026-12-29 09:42:28.304 Df Standout[83731:35646] [com.apple.CFNetwork:Default] Connection 21: asked to evaluate TLS Trust
+2026-12-29 09:42:28.479 Df log[85853:0] [com.apple.log:] log run noninteractively, parent: 69728 (launchd_sim), args: 'log' 'show' '--last' '40m' '--style' 'compact' '--predicate' 'process == "Standout" OR subsystem CONTAINS "standout" OR eventMessage CONTAINS "Unhandled JS Exception" OR eventMessage CONTAINS "
