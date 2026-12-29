@@ -5,7 +5,7 @@
  * style and effort are used by «Improve with AI», so an improved card is written the same way.
  */
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
@@ -14,6 +14,7 @@ import { habitsTheme } from '@/features/habits/habitsTheme';
 
 import { PanelChip } from './InsertSection';
 import { Switch } from '@/ui/Switch';
+import { WritingScroll } from '@/ui/keyboard';
 
 export const STYLE_FIELDS = {
   registro: ['auto', 'tecnico', 'discorsivo', 'misto'],
@@ -183,7 +184,7 @@ export function AiOptionsSheet(p: {
       onClose={p.onClose}
       testID="fci-ai-settings"
     >
-      <ScrollView
+      <WritingScroll
         style={{ maxHeight: 640 }}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 30 }}
         keyboardShouldPersistTaps="handled"
@@ -362,7 +363,7 @@ export function AiOptionsSheet(p: {
             {t('fc.ibfai_stile_ripristina')}
           </Text>
         </Pressable>
-      </ScrollView>
+      </WritingScroll>
     </Sheet>
   );
 }

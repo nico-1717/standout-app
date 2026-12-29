@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
 import { Rise } from '@/ui/motion';
+import { WritingScroll } from '@/ui/keyboard';
 import { useTheme } from '@/core/theme/ThemeProvider';
 import { DEFAULT_HOME_LAYOUT, type HomeWidget } from '@/features/home/layout';
 import { buildToday } from '@/features/home/today';
@@ -359,7 +360,7 @@ export default function HomeScreen() {
   }
 
   return (
-    <ScrollView
+    <WritingScroll
       testID="home-screen"
       style={{ flex: 1, backgroundColor: ho.bg }}
       contentContainerStyle={{ paddingBottom: 32, gap: 14 }}
@@ -475,7 +476,7 @@ export default function HomeScreen() {
             </Rise>
           ))
       )}
-    </ScrollView>
+    </WritingScroll>
   );
 }
 

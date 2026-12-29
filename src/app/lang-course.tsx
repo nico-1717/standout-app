@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -44,6 +44,7 @@ import { HoIcon, hoTheme } from '@/features/home/HomeKit';
 import { langFlag, langName } from '@/features/languages/langs';
 import { localToday } from '@/features/tasks/groups';
 import { Card, TextButton } from '@/ui/kit';
+import { WritingScroll } from '@/ui/keyboard';
 
 const fold = (s: string | null | undefined): string =>
   (s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -292,7 +293,7 @@ export default function LangCourseScreen() {
           placeholder: t('fchub.app_cerca_parole'),
         }}
       />
-      <ScrollView
+      <WritingScroll
         contentContainerStyle={{
           padding: 14,
           paddingTop: 12,
@@ -460,7 +461,7 @@ export default function LangCourseScreen() {
             />
           </>
         )}
-      </ScrollView>
+      </WritingScroll>
       {popupOf ? (
         <KnowledgeSheet
           kind={popup!.kind}

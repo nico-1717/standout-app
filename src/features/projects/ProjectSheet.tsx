@@ -1,17 +1,10 @@
 import type { ReactNode } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
 import { useThin } from '@/ui/thin';
+import { KeyboardRoom } from '@/ui/keyboard';
 
 import { ProjectTree, type ProjectChoice } from './ProjectTree';
 
@@ -38,10 +31,7 @@ export function ProjectSheet({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       {visible ? (
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={[styles.backdrop, wide && { justifyContent: 'center' }]}
-        >
+        <KeyboardRoom style={[styles.backdrop, wide && { justifyContent: 'center' }]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('comune.chiudi')}
@@ -68,7 +58,7 @@ export function ProjectSheet({
               onClose={onClose}
             />
           </View>
-        </KeyboardAvoidingView>
+        </KeyboardRoom>
       ) : null}
     </Modal>
   );

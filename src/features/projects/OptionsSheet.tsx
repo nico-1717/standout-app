@@ -1,9 +1,10 @@
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 import { Switch } from '@/ui/Switch';
+import { WritingScroll } from '@/ui/keyboard';
 
 import { LowSheet } from './LowSheet';
 import type { ProjectOptions } from './options';
@@ -31,7 +32,7 @@ export function OptionsSheet({
   const { t } = useTranslation();
   return (
     <LowSheet testID="proj-options-modal" label={t('progetti.impostazioni')} onClose={onClose}>
-      <ScrollView
+      <WritingScroll
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}
         style={{ flexGrow: 0 }}
       >
@@ -139,7 +140,7 @@ export function OptionsSheet({
             );
           })}
         </View>
-      </ScrollView>
+      </WritingScroll>
     </LowSheet>
   );
 }

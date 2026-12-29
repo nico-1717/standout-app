@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
@@ -29,6 +29,7 @@ import {
   TxtBtn,
 } from '@/features/planner/sheetUi';
 import { Text } from '@/ui/CappedText';
+import { WritingScroll } from '@/ui/keyboard';
 
 const NOTIFY_LABEL: Record<DefaultNotify, string> = {
   none: 'planner.nessuna',
@@ -156,7 +157,7 @@ export default function PlannerSettingsScreen() {
         </>
       }
     >
-      <ScrollView
+      <WritingScroll
         contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 6, paddingBottom: 40 }}
         keyboardShouldPersistTaps="handled"
       >
@@ -330,7 +331,7 @@ export default function PlannerSettingsScreen() {
             />
           </RowSB>
         </Field>
-      </ScrollView>
+      </WritingScroll>
       {wxDate && weather.wx?.enabled ? (
         <WxPopup
           pt={pt}

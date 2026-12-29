@@ -1,16 +1,8 @@
 import { type ReactNode } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
+import { KeyboardRoom } from '@/ui/keyboard';
 
 import type { HabitsTheme } from './habitsTheme';
 
@@ -54,8 +46,7 @@ export function Sheet(p: {
             accessibilityLabel={t('comune.annulla')}
           />
           {p.above}
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          <KeyboardRoom
             testID={p.testID}
             style={[
               styles.sheet,
@@ -95,7 +86,7 @@ export function Sheet(p: {
                 {p.footer}
               </View>
             )}
-          </KeyboardAvoidingView>
+          </KeyboardRoom>
           {p.overlay}
         </View>
       )}

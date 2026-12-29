@@ -1,5 +1,5 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
-import { Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Pressable, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { dictationLang } from '@/core/speech/dictation';
@@ -14,6 +14,7 @@ import { Text } from '@/ui/CappedText';
 import { DateTimeField } from '@/ui/DateTimeField';
 import { haptic } from '@/ui/motion';
 import { useAutosave } from '@/ui/useAutosave';
+import { WritingScroll } from '@/ui/keyboard';
 
 import { LowSheet } from './LowSheet';
 import type { Project } from './logic';
@@ -129,7 +130,7 @@ export function NoteTasksSheet({
             </Text>
           </Pressable>
         </View>
-        <ScrollView
+        <WritingScroll
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           style={{ flexShrink: 1 }}
@@ -140,7 +141,7 @@ export function NoteTasksSheet({
           ) : tasks ? (
             <TasksPage me={me} repo={tasks} list={list} changed={changed} />
           ) : null}
-        </ScrollView>
+        </WritingScroll>
         {tab === 'note' && dock.current() ? (
           <View style={{ paddingHorizontal: 12, paddingBottom: 8 }}>{dock.current()}</View>
         ) : null}

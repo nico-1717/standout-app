@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
 import { habitsTheme } from '@/features/habits/habitsTheme';
 import { Sheet } from '@/features/habits/Sheet';
+import { WritingScroll } from '@/ui/keyboard';
 
 import { dayTitle } from './PlannerParts';
 import { eventColor, type PlannerTheme } from './plannerTheme';
@@ -69,7 +70,7 @@ export function SearchSheet({
           backgroundColor: pt.card,
         }}
       />
-      <ScrollView keyboardShouldPersistTaps="handled" style={{ marginTop: 12, maxHeight: 420 }}>
+      <WritingScroll keyboardShouldPersistTaps="handled" style={{ marginTop: 12, maxHeight: 420 }}>
         {typed && hits.length === 0 ? (
           <Text
             testID="search-empty"
@@ -116,7 +117,7 @@ export function SearchSheet({
             </Pressable>
           );
         })}
-      </ScrollView>
+      </WritingScroll>
     </Sheet>
   );
 }

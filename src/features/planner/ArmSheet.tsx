@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
@@ -7,6 +7,7 @@ import type { Habit, HabitLog } from '@/features/habits/logic';
 import { habitsTheme } from '@/features/habits/habitsTheme';
 import { Sheet } from '@/features/habits/Sheet';
 import { haptic } from '@/ui/motion';
+import { WritingScroll } from '@/ui/keyboard';
 
 import { armedFromCategory, armedFromItem, type Armed } from './armed';
 import { longHex, type PlannerTheme } from './plannerTheme';
@@ -136,7 +137,7 @@ export function ArmSheet({
       testID="quick-sheet"
       instantClose={instantClose}
     >
-      <ScrollView
+      <WritingScroll
         keyboardShouldPersistTaps="handled"
         style={{ maxHeight: 460 }}
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 16, gap: 18 }}
@@ -169,7 +170,7 @@ export function ArmSheet({
             )}
           </View>
         ) : null}
-      </ScrollView>
+      </WritingScroll>
     </Sheet>
   );
 }

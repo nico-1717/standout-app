@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Alert, Pressable, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { mix } from '@/features/buy/buyTheme';
 import { Text } from '@/ui/CappedText';
+import { WritingScroll } from '@/ui/keyboard';
 
 import { DayIcon, dayEdge, dayFill, LookCell, markInk, MonthMark, RoundIcon } from './DateMarks';
 import { ColorRow } from './ColorRow';
@@ -169,7 +170,7 @@ export function CalendarSheet(p: {
         </>
       }
     >
-      <ScrollView
+      <WritingScroll
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 40 }}
@@ -297,7 +298,7 @@ export function CalendarSheet(p: {
             </Text>
           </Pressable>
         ) : null}
-      </ScrollView>
+      </WritingScroll>
     </SheetPanel>
   );
 }

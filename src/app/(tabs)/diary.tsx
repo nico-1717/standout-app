@@ -1,16 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Keyboard,
-  KeyboardAvoidingView,
-  PanResponder,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Keyboard, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -24,6 +14,7 @@ import type { DiaryItem, ListType } from '@/features/diary/logic';
 import { monthEnd, weekStart } from '@/features/diary/logic';
 import { MonthPage } from '@/features/diary/MonthPage';
 import { addDaysIso, localToday } from '@/features/tasks/groups';
+import { KeyboardRoom, WritingScroll } from '@/ui/keyboard';
 
 /** Un passo da annullare: la chiave unisce le scritture ravvicinate (un testo scritto di getto è un solo «annulla»). */
 interface Undo {
@@ -236,11 +227,8 @@ export default function DiaryScreen() {
           style={[styles.spine, { backgroundColor: 'rgba(74,68,61,0.07)' }]}
         />
       )}
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView
+      <KeyboardRoom style={{ flex: 1 }}>
+        <WritingScroll
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
             paddingTop: insets.top + 14,
@@ -289,8 +277,8 @@ export default function DiaryScreen() {
               />
             )
           )}
-        </ScrollView>
-      </KeyboardAvoidingView>
+        </WritingScroll>
+      </KeyboardRoom>
 
       <View
         style={[

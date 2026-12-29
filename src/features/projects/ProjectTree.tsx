@@ -14,6 +14,7 @@ import { useApp } from '@/core/app/AppProvider';
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 import { BarScroll, blend, Dot, Ic, TextBtn, useThin, type Thin } from '@/ui/thin';
+import { WritingScroll } from '@/ui/keyboard';
 
 import { DEFAULT_PROJECT_COLOR, type Project } from './logic';
 import { circleLetter, findProjects, fold, pathNames, pickPrefs, type PickView } from './search';
@@ -427,10 +428,10 @@ function CreateView({
             <Ic name={choosing ? 'up' : 'down'} color={c.t3} size={16} />
           </Pressable>
           {choosing ? (
-            <ScrollView style={{ maxHeight: 220 }} keyboardShouldPersistTaps="handled">
+            <WritingScroll style={{ maxHeight: 220 }} keyboardShouldPersistTaps="handled">
               {option(null, t('progetti.nessun_padre'), 0)}
               {flat.map(({ p, depth }) => option(p.uuid, p.name, depth))}
-            </ScrollView>
+            </WritingScroll>
           ) : null}
         </View>
       ) : null}

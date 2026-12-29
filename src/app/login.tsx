@@ -1,12 +1,13 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { ApiError } from '@/core/api/httpApi';
 import { useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
 import { Field, PrimaryButton, TextButton } from '@/ui/kit';
+import { KeyboardRoom, WritingScroll } from '@/ui/keyboard';
 
 /** Il messaggio per l'utente a partire dal codice d'errore del server (testi del sito). */
 function loginMessage(e: unknown, t: (k: string) => string): string {
@@ -47,11 +48,8 @@ export default function Login() {
   }
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView
+    <KeyboardRoom style={{ flex: 1 }}>
+      <WritingScroll
         contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 28 }}
         keyboardShouldPersistTaps="handled"
       >
@@ -102,7 +100,7 @@ export default function Login() {
             onPress={() => router.push('/register')}
           />
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </WritingScroll>
+    </KeyboardRoom>
   );
 }

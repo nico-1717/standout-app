@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -19,6 +19,7 @@ import {
 import type { Course, CourseError } from '@/features/languages/repo';
 import { ProjectSheet } from '@/features/projects/ProjectSheet';
 import { Card, Header, PrimaryButton, SectionLabel, TextButton, titleStyle } from '@/ui/kit';
+import { WritingScroll } from '@/ui/keyboard';
 
 const ERROR_KEY: Record<CourseError, string> = {
   languages: 'fchub.err_lingua',
@@ -323,7 +324,7 @@ export default function LanguagesScreen() {
           </Pressable>
         }
       />
-      <ScrollView
+      <WritingScroll
         contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 40, gap: 14 }}
         keyboardShouldPersistTaps="handled"
       >
@@ -447,7 +448,7 @@ export default function LanguagesScreen() {
             )}
           </Card>
         ) : null}
-      </ScrollView>
+      </WritingScroll>
       {linking ? (
         <ProjectSheet
           visible

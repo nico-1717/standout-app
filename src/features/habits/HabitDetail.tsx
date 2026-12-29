@@ -1,10 +1,11 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { alpha, mix } from '@/features/buy/buyTheme';
 import { cardShadow } from '@/ui/kit';
+import { WritingScroll } from '@/ui/keyboard';
 
 import { Bars, CalendarGrid, Heatmap, Kpi, StatCard } from './charts';
 import type { HabitsTheme } from './habitsTheme';
@@ -114,7 +115,7 @@ function Body(p: HabitDetailProps & { habit: Habit; t: ReturnType<typeof useTran
   ];
 
   return (
-    <ScrollView contentContainerStyle={styles.body} testID="habit-detail-scroll">
+    <WritingScroll contentContainerStyle={styles.body} testID="habit-detail-scroll">
       <LinearGradient
         colors={[h.color, mix(h.color, '#000000', 0.72)]}
         start={{ x: 0, y: 0 }}
@@ -312,7 +313,7 @@ function Body(p: HabitDetailProps & { habit: Habit; t: ReturnType<typeof useTran
           ))
         )}
       </StatCard>
-    </ScrollView>
+    </WritingScroll>
   );
 }
 

@@ -1,15 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import {
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
@@ -17,6 +8,7 @@ import { useTheme } from '@/core/theme/ThemeProvider';
 import { DEFAULT_CATEGORY_COLOR } from '@/features/buy/logic';
 import { sansOf, TodoIcon } from '@/features/tasks/TodoParts';
 import { todoTheme } from '@/features/tasks/todoTheme';
+import { KeyboardRoom, WritingScroll } from '@/ui/keyboard';
 
 /** Gli stessi colori che il sito dà alle categorie nuove (più il grigio di partenza). */
 const SWATCHES = [
@@ -93,10 +85,7 @@ export default function Categories() {
   );
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <KeyboardRoom style={{ flex: 1 }}>
       <Pressable
         testID="categories-backdrop"
         accessibilityRole="button"
@@ -137,7 +126,7 @@ export default function Categories() {
           >
             {t('todo.categorie_nota')}
           </Text>
-          <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }}>
+          <WritingScroll keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }}>
             {cats.map((c) =>
               row(
                 c.uuid,
@@ -245,7 +234,7 @@ export default function Categories() {
               </>,
               true,
             )}
-          </ScrollView>
+          </WritingScroll>
           <Pressable
             testID="categories-done"
             accessibilityRole="button"
@@ -264,6 +253,6 @@ export default function Categories() {
           </Pressable>
         </Pressable>
       </Pressable>
-    </KeyboardAvoidingView>
+    </KeyboardRoom>
   );
 }

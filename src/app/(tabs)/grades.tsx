@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Alert, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import Svg, { Line } from 'react-native-svg';
@@ -66,6 +66,7 @@ import {
 import { hoTheme } from '@/features/home/HomeKit';
 import { Card, Header } from '@/ui/kit';
 import { Switch } from '@/ui/Switch';
+import { WritingScroll } from '@/ui/keyboard';
 
 const NO_COSTS: Costs = { exams: [], bands: [] };
 type Tab = 'done' | 'todo' | 'sim' | 'costo';
@@ -689,7 +690,7 @@ export default function GradesScreen() {
           </View>
         }
       />
-      <ScrollView
+      <WritingScroll
         contentContainerStyle={{
           padding: 14,
           paddingBottom: insets.bottom + 40,
@@ -1722,7 +1723,7 @@ export default function GradesScreen() {
             )}
           </Card>
         ) : null}
-      </ScrollView>
+      </WritingScroll>
     </View>
   );
 }

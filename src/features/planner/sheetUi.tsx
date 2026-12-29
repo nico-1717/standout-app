@@ -3,12 +3,13 @@
  * l'etichetta in maiuscoletto, le righe «etichetta a sinistra, controllo a destra», le pillole, gli interruttori.
  */
 import { useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Modal, Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Svg, { Path } from 'react-native-svg';
 
 import { mix } from '@/features/buy/buyTheme';
 import { Text } from '@/ui/CappedText';
+import { WritingScroll } from '@/ui/keyboard';
 
 import type { PlannerTheme } from './plannerTheme';
 
@@ -628,7 +629,7 @@ export function SelectField<T extends string>({
               boxShadow: '0 24px 60px -12px rgba(0,0,0,.4)',
             }}
           >
-            <ScrollView>
+            <WritingScroll>
               {options.map((o, i) => {
                 const on = o.id === value;
                 return (
@@ -678,7 +679,7 @@ export function SelectField<T extends string>({
                   </Pressable>
                 );
               })}
-            </ScrollView>
+            </WritingScroll>
           </View>
         </Pressable>
       </Modal>

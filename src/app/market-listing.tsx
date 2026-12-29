@@ -33,6 +33,7 @@ import {
   useUi,
   useWhen,
 } from '@/features/market/MarketUi';
+import { WritingScroll } from '@/ui/keyboard';
 
 /**
  * La scheda di un annuncio (public/market/listing.php): copertina, numeri, «Prendi» (oggi gratis), anteprima delle
@@ -421,7 +422,7 @@ export default function MarketListingScreen() {
           </View>
         }
       />
-      <ScrollView
+      <WritingScroll
         contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: insets.bottom + 60 }}
       >
         <View style={{ borderRadius: 22, overflow: 'hidden', backgroundColor: th.surface }}>
@@ -979,7 +980,7 @@ export default function MarketListingScreen() {
             </ScrollView>
           </View>
         ) : null}
-      </ScrollView>
+      </WritingScroll>
 
       <Sheet
         visible={reportOpen}

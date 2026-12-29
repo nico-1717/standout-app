@@ -1,19 +1,11 @@
 import { startTransition, useOptimistic, type ReactNode } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
 import { Text } from '@/ui/CappedText';
 import { blend, Ic, IconBtn, TextBtn, useThin, type ThinIcon } from '@/ui/thin';
+import { KeyboardRoom, WritingScroll } from '@/ui/keyboard';
 
 import { addDays, addMonths, monthEnd, monthStart, weekday } from './historyLogic';
 import type { Words } from './historyText';
@@ -51,10 +43,7 @@ export function HistSheet({
       onDismiss={onDismiss}
     >
       {visible ? (
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={[styles.backdrop, wide && { justifyContent: 'center' }]}
-        >
+        <KeyboardRoom style={[styles.backdrop, wide && { justifyContent: 'center' }]}>
           <Pressable
             testID="hist-sheet-out"
             accessibilityRole="button"
@@ -71,7 +60,7 @@ export function HistSheet({
             ]}
           >
             <View style={[styles.grip, { backgroundColor: c.line }]} />
-            <ScrollView
+            <WritingScroll
               scrollEnabled={!locked}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
@@ -82,10 +71,10 @@ export function HistSheet({
               }}
             >
               {children}
-            </ScrollView>
+            </WritingScroll>
           </View>
           {overlay}
-        </KeyboardAvoidingView>
+        </KeyboardRoom>
       ) : null}
     </Modal>
   );

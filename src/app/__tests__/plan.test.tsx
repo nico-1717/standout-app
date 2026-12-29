@@ -540,7 +540,7 @@ describe('the calendar of the projects', () => {
     expect(screen.queryByTestId('cal-today')).toBeNull();
   });
 
-  test('the free hours: a day, the ones beside it, and more days together', async () => {
+  test('the free hours: a day on its own, and more days together', async () => {
     const { plan, planner } = setup();
     planner.create({ title: 'Exam', date: day(14), allDay: true, importance: 'highest' });
     mockParams = { view: 'cal' };
@@ -562,10 +562,11 @@ describe('the calendar of the projects', () => {
       if (to.length) expect(screen.queryByTestId('cal-free-bubble')).toBeTruthy();
       await act(async () => pan().onFinalize!({}));
     };
-    // up by two hours: 6h are the whole glass. Then sideways: the next day gets the same
+    // up by two hours: 6h are the whole glass
     await move(at(6), at(6, 8), at(6, 8 + (H * 2) / 6));
     expect(free()).toEqual({ [day(6)]: 240 });
-    await move(at(6), at(6, 8), at(7, 8));
+    // the finger goes over the next days, and up to another line: only the day it started from changes
+    await move(at(7), at(7, 8), at(8, 40), at(1, 8 + (H * 2) / 6), at(8, 8 + (H * 2) / 6));
     expect(free()).toEqual({ [day(6)]: 240, [day(7)]: 240 });
     expect(screen.getByTestId('cal-free-total')).toHaveTextContent('46h free');
 

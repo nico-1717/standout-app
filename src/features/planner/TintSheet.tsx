@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native';
+import { TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Text } from '@/ui/CappedText';
+import { KeyboardRoom, WritingScroll } from '@/ui/keyboard';
 
 import type { sheetTheme } from './plannerTheme';
 import { SheetPanel, TxtBtn } from './sheetUi';
@@ -74,11 +75,8 @@ export function TintSheet(p: {
         </>
       }
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
-      >
-        <ScrollView
+      <KeyboardRoom style={{ flex: 1 }}>
+        <WritingScroll
           scrollEnabled={!p.still}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
@@ -120,8 +118,8 @@ export function TintSheet(p: {
             </View>
           ) : null}
           {p.children}
-        </ScrollView>
-      </KeyboardAvoidingView>
+        </WritingScroll>
+      </KeyboardRoom>
     </SheetPanel>
   );
 }

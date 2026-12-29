@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -16,6 +16,7 @@ import {
 import { Pill, trimNum } from '@/features/grades/parts';
 import { Card, Field, Header, PrimaryButton, SectionLabel, TextButton } from '@/ui/kit';
 import { Switch } from '@/ui/Switch';
+import { WritingScroll } from '@/ui/keyboard';
 
 const TYPE_KEY: Record<BonusType, string> = {
   fixed: 'voti.bonus_fisso',
@@ -133,7 +134,7 @@ function BonusForm({ bonus }: { bonus: Bonus | null }) {
           </Pressable>
         }
       />
-      <ScrollView
+      <WritingScroll
         contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 40, gap: 14 }}
         keyboardShouldPersistTaps="handled"
       >
@@ -203,7 +204,7 @@ function BonusForm({ bonus }: { bonus: Bonus | null }) {
         {bonus ? (
           <TextButton testID="bonus-delete" label={t('voti.elimina')} danger onPress={remove} />
         ) : null}
-      </ScrollView>
+      </WritingScroll>
     </View>
   );
 }

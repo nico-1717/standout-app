@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { haptic } from '@/ui/motion';
 import { useTranslation } from 'react-i18next';
 
@@ -37,6 +37,7 @@ import { useTodoScroll } from '@/features/tasks/todoScroll';
 import { todoTheme } from '@/features/tasks/todoTheme';
 import { cardShadow } from '@/ui/kit';
 import { PageTop } from '@/ui/PageTop';
+import { WritingScroll } from '@/ui/keyboard';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -271,10 +272,9 @@ export default function PillsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: td.page }}>
-      <ScrollView
+      <WritingScroll
         ref={scrollRef}
         keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
         contentContainerStyle={{
           paddingHorizontal: 16,
           paddingBottom: 120,
@@ -429,7 +429,7 @@ export default function PillsScreen() {
             </>
           )}
         </View>
-      </ScrollView>
+      </WritingScroll>
 
       <PillModal
         td={td}

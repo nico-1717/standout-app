@@ -27,6 +27,7 @@ import {
 import { localToday } from '@/features/tasks/groups';
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
+import { WritingScroll } from '@/ui/keyboard';
 
 /**
  * Le routine: l'elenco, dove si mettono nel giorno con un tocco alla loro ora di solito; toccandone una la si vede da sola
@@ -112,7 +113,7 @@ export default function PlannerRoutines() {
           onPut={put}
         />
       ) : (
-        <ScrollView
+        <WritingScroll
           testID="routines-list"
           contentContainerStyle={{
             paddingHorizontal: 16,
@@ -154,7 +155,7 @@ export default function PlannerRoutines() {
               onPress={() => setEdit({ card: null })}
             />
           </View>
-        </ScrollView>
+        </WritingScroll>
       )}
       {edit ? (
         <RoutineEdit
@@ -278,7 +279,7 @@ function One(p: {
         style={{ flex: 1 }}
       >
         {cards.map((c) => (
-          <ScrollView
+          <WritingScroll
             key={c.routine.uuid}
             style={{ width: w }}
             contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, gap: 20 }}
@@ -319,7 +320,7 @@ function One(p: {
               />
             </View>
             <StepColumn pt={pt} color={c.routine.color} start={p.at(c)} steps={c.steps} />
-          </ScrollView>
+          </WritingScroll>
         ))}
       </ScrollView>
       <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 34, gap: 12 }}>

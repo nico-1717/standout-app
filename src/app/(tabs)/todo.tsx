@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -34,6 +34,7 @@ import { cleanMinutes, humanDay, type UnderstoodPiece } from '@/features/tasks/t
 import { todoTheme } from '@/features/tasks/todoTheme';
 import { cardShadow } from '@/ui/kit';
 import { PageTop } from '@/ui/PageTop';
+import { WritingScroll } from '@/ui/keyboard';
 
 /** Quello che serve a tenere ferma una riga mentre la si tocca: giorno, ora e «fatta» di prima (il sito non riordina «da sotto il dito»). */
 type Pin = Pick<Task, 'uuid' | 'due_date' | 'due_time' | 'is_done'>;
@@ -335,10 +336,9 @@ export default function TodoScreen() {
           />
         </View>
       )}
-      <ScrollView
+      <WritingScroll
         ref={scrollRef}
         keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
         contentContainerStyle={{
           paddingHorizontal: selecting ? 0 : 16,
           paddingBottom: 120,
@@ -455,7 +455,7 @@ export default function TodoScreen() {
               ))
           )}
         </View>
-      </ScrollView>
+      </WritingScroll>
 
       <TaskProjectSheet
         visible={projectFor !== null || projectBulk}

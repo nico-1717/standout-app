@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -11,6 +11,7 @@ import type { GradeSettings } from '@/features/grades/logic';
 import { Pill, trimNum } from '@/features/grades/parts';
 import { Card, Field, Header, SectionLabel } from '@/ui/kit';
 import { Switch } from '@/ui/Switch';
+import { WritingScroll } from '@/ui/keyboard';
 
 const HONORS = [30, 30.5, 31, 32];
 
@@ -95,7 +96,7 @@ export default function GradeSettingsScreen() {
           </Pressable>
         }
       />
-      <ScrollView
+      <WritingScroll
         contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 40, gap: 14 }}
         keyboardShouldPersistTaps="handled"
       >
@@ -247,7 +248,7 @@ export default function GradeSettingsScreen() {
             />
           </View>
         </Card>
-      </ScrollView>
+      </WritingScroll>
     </View>
   );
 }

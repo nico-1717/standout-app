@@ -21,6 +21,7 @@ import { HoIcon, hoTheme, type HoIconName } from '@/features/home/HomeKit';
 import { localToday } from '@/features/tasks/groups';
 import { Card, Header, SectionLabel, bigNumber } from '@/ui/kit';
 import { Text } from '@/ui/CappedText';
+import { WritingScroll } from '@/ui/keyboard';
 
 type Period = 7 | 30 | 90 | 0;
 
@@ -269,7 +270,7 @@ export default function FlashcardStatsScreen() {
           </Pressable>
         }
       />
-      <ScrollView
+      <WritingScroll
         contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: insets.bottom + 40 }}
       >
         <View
@@ -782,7 +783,7 @@ export default function FlashcardStatsScreen() {
             })
           )}
         </Card>
-      </ScrollView>
+      </WritingScroll>
     </View>
   );
 }

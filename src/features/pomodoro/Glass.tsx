@@ -1,21 +1,13 @@
 import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { LinearGradient } from 'expo-linear-gradient';
 import { createContext, useContext, type ReactNode } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
 import { Text } from '@/ui/CappedText';
 import { blend, Ic, type ThinIcon } from '@/ui/thin';
+import { KeyboardRoom, WritingScroll } from '@/ui/keyboard';
 
 import { tints, type Tints } from './pageLogic';
 
@@ -96,10 +88,7 @@ export function GlassSheet({
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <TintContext.Provider value={tint}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={{ flex: 1, justifyContent: wide ? 'center' : 'flex-end' }}
-        >
+        <KeyboardRoom style={{ flex: 1, justifyContent: wide ? 'center' : 'flex-end' }}>
           <Pressable
             testID="glass-out"
             accessibilityRole="button"
@@ -146,7 +135,7 @@ export function GlassSheet({
                 backgroundColor: 'rgba(255,255,255,.5)',
               }}
             />
-            <ScrollView
+            <WritingScroll
               scrollEnabled={!locked}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
@@ -157,9 +146,9 @@ export function GlassSheet({
               }}
             >
               {children}
-            </ScrollView>
+            </WritingScroll>
           </View>
-        </KeyboardAvoidingView>
+        </KeyboardRoom>
       </TintContext.Provider>
     </Modal>
   );

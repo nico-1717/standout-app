@@ -1,0 +1,72 @@
+appId: app.standout.mobile
+name: What is being written is never under the keyboard
+---
+- runFlow: common/login.yaml
+- tapOn: Projects
+- waitForAnimationToEnd
+- tapOn:
+    id: proj-new-line
+- tapOn:
+    id: new-name
+- inputText: Physics
+- tapOn:
+    id: new-done
+- waitForAnimationToEnd
+# a line after the other, with «next» on the keyboard: the field goes down the page and stays in sight
+- scrollUntilVisible:
+    element:
+      id: proj-sub-add-line
+    direction: DOWN
+- tapOn:
+    id: proj-sub-add-line
+- waitForAnimationToEnd
+- takeScreenshot: 90-first
+- inputText: One
+- pressKey: Enter
+- inputText: Two
+- pressKey: Enter
+- inputText: Three
+- pressKey: Enter
+- inputText: Four
+- pressKey: Enter
+- waitForAnimationToEnd
+- takeScreenshot: 91-fifth
+- inputText: Five
+- pressKey: Enter
+- inputText: Six
+- pressKey: Enter
+- inputText: Seven
+- pressKey: Enter
+- inputText: Eight
+- waitForAnimationToEnd
+- takeScreenshot: 92-ninth
+- assertVisible:
+    id: proj-sub-input
+- pressKey: Enter
+- waitForAnimationToEnd
+- takeScreenshot: 93-after
+# the priorities of the day, in a sheet under the names of the sections
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: app-tab-bar
+    timeout: 25000
+- tapOn:
+    id: bar-planner
+- waitForAnimationToEnd
+- takeScreenshot: 94-calendar
+- tapOn:
+    id: section-planner
+- waitForAnimationToEnd
+- tapOn:
+    id: 'priority-open|priority-add'
+    index: 0
+- waitForAnimationToEnd
+- takeScreenshot: 95-priorities
+- tapOn:
+    id: 'priority-(new|[0-9]+)'
+    index: 0
+    optional: true
+- inputText: Study for the exam
+- waitForAnimationToEnd
+- takeScreenshot: 96-priority-written

@@ -1,12 +1,13 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, Dimensions, View, type ScrollViewInstance } from 'react-native';
+import { Alert, Dimensions, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
 import { localToday, visibleTasks } from '@/features/tasks/groups';
+import { WritingAnimatedScroll } from '@/ui/keyboard';
 import { DockHost, TopHost } from '@/ui/floatingDock';
 import { addDays } from '@/features/plan/days';
 import type { CalPage } from '@/features/plan/cal/api';
@@ -406,7 +407,7 @@ export default function ProjectsScreen() {
         {onCalendar ? null : top}
         <ScrollBridgeContext.Provider value={bridge}>
           <PageMovesContext.Provider value={moves}>
-            <Animated.ScrollView
+            <WritingAnimatedScroll
               ref={scroller}
               testID="proj-page"
               scrollEnabled={!held}
@@ -569,7 +570,7 @@ export default function ProjectsScreen() {
                   ) : null}
                 </>
               )}
-            </Animated.ScrollView>
+            </WritingAnimatedScroll>
           </PageMovesContext.Provider>
         </ScrollBridgeContext.Provider>
 

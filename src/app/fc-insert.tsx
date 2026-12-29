@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -58,6 +58,7 @@ import { langName } from '@/features/languages/langs';
 import { RoundFlag } from '@/features/languages/VocabCardBody';
 import { WordInsertRow } from '@/features/languages/WordInsertRow';
 import { PrimaryButton } from '@/ui/kit';
+import { WritingScroll } from '@/ui/keyboard';
 
 /** The website's autosave waits this long after the last change (fc_autosave_bar.js, attesa). */
 const AUTOSAVE_WAIT = 1800;
@@ -817,11 +818,10 @@ export default function InsertScreen() {
           <Icon d="M18 6L6 18M6 6l12 12" size={18} color="#fff" width={2.4} />
         </Pressable>
       ) : null}
-      <ScrollView
+      <WritingScroll
         contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: insets.bottom + 40 }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        automaticallyAdjustKeyboardInsets
       >
         {destination}
 
@@ -1042,7 +1042,7 @@ export default function InsertScreen() {
             onPress={() => edit(addEmptyRow(rows))}
           />
         </View>
-      </ScrollView>
+      </WritingScroll>
       {improve ? (
         <ImproveSheet
           key={improve.key}

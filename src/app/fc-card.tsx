@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -40,6 +40,7 @@ import {
 } from '@/features/flashcards/SaveBar';
 import { Eyebrow, PillButton, SectionHead, ToggleRow } from '@/features/flashcards/EditorParts';
 import { Card, TextButton } from '@/ui/kit';
+import { WritingScroll } from '@/ui/keyboard';
 
 type Side = 'q' | 'a';
 
@@ -480,14 +481,13 @@ export default function CardScreen() {
           </View>
         </View>
 
-        <ScrollView
+        <WritingScroll
           contentContainerStyle={{
             padding: 14,
             paddingBottom: insets.bottom + 40,
             gap: 14,
           }}
           keyboardShouldPersistTaps="handled"
-          automaticallyAdjustKeyboardInsets
         >
           {isNew && !isSub ? (
             <PillButton
@@ -716,7 +716,7 @@ export default function CardScreen() {
               </Pressable>
             </Card>
           ) : null}
-        </ScrollView>
+        </WritingScroll>
       </BarDockProvider>
       {picking && cid && data.deckId ? (
         <PickSubCards

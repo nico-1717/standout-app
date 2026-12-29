@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ScrollView } from 'react-native';
+import {} from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
@@ -11,6 +11,7 @@ import { PeopleView } from '@/features/planner/PeopleView';
 import { plannerTheme, sheetTheme } from '@/features/planner/plannerTheme';
 import { ListHead, SheetPanel } from '@/features/planner/sheetUi';
 import { localToday } from '@/features/tasks/groups';
+import { WritingScroll } from '@/ui/keyboard';
 
 const VIEWS = ['calendars', 'categories', 'people'] as const;
 type View = (typeof VIEWS)[number];
@@ -62,7 +63,7 @@ export default function PlannerManage() {
         />
       }
     >
-      <ScrollView
+      <WritingScroll
         key={view}
         testID={`manage-${view}`}
         keyboardShouldPersistTaps="handled"
@@ -91,7 +92,7 @@ export default function PlannerManage() {
         ) : book ? (
           <PeopleView {...common} book={book} search={account} lang={i18n.language} />
         ) : null}
-      </ScrollView>
+      </WritingScroll>
     </SheetPanel>
   );
 }

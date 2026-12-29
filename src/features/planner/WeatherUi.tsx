@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Linking, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Linking, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
 
@@ -11,6 +11,7 @@ import { wxDuration, wxIconName, wxTagText, wxTone, wxUvKey, type WxTone } from 
 import { wxSvg } from './weatherIcons';
 import { WxChart } from './WxChart';
 import { Switch } from '@/ui/Switch';
+import { WritingScroll } from '@/ui/keyboard';
 
 /** I colori dei tag (planner_griglia.css): sfondo e testo per tinta; al buio lo sfondo è il testo diluito. */
 export function wxToneColors(pt: PlannerTheme, t: WxTone): { bg: string; fg: string } {
@@ -525,7 +526,7 @@ export function WxPopup(p: {
             </Pressable>
           </View>
 
-          <ScrollView
+          <WritingScroll
             contentContainerStyle={{ paddingBottom: 24, gap: 10 }}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
@@ -682,7 +683,7 @@ export function WxPopup(p: {
                 {t('planner.disattiva_il_meteo')}
               </Text>
             </Pressable>
-          </ScrollView>
+          </WritingScroll>
         </View>
       </View>
     </Modal>

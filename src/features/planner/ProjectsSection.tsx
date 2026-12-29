@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { Animated, Dimensions, View, type ScrollViewInstance } from 'react-native';
+import { Dimensions, View, type ScrollViewInstance } from 'react-native';
 
 import type { CalPage } from '@/features/plan/cal/api';
 import { Calendar } from '@/features/plan/cal/Calendar';
@@ -9,6 +9,7 @@ import {
   ScrollBridgeContext,
   type ScrollBridge,
 } from '@/features/projects/ScrollBridge';
+import { WritingAnimatedScroll } from '@/ui/keyboard';
 import { DockHost, ShelfContext, TopHost } from '@/ui/floatingDock';
 
 /** Il respiro sopra il nome del mese. */
@@ -41,7 +42,7 @@ export function ProjectsSection({ under }: { under: number }) {
       >
         <ScrollBridgeContext.Provider value={bridge}>
           <PageMovesContext.Provider value={moves}>
-            <Animated.ScrollView
+            <WritingAnimatedScroll
               ref={scroller}
               testID="planner-projects-page"
               scrollEnabled={!held}
@@ -58,7 +59,7 @@ export function ProjectsSection({ under }: { under: number }) {
                 onPages={setPages}
                 under={under}
               />
-            </Animated.ScrollView>
+            </WritingAnimatedScroll>
           </PageMovesContext.Provider>
         </ScrollBridgeContext.Provider>
         <DockHost bottom={12} />

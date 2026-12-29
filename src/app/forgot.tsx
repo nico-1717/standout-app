@@ -1,12 +1,13 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Text } from 'react-native';
+import { Text } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { ApiError } from '@/core/api/httpApi';
 import { useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
 import { Field, PrimaryButton, TextButton } from '@/ui/kit';
+import { KeyboardRoom, WritingScroll } from '@/ui/keyboard';
 
 /** «Password dimenticata»: il server manda il link per email (si apre sul sito) e risponde sempre uguale. */
 export default function Forgot() {
@@ -37,11 +38,8 @@ export default function Forgot() {
   }
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView
+    <KeyboardRoom style={{ flex: 1 }}>
+      <WritingScroll
         contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 28 }}
         keyboardShouldPersistTaps="handled"
       >
@@ -84,7 +82,7 @@ export default function Forgot() {
           </>
         )}
         <TextButton label={t('auth.accedi')} onPress={() => router.back()} />
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </WritingScroll>
+    </KeyboardRoom>
   );
 }

@@ -4,7 +4,7 @@ import * as Updates from 'expo-updates';
 import * as Sharing from 'expo-sharing';
 import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -16,6 +16,7 @@ import { Card, Field, Header, PrimaryButton, TextButton } from '@/ui/kit';
 
 import { legalUrl } from './register';
 import { Switch } from '@/ui/Switch';
+import { WritingScroll } from '@/ui/keyboard';
 
 type Note = { kind: 'ok' | 'ko'; text: string } | null;
 
@@ -215,7 +216,7 @@ export default function AccountScreen() {
         top={insets.top}
         right={<TextButton label={t('comune.chiudi')} onPress={() => router.back()} />}
       />
-      <ScrollView
+      <WritingScroll
         contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }}
         keyboardShouldPersistTaps="handled"
       >
@@ -389,7 +390,7 @@ export default function AccountScreen() {
             Updates.createdAt ? ` · ${Updates.createdAt.toLocaleString()}` : ''
           } · runtime ${Updates.runtimeVersion ? Updates.runtimeVersion.slice(0, 8) : '-'}`}
         </Text>
-      </ScrollView>
+      </WritingScroll>
     </View>
   );
 }
