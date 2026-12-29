@@ -55,9 +55,16 @@ describe('what was done of the plan of a day', () => {
     x.did(18, x.app, 45);
     const { asked, did, other } = x.model().dayDone(D(18));
     expect(asked).toEqual([
-      { id: x.reti, minutes: 120, done: 120 },
-      { id: x.code, minutes: 60, done: 0 },
+      { id: x.reti, minutes: 120, done: 120, over: 30 },
+      { id: x.code, minutes: 60, done: 0, over: 0 },
     ]);
+    // the lines of the window of that day: all that was done, then what was not planned
+    const rows = x.model().dayRows(D(18));
+    expect(rows.slice(0, 2)).toEqual([
+      { id: x.reti, plan: 120, done: 150 },
+      { id: x.code, plan: 60, done: 0 },
+    ]);
+    expect(rows.slice(2).every((r) => r.plan === 0 && r.done > 0)).toBe(true);
     expect(did.reduce((n, p) => n + p.minutes, 0)).toBe(150);
     expect(other).toEqual([{ id: x.app, minutes: 45 }]);
   });

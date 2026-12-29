@@ -8,6 +8,7 @@ import { Switch } from '@/ui/Switch';
 import { hm, I, N, nextStep, wordColor } from '../calModel';
 import { addDays } from '../days';
 import { useCal } from './api';
+import { DayBar, DayTag } from './DayBar';
 import { DatesOn, datesOn } from './DateWindow';
 import { Flag, RED, useCl } from './look';
 import { Choice, Go, Head, Ic, Link, Nothing, Pill, Row, Segment, Step } from './parts';
@@ -142,6 +143,19 @@ export function DayWindow({ day }: { day: number }) {
   const own = model.data.settings.overrides[I(day)] !== undefined;
   const rest = !past && model.rest.has(day);
   const dates = datesOn(model, day);
+  // a day gone by, and today, show what was done of the plan; a day with no plan kept only what was done
+  const now = day === model.today;
+  const compare = day <= model.today ? model.dayRows(day) : [];
+  const planned = compare.reduce((n, x) => n + x.plan, 0);
+  const bars = now || (past && planned > 0);
+  const scale = Math.max(1, ...compare.map((x) => Math.max(x.plan, x.done)));
+  const doneAll = model.doneOn(day);
+  const lines = bars
+    ? [
+        ...(now ? rows.map((x) => x.id) : compare.map((x) => x.id)),
+        ...(now ? compare.filter((x) => !order.includes(x.id)).map((x) => x.id) : []),
+      ]
+    : rows.map((x) => x.id);
 
   /** who shares the day changes its part of it; the others have their own minutes */
   const setMinutes = (id: string, m: number) => {
@@ -185,51 +199,87 @@ export function DayWindow({ day }: { day: number }) {
       <Head
         title={words.day(day)}
         sub={
-          past
-            ? used
-              ? t('cal.fatte', { h: hm(used) })
-              : ''
-            : rest
-              ? t('cal.giorno_riposo')
-              : t('cal.di_liberi', { a: hm(Math.max(0, free - used)), b: hm(free) }) +
-                (model.light.has(day) ? `, ${t('cal.riposo_rip')}` : '')
+          bars && !rest && (planned || doneAll)
+            ? t('cal.fatto_previsto', { a: hm(doneAll), b: hm(planned) })
+            : past
+              ? used
+                ? t('cal.fatte', { h: hm(used) })
+                : ''
+              : rest
+                ? t('cal.giorno_riposo')
+                : t('cal.di_liberi', { a: hm(Math.max(0, free - used)), b: hm(free) }) +
+                  (model.light.has(day) ? `, ${t('cal.riposo_rip')}` : '')
         }
         button={t('cal.fatto')}
         onButton={back}
       />
       <View style={{ marginTop: 8 }}>
         <DatesOn day={day} project={sel} />
-        {rows.map((x) => {
-          const p = model.pen(x.id);
-          return (
+        {lines.map((id) => {
+          const p = model.pen(id);
+          const x = rows.find((r) => r.id === id);
+          const row = bars ? compare.find((r) => r.id === id) : undefined;
+          // of today one changes what is planned; the rest is only read
+          const change = !past && x;
+          const line = first();
+          const inner = (
             <Row
-              key={x.id}
-              first={first()}
+              first={row ? true : line}
               name={p.name}
               color={wordColor(p.color, c.dark)}
-              sub={model.where(x.id)}
+              sub={model.where(id)}
             >
-              {past ? (
-                <Text style={{ color: c.t, fontSize: 16, fontWeight: '700' }}>{hm(x.minutes)}</Text>
-              ) : (
+              {change ? (
                 <>
                   <Step
-                    testID={`cal-min-${x.id}`}
+                    testID={`cal-min-${id}`}
                     text={x.minutes ? hm(x.minutes) : '–'}
-                    onLess={() => less(x.id, x.minutes)}
-                    onMore={() => setMinutes(x.id, nextStep(x.minutes, 1))}
+                    onLess={() => less(id, x.minutes)}
+                    onMore={() => setMinutes(id, nextStep(x.minutes, 1))}
                   />
-                  {day === model.today ? (
+                  {now ? (
                     <Go
-                      testID={`cal-day-go-${x.id}`}
+                      testID={`cal-day-go-${id}`}
                       color={p.color}
                       label={t('cal.avvia', { n: p.name })}
-                      onPress={() => start(x.id, x.minutes)}
+                      onPress={() => start(id, x.minutes)}
                     />
                   ) : null}
                 </>
+              ) : row ? (
+                <DayTag row={row} color={p.color} />
+              ) : (
+                <Text style={{ color: c.t, fontSize: 16, fontWeight: '700' }}>
+                  {hm(x?.minutes ?? 0)}
+                </Text>
               )}
             </Row>
+          );
+          if (!row) return <View key={id}>{inner}</View>;
+          return (
+            <View
+              key={id}
+              testID={`cal-line-${id}`}
+              style={{ borderTopWidth: line ? 0 : 1, borderTopColor: c.line, paddingBottom: 9 }}
+            >
+              {inner}
+              <DayBar row={row} color={p.color} scale={scale} />
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <Text style={{ color: c.t2, fontSize: 12.5, fontWeight: '500' }}>
+                  {row.plan
+                    ? t('cal.fatto_previsto', { a: hm(row.done), b: hm(row.plan) })
+                    : t('cal.fatte', { h: hm(row.done) })}
+                </Text>
+                {change ? <DayTag row={row} color={p.color} /> : null}
+              </View>
+            </View>
           );
         })}
         {rest ? (

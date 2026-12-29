@@ -112,8 +112,15 @@ export function soundsLike(
 /* ---------------- the model ---------------- */
 
 /** What was planned on a day, with how much of it was done, and the time of the projects: in the plan, and out of it. */
+/** A line of the window of a day: what was planned for a project and what was done; plan 0 = not planned. */
+export interface DayRow {
+  id: string;
+  plan: number;
+  done: number;
+}
 export interface DayDone {
-  asked: { id: string; minutes: number; done: number }[];
+  /** `over` = done in it beyond the plan */
+  asked: { id: string; minutes: number; done: number; over: number }[];
   did: { id: string; minutes: number }[];
   other: { id: string; minutes: number }[];
 }
@@ -693,7 +700,7 @@ export class CalModel {
    * or of what is inside it (not of what repeats there, that wants its own time). What is of nobody was not planned. (combina() on the website)
    */
   private match(plan: { id: string; minutes: number }[], d: number): DayDone {
-    const asked = plan.map((p) => ({ ...p, done: 0 }));
+    const asked = plan.map((p) => ({ ...p, done: 0, over: 0 }));
     const did: { id: string; minutes: number }[] = [];
     const other: { id: string; minutes: number }[] = [];
     const place = new Map(asked.map((p) => [p.id, p]));
@@ -711,11 +718,13 @@ export class CalModel {
       }
       did.push({ id, minutes });
       let left = minutes;
-      for (const p of above ? [place.get(above)!] : inside) {
+      const into = above ? [place.get(above)!] : inside;
+      for (const p of into) {
         const n = Math.min(left, p.minutes - p.done);
         p.done += n;
         left -= n;
       }
+      into[into.length - 1]!.over += left;
     }
     return { asked, did, other };
   }
@@ -733,6 +742,25 @@ export class CalModel {
       this.dones.set(d, (x = this.match(plan, d)));
     }
     return x;
+  }
+  /**
+   * The lines of a day gone by, or of today: the projects of the plan with all that was done in them, then what was not
+   * planned. Of today the plan is the one in the agenda, that can still be changed. (righeFatte() on the website)
+   */
+  dayRows(d: number): DayRow[] {
+    const { asked, other } = this.dayDone(d);
+    const done = new Map(asked.map((p) => [p.id, Math.round(p.done + p.over)]));
+    const planned = (d === this.today ? this.agenda(d) : asked).map(({ id, minutes }) => ({
+      id,
+      plan: Math.round(minutes),
+      done: done.get(id) ?? 0,
+    }));
+    if (d < this.today) planned.sort((a, b) => Math.max(b.plan, b.done) - Math.max(a.plan, a.done));
+    const extra = other
+      .map((p) => ({ id: p.id, plan: 0, done: Math.round(p.minutes) }))
+      .filter((p) => p.done >= 1 && !planned.some((x) => x.id === p.id))
+      .sort((a, b) => b.done - a.done);
+    return [...planned, ...extra];
   }
   /**
    * How much of the plan of some projects was done on a day (0-1), without what repeats, that has its own line. If nothing was planned,

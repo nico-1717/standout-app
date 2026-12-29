@@ -800,26 +800,26 @@ export default function PomodoroScreen() {
           />
         ) : null}
         {state === 'idle' ? (
-          <>
-            <TopIcon
-              testID="pomodoro-goal"
-              icon="bell"
-              label={t('pomodoro.pp_promemoria')}
-              onPress={() => setSheet('goal')}
-            />
-            <TopIcon
-              testID="pomodoro-history"
-              icon="history"
-              label={t('pomodoro.storico')}
-              onPress={() =>
-                // a session added there starts from the project chosen here
-                router.push({
-                  pathname: '/pomodoro-history',
-                  params: shownProject ? { timer: shownProject } : {},
-                })
-              }
-            />
-          </>
+          <TopIcon
+            testID="pomodoro-goal"
+            icon="bell"
+            label={t('pomodoro.pp_promemoria')}
+            onPress={() => setSheet('goal')}
+          />
+        ) : null}
+        {state === 'idle' || state === 'break' ? (
+          <TopIcon
+            testID="pomodoro-history"
+            icon="history"
+            label={t('pomodoro.storico')}
+            onPress={() =>
+              // a session added there starts from the project chosen here
+              router.push({
+                pathname: '/pomodoro-history',
+                params: shownProject ? { timer: shownProject } : {},
+              })
+            }
+          />
         ) : null}
         <View style={{ marginLeft: 4 }}>
           <Avatar
