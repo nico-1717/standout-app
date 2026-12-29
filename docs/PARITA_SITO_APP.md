@@ -95,6 +95,7 @@ queste differenze sono **volute**:
 | Foglio dell'evento | interruttore Planner / Calendario, titolo e ore grandi, foglio del colore dell'evento | com'era |
 | Feste, compleanni, date dei progetti (`looks.ts`, `DateMarks.tsx`) | una festa o una vacanza colora tutti i suoi giorni, un compleanno è una pillola con la torta, una data importante di un progetto è una bandierina; l'aspetto si capisce dal nome del calendario (o si sceglie: per ora lo ricorda il telefono, chiave `calendar_style:<uuid>`; sul sito servirà una colonna) | tutti uguali |
 | Calendari, categorie, persone e luoghi (`planner-manage.tsx`) | un foglio con tre elenchi: i calendari con la casella del giorno e l'interruttore, le categorie con le ore del mese, le persone e i luoghi | nella finestra di prima |
+| Routine (`RoutineTray.tsx`, `RoutineBlockSheet.tsx`, `RoutineEdit.tsx`, `planner-routines.tsx`) | mezzo foglio sotto la giornata: si sceglie e si tocca l'ora; la routine chiusa è un blocco nell'orario, toccandolo si sposta, si apre o si toglie; elenco con strisce, una alla volta, foglio per cambiarla | nella finestra di prima, la chiusa è una riga in alto |
 | Progetti del giorno (`dayProjects.ts`) | tastino al posto dei preferiti: ogni progetto con le ore che restano da mettere | preferiti |
 
 La versione del sito è già scritta nel ramo `calendar-planner-split` del repository del sito. Quando si porta: i testi di

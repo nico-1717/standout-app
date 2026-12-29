@@ -618,7 +618,14 @@ export function DayGrid(
     onPick?: (ev: EventView) => void;
     picks?: Record<string, true>;
     /** cosa si sta posando col tocco lungo: colore, nome e (per un'abitudine) i minuti fissi */
-    tool?: { color: string; name: string; icon: string | null; fixed: number | null };
+    tool?: {
+      color: string;
+      name: string;
+      icon: string | null;
+      fixed: number | null;
+      /** i minuti di ogni passaggio di una routine: una riga dove finisce ognuno */
+      steps?: number[];
+    };
     /** il dito è stato alzato dopo un tocco lungo: da quando a quando (minuti dal giorno) */
     onPlace?: (startMin: number, endMin: number) => void;
     /** la colonna delle ore a sinistra: con più giorni affiancati ce l'ha solo il primo (gli altri 0) */
@@ -760,6 +767,20 @@ export function DayGrid(
             borderColor: ghostColor,
           }}
         >
+          {(p.tool?.steps ?? []).slice(0, -1).map((_, i, list) => (
+            <View
+              key={i}
+              style={{
+                position: 'absolute',
+                left: 0,
+                right: 0,
+                top: list.slice(0, i + 1).reduce((n, m) => n + m, 0) * ghostPpm,
+                height: 1,
+                backgroundColor: ghostColor,
+                opacity: 0.6,
+              }}
+            />
+          ))}
           <Text
             numberOfLines={1}
             style={{ color: pt.ink, fontSize: 13, fontWeight: '600', fontFamily: pt.sans }}

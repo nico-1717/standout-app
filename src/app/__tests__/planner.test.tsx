@@ -362,10 +362,9 @@ describe.each(['standard', 'paper'] as const)('Planner day screen (%s)', (style)
     mockUpdateSettings.mockClear();
     await renderIt();
     await fireEvent.press(screen.getByTestId('fab-routine'));
-    expect(mockPush).toHaveBeenLastCalledWith({
-      pathname: '/planner-routines',
-      params: { date: TODAY },
-    });
+    expect(screen.getByTestId('routine-tray')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('fab-routine'));
+    expect(screen.queryByTestId('routine-tray')).toBeNull();
     await fireEvent.press(screen.getByTestId('planner-avatar'));
     expect(mockPush).toHaveBeenLastCalledWith('/account');
     await fireEvent.press(screen.getByTestId('fab-toggle'));
@@ -515,9 +514,8 @@ describe.each(['standard', 'paper'] as const)('Planner day screen (%s)', (style)
     expect(screen.getByTestId('sheet-title')).toBeTruthy();
   });
 
-  test('a closed routine is one bar; opening it shows its steps; deleting asks first', async () => {
-    const repo = setup();
-    const id = repo.saveRoutine({
+  const morning = (repo: PlannerRepo) =>
+    repo.saveRoutine({
       name: 'Morning',
       color: '#C6B6A6',
       items: [
@@ -525,24 +523,68 @@ describe.each(['standard', 'paper'] as const)('Planner day screen (%s)', (style)
         { name: 'Breakfast', minutes: 20 },
       ],
     })!;
-    repo.insertRoutine(id, TODAY, '07:00');
-    const group = repo.rows()[0]!.routine_group!;
-    await renderIt();
-    expect(screen.getByTestId(`routine-${group}`)).toBeTruthy();
-    expect(screen.queryByText('Shower')).toBeNull();
-    await fireEvent.press(screen.getByTestId(`routine-toggle-${group}`));
-    await screen.rerender(
+  const again = () =>
+    screen.rerender(
       <ThemeProvider>
         <PlannerScreen />
       </ThemeProvider>,
     );
+
+  test('a routine goes straight into the day: choose it, tap the hour; tapped again it is edited', async () => {
+    const repo = setup();
+    const id = morning(repo);
+    await renderIt();
+    await fireEvent.press(screen.getByTestId('fab-routine'));
+    await fireEvent.press(screen.getByTestId(`routine-pick-${id}`));
+    expect(screen.getByTestId('routine-tray-title')).toHaveTextContent('Tap the hour');
+    expect(screen.queryByTestId('armed-chip')).toBeNull();
+    await fireEvent.press(screen.getByTestId(`routine-pick-${id}`));
+    expect(screen.getByTestId('routine-name')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('routine-cancel'));
+    await fireEvent.press(screen.getByTestId('grid-empty'), { nativeEvent: { locationY: 600 } });
+    const placed = repo.eventsInRange(TODAY, TODAY);
+    expect(placed.map((e) => e.title)).toEqual(['Shower', 'Breakfast']);
+    expect(screen.getByTestId('routine-tray-title')).toHaveTextContent(
+      `Morning is at ${placed[0]!.start}`,
+    );
+    // un secondo tocco distratto non ne mette un'altra
+    expect(screen.getByTestId(`routine-pick-${id}`)).not.toBeSelected();
+  });
+
+  test('a closed routine is one block in the day; tapping it moves, opens or deletes all of it', async () => {
+    const repo = setup();
+    repo.insertRoutine(morning(repo), TODAY, '07:00');
+    const group = repo.rows()[0]!.routine_group!;
+    await renderIt();
+    expect(screen.queryByText('Shower')).toBeNull();
+    await fireEvent.press(screen.getByTestId(`ev-routine-${group}`));
+    expect(screen.getByTestId('routine-end')).toHaveTextContent('07:30');
+    await fireEvent.press(screen.getByTestId('routine-block-steps'));
+    await again();
+    // aperta: i passaggi stanno nell'orario, e la riga in alto la richiude o la toglie
     expect(screen.getByText('Shower')).toBeTruthy();
+    expect(screen.getByTestId(`routine-${group}`)).toBeTruthy();
     const alert = jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
       buttons?.find((b) => b.style === 'destructive')?.onPress?.();
     });
     await fireEvent.press(screen.getByTestId(`routine-del-${group}`));
     expect(alert).toHaveBeenCalled();
     expect(repo.rows()).toHaveLength(0);
+  });
+
+  test('in the selection a closed routine counts as one thing and moves with all its steps', async () => {
+    const repo = setup();
+    repo.insertRoutine(morning(repo), TODAY, '07:00');
+    const group = repo.rows()[0]!.routine_group!;
+    await renderIt();
+    await fireEvent.press(screen.getByTestId('fab-shift'));
+    await fireEvent.press(screen.getByTestId(`ev-routine-${group}`));
+    expect(screen.getByTestId('select-count')).toHaveTextContent('1 selected');
+    await fireEvent.press(screen.getByTestId('select-later'));
+    await fireEvent.press(screen.getByTestId('select-done'));
+    const [a, b] = repo.eventsInRange(TODAY, TODAY);
+    expect(minutesBetween(a!.start, b!.end)).toBe(30);
+    expect(a!.start > '07:00').toBe(true);
   });
   test('opened from the calendar widget: today, the day view and the smart bar, the link used once', async () => {
     setup();

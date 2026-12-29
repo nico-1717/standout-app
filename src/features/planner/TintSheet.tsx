@@ -31,6 +31,8 @@ export function TintSheet(p: {
     focus?: boolean;
   };
   side?: ReactNode;
+  /** fermo: si sta trascinando una riga */
+  still?: boolean;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -77,6 +79,7 @@ export function TintSheet(p: {
         style={{ flex: 1 }}
       >
         <ScrollView
+          scrollEnabled={!p.still}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 44 }}

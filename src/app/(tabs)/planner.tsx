@@ -54,7 +54,11 @@ import { LineIcon } from '@/features/planner/PlannerIcons';
 import { addDays, dayProgress, isoWeekday } from '@/features/habits/logic';
 import { SearchSheet } from '@/features/planner/SearchSheet';
 import { ArmSheet, type ArmMode } from '@/features/planner/ArmSheet';
-import { armedMinutes, type Armed } from '@/features/planner/armed';
+import { armedFromRoutine, armedMinutes, type Armed } from '@/features/planner/armed';
+import { askRemove, RoutineBlockSheet } from '@/features/planner/RoutineBlockSheet';
+import { RoutineEdit } from '@/features/planner/RoutineEdit';
+import { routineCards, type RoutineCard } from '@/features/planner/routineFacts';
+import { RoutineTray, TRAY_H } from '@/features/planner/RoutineTray';
 import type { Habit, HabitLog } from '@/features/habits/logic';
 import { PillNotices } from '@/features/planner/PillNotices';
 import { EventSheet, type SheetTarget } from '@/features/planner/EventSheet';
@@ -101,6 +105,9 @@ const VIEWS: Record<Section, readonly PlannerView[]> = {
 const SECTION_KEY = 'planner_section';
 const DAYS_KEY = 'planner_days';
 const MONTHS_KEY = 'calendar_months';
+/** davanti al gruppo: l'uid del blocco che fa le veci di una routine chiusa */
+const FOLDED = 'routine-';
+const isFolded = (ev: EventView) => ev.uid.startsWith(FOLDED);
 
 /**
  * Una pagina, tre sezioni (`SectionWords`): il Calendario mostra solo gli eventi (mese, settimana, giorno); il Planner è la
@@ -228,6 +235,10 @@ export default function PlannerScreen() {
   // l'elenco dei progetti del giorno, aperto sotto il suo tastino
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [armed, setArmed] = useState<Armed | null>(null);
+  // le routine: il mezzo foglio sotto la giornata, quella che si cambia, e quella toccata in un giorno
+  const [tray, setTray] = useState<{ placed: { name: string; time: string } | null } | null>(null);
+  const [routineEdit, setRoutineEdit] = useState<{ card: RoutineCard | null } | null>(null);
+  const [routineBlock, setRoutineBlock] = useState<{ group: string; day: string } | null>(null);
   // dopo una scelta il foglio sparisce subito (senza la discesa), alla riapertura torna a salire
   const [armPicked, setArmPicked] = useState(false);
   const [sheet, setSheet] = useState<{ key: number; target: SheetTarget } | null>(null);
@@ -433,10 +444,17 @@ export default function PlannerScreen() {
     setAgendaFrom(null);
     setProjectsOpen(false);
     setArmed(null);
+    setTray(null);
   };
   const moveEvent = useCallback(
     (ev: EventView, startMin: number) => {
-      if (repo?.moveTo(ev, startMin)) changed();
+      const moved = isFolded(ev)
+        ? repo?.moveRoutineBlock(
+            repo.eventsInRange(ev.date, ev.date).filter((e) => e.routineGroup === ev.routineGroup),
+            startMin,
+          )
+        : repo?.moveTo(ev, startMin);
+      if (moved) changed();
     },
     [repo, changed],
   );
@@ -556,15 +574,37 @@ export default function PlannerScreen() {
   // si disarma uscendo dalla vista giorno (o entrando nella lista): non c'è più una griglia dove appoggiarlo
   if (armed && (mode !== 'day' || agendaView)) setArmed(null);
   if (projectsOpen && mode !== 'day') setProjectsOpen(false);
+  if (tray && (mode !== 'day' || agendaView)) setTray(null);
+  const cardOf = (uuid: string | null | undefined) =>
+    routineCards(repo.routines(), repo.routineItems(), repo.routineStarts()).find(
+      (c) => c.routine.uuid === uuid,
+    ) ?? null;
+  const toggleTray = () => {
+    setArmed(null);
+    setProjectsOpen(false);
+    setTray(tray ? null : { placed: null });
+  };
+  /** posa quello che è scelto; una routine lascia aperto il suo foglio, per metterne un'altra */
+  const placeArmed = (
+    a: Exclude<Armed, { kind: 'category' }>,
+    d: string,
+    at: string,
+    min: number,
+  ) => {
+    if (a.kind === 'routine') {
+      repo.insertRoutine(a.uuid, d, at);
+      setTray({ placed: { name: a.name, time: at } });
+    } else repo.placeLinked(a, d, at, min);
+    setArmed(null);
+    haptic.tap();
+    changed();
+  };
   /** il tocco su un punto libero della griglia: con un attrezzo armato si posa lì, altrimenti si apre il foglio */
   const tapGrid = (d: string, minutes: number) => {
     const h = String(Math.floor(minutes / 60)).padStart(2, '0');
     const m = String(minutes % 60).padStart(2, '0');
     if (armed && armed.kind !== 'category') {
-      repo.placeLinked(armed, d, `${h}:${m}`, armedMinutes(armed, ZOOMS[step].slotMin));
-      setArmed(null);
-      haptic.tap();
-      changed();
+      placeArmed(armed, d, `${h}:${m}`, armedMinutes(armed, ZOOMS[step].slotMin));
       return;
     }
     openNew({
@@ -579,10 +619,7 @@ export default function PlannerScreen() {
     if (picks) return;
     const startAt = timeOf(start);
     if (armed && armed.kind !== 'category') {
-      repo.placeLinked(armed, d, startAt, Math.max(1, end - start));
-      setArmed(null);
-      haptic.tap();
-      changed();
+      placeArmed(armed, d, startAt, Math.max(1, end - start));
       return;
     }
     openNew({
@@ -594,15 +631,34 @@ export default function PlannerScreen() {
     });
   };
   const inPlanner = section === 'planner';
+  // i pezzi della routine toccata, riletti a ogni cambio (l'ora si sposta dal suo foglio)
+  const blockPieces = routineBlock
+    ? repo
+        .eventsInRange(routineBlock.day, routineBlock.day)
+        .filter((e) => e.routineGroup === routineBlock.group)
+    : [];
   const picked = picks ? Object.values(picks) : [];
+  // anche il blocco di una routine chiusa ha il segno, quando sono scelti i suoi passaggi
   const pickMarks: Record<string, true> | null = picks
-    ? Object.fromEntries(Object.keys(picks).map((k) => [k, true as const]))
+    ? Object.fromEntries(
+        picked.flatMap((e) => [
+          [e.uid, true as const],
+          ...(e.routineGroup ? [[`${FOLDED}${e.routineGroup}`, true as const] as const] : []),
+        ]),
+      )
     : null;
-  /** sceglie o toglie un evento; il primo apre la selezione */
+  /** sceglie o toglie un evento; il primo apre la selezione. Una routine chiusa vale tutti i suoi passaggi */
   const pickEvent = (ev: EventView) => {
-    haptic.tap();
     setArmed(null);
+    setTray(null);
     setProjectsOpen(false);
+    if (isFolded(ev)) {
+      pickMany(
+        repo.eventsInRange(ev.date, ev.date).filter((e) => e.routineGroup === ev.routineGroup),
+      );
+      return;
+    }
+    haptic.tap();
     setPicks((cur) => {
       const next = { ...cur };
       if (next[ev.uid]) delete next[ev.uid];
@@ -674,7 +730,7 @@ export default function PlannerScreen() {
     let list: EventView[];
     if (inPlanner) {
       const d = firstPicked?.date ?? date;
-      list = partsOf(d).shown.filter(
+      list = partsOf(d).events.filter(
         (e) =>
           !firstPicked ||
           (!e.allDay && !e.multiday && minutesOf(e.start) >= minutesOf(firstPicked.start)),
@@ -815,28 +871,32 @@ export default function PlannerScreen() {
   // le righe delle ore si disegnano solo attorno alla parte visibile (in minuti: la densità cambia sotto le dita)
   const half = windowHalfSpan(step === 'agenda' ? 'h3' : step, 900);
   const rowWindow = { from: zoomer.center - half, to: zoomer.center + half };
-  /** la colonna di un giorno quando se ne vedono tre: la routine chiusa è un blocco solo, come sul sito */
-  const columnOf = (d: string) => {
-    const dp = partsOf(d);
-    const folded = dp.blocks
+  /** la routine chiusa è un blocco solo, alla sua ora, come sul sito */
+  const foldedOf = (dp: ReturnType<typeof partsOf>) =>
+    dp.blocks
       .filter((b) => b.collapsed)
       .map((b): EventView => {
-        const one = dp.events.find((e) => e.routineGroup === b.group)!;
+        const pieces = dp.events
+          .filter((e) => e.routineGroup === b.group)
+          .sort((x, y) => x.start.localeCompare(y.start))
+          .map(live);
         return {
-          ...one,
-          uid: `routine-${b.group}`,
+          ...pieces[0]!,
+          uid: `${FOLDED}${b.group}`,
           title: b.name,
-          start: b.start,
-          end: b.end,
+          start: pieces[0]!.start,
+          end: pieces[pieces.length - 1]!.end,
           // è la routine intera, non il suo primo passaggio: niente casella
           habitUuid: null,
           type: 'event',
         };
       });
-    return { bands: dp.bands, grid: [...dp.grid, ...folded] };
+  const columnOf = (d: string) => {
+    const dp = partsOf(d);
+    return { bands: dp.bands, grid: [...dp.grid, ...foldedOf(dp)] };
   };
-  const openIn = (d: string) => (ev: EventView) =>
-    ev.uid.startsWith('routine-') ? toDay(d) : open(ev);
+  const openAny = (ev: EventView) =>
+    isFolded(ev) ? setRoutineBlock({ group: ev.routineGroup!, day: ev.date }) : open(ev);
   const renderDays = (first: string, cur: boolean, startY: number) => {
     const list = Array.from({ length: DAYS_SHOWN }, (_, i) => addDaysIso(first, i));
     const gutter = 50;
@@ -977,13 +1037,12 @@ export default function PlannerScreen() {
                   zoom={zoomStep}
                   width={i ? colW : colW + gutter}
                   now={d === today ? now : null}
-                  onOpen={openIn(d)}
+                  onOpen={openAny}
                   onToggle={toggle}
                   onHold={pickEvent}
                   onPick={picks ? pickEvent : undefined}
                   picks={pickMarks ?? undefined}
                   onMove={moveEvent}
-                  movable={(ev) => !ev.uid.startsWith('routine-')}
                   onDragActive={setDragging}
                   onEmptyTap={(minutes) => (picks ? undefined : tapGrid(d, minutes))}
                   onPlace={(start, end) => placeGrid(d, start, end)}
@@ -997,6 +1056,8 @@ export default function PlannerScreen() {
   };
   const renderDay = (d: string, cur: boolean, startY: number) => {
     const dp = partsOf(d);
+    // nell'orario una routine chiusa è un blocco: la riga in alto serve a richiudere quelle aperte (e nell'elenco a tutte)
+    const bars = inPlanner ? dp.blocks.filter((b) => agendaView || !b.collapsed) : [];
     return (
       <View
         style={{ flex: 1 }}
@@ -1043,11 +1104,11 @@ export default function PlannerScreen() {
                   }
                 : undefined
             }
-            contentContainerStyle={{ paddingBottom: 120 }}
+            contentContainerStyle={{ paddingBottom: tray ? TRAY_H + 40 : 120 }}
           >
-            {inPlanner && dp.blocks.length ? (
+            {bars.length ? (
               <View style={{ gap: 4, paddingHorizontal: 10, paddingTop: 8 }}>
-                {dp.blocks.map((b) => (
+                {bars.map((b) => (
                   <RoutineBar
                     key={b.group}
                     pt={pt}
@@ -1057,21 +1118,10 @@ export default function PlannerScreen() {
                       changed();
                     }}
                     onDelete={() =>
-                      Alert.alert(
-                        t('planner.elimino_tutta_la_routine'),
-                        t('planner.tutti_i_passaggi_di_questo'),
-                        [
-                          { text: t('comune.annulla'), style: 'cancel' },
-                          {
-                            text: t('planner.elimina'),
-                            style: 'destructive',
-                            onPress: () => {
-                              repo.removeRoutineBlock(b.group);
-                              changed();
-                            },
-                          },
-                        ],
-                      )
+                      askRemove(t, () => {
+                        repo.removeRoutineBlock(b.group);
+                        changed();
+                      })
                     }
                   />
                 ))}
@@ -1126,12 +1176,12 @@ export default function PlannerScreen() {
                   calendars={calendars}
                   own={own}
                   day={d}
-                  events={dp.grid}
+                  events={inPlanner ? [...dp.grid, ...foldedOf(dp)] : dp.grid}
                   weather={mode === 'day' ? wxCtx : undefined}
                   zoom={step}
                   width={width}
                   now={d === today ? now : null}
-                  onOpen={open}
+                  onOpen={openAny}
                   onToggle={toggle}
                   onHold={pickEvent}
                   onPick={picks ? pickEvent : undefined}
@@ -1146,9 +1196,10 @@ export default function PlannerScreen() {
                           name: armed.name,
                           icon: armed.icon,
                           fixed:
-                            armed.kind === 'habit'
+                            armed.kind === 'habit' || armed.kind === 'routine'
                               ? armedMinutes(armed, ZOOMS[step].slotMin)
                               : null,
+                          steps: armed.kind === 'routine' ? armed.steps : undefined,
                         }
                       : undefined
                   }
@@ -1293,7 +1344,7 @@ export default function PlannerScreen() {
           </>
         )}
 
-        {plannerSettings.show_motivational && inPlanner ? (
+        {plannerSettings.show_motivational && inPlanner && !tray ? (
           <Text
             testID="week-quote"
             numberOfLines={3}
@@ -1344,10 +1395,18 @@ export default function PlannerScreen() {
             onToggle={() => updatePlannerSettings?.({ fabs_open: !plannerSettings.fabs_open })}
             armed={armed}
             onDisarm={() => setArmed(null)}
-            onRing={() => armTap('habit', 'habits')}
-            onRoutine={() => router.push({ pathname: '/planner-routines', params: { date } })}
-            onCategory={() => armTap('category', 'categories')}
+            onRing={() => {
+              setTray(null);
+              armTap('habit', 'habits');
+            }}
+            routineOn={!!tray}
+            onRoutine={toggleTray}
+            onCategory={() => {
+              setTray(null);
+              armTap('category', 'categories');
+            }}
             onProjects={() => {
+              setTray(null);
               if (armed?.kind === 'project') setArmed(null);
               else setProjectsOpen((v) => !v);
             }}
@@ -1355,7 +1414,7 @@ export default function PlannerScreen() {
           />
         ) : null}
 
-        {picks ? null : (
+        {picks || tray ? null : (
           <Pressable
             testID="planner-add"
             accessibilityRole="button"
@@ -1544,6 +1603,68 @@ export default function PlannerScreen() {
             }}
             onMonth={(delta) => setDate(addMonths(date, delta))}
             onClose={() => setPickingDay(false)}
+          />
+        ) : null}
+
+        {tray ? (
+          <RoutineTray
+            page={pt}
+            cards={routineCards(routines, repo.routineItems(), repo.routineStarts())}
+            chosen={armed?.kind === 'routine' ? armed.uuid : null}
+            placed={tray.placed}
+            short={screenH < 740}
+            onChoose={(c) => setArmed(armedFromRoutine(c))}
+            onEdit={(card) => setRoutineEdit({ card })}
+            onClose={toggleTray}
+          />
+        ) : null}
+        {blockPieces.length ? (
+          <RoutineBlockSheet
+            page={pt}
+            name={
+              routines.find((r) => r.uuid === blockPieces[0]!.routineUuid)?.name ??
+              blockPieces[0]!.title
+            }
+            pieces={blockPieces}
+            onChange={
+              routines.some((r) => r.uuid === blockPieces[0]!.routineUuid)
+                ? () => {
+                    setRoutineEdit({ card: cardOf(blockPieces[0]!.routineUuid) });
+                    setRoutineBlock(null);
+                  }
+                : null
+            }
+            onMove={(m) => {
+              if (repo.moveRoutineBlock(blockPieces, m)) changed();
+            }}
+            onOpenSteps={() => {
+              repo.setRoutineCollapsed(routineBlock!.group, false);
+              toDay(routineBlock!.day);
+              setRoutineBlock(null);
+              changed();
+            }}
+            onRemove={() => {
+              repo.removeRoutineBlock(routineBlock!.group);
+              setRoutineBlock(null);
+              changed();
+            }}
+            onClose={() => setRoutineBlock(null)}
+          />
+        ) : null}
+        {routineEdit ? (
+          <RoutineEdit
+            page={pt}
+            repo={repo}
+            today={today}
+            card={routineEdit.card}
+            onClose={() => setRoutineEdit(null)}
+            onSaved={(uuid) => {
+              setRoutineEdit(null);
+              changed();
+              // dal mezzo foglio: quella salvata è già scelta, si tocca l'ora
+              const card = tray ? cardOf(uuid) : null;
+              setArmed(card?.steps.length ? armedFromRoutine(card) : null);
+            }}
           />
         ) : null}
 

@@ -1189,6 +1189,34 @@ export class PlannerRepo {
     });
   }
 
+  /** A che ora è cominciata ogni routine l'ultima volta che è stata messa in un giorno. */
+  routineStarts(): Map<string, string> {
+    const rows = this.db.all<{ routine: string; day: string; start: string }>(
+      `SELECT routine_uuid AS routine, event_date AS day, MIN(start_time) AS start FROM planner_events
+       WHERE routine_uuid IS NOT NULL AND routine_group IS NOT NULL
+       GROUP BY routine_group ORDER BY day, start`,
+    );
+    return new Map(rows.map((r) => [r.routine, r.start.slice(0, 5)]));
+  }
+
+  /** Sposta insieme tutti i pezzi di una routine messa in un giorno: il primo comincia a `startMin`. */
+  moveRoutineBlock(pieces: EventView[], startMin: number): boolean {
+    if (!pieces.length) return false;
+    const from = Math.min(...pieces.map((e) => minutesOf(e.start)));
+    const end = Math.max(...pieces.map((e) => minutesOf(e.end)));
+    const by = Math.max(0, Math.min(Math.round(startMin), 1439 - (end - from))) - from;
+    if (!by) return false;
+    this.db.transaction(() => {
+      for (const e of pieces)
+        this.update(
+          e,
+          { start: timeOf(minutesOf(e.start) + by), end: timeOf(minutesOf(e.end) + by) },
+          'one',
+        );
+    });
+    return true;
+  }
+
   /** Toglie tutti i pezzi di un blocco di routine messo in un giorno («elimina tutta la routine»). */
   removeRoutineBlock(group: string): number {
     const rows = this.rows().filter((r) => r.routine_group === group);

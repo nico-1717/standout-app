@@ -50,6 +50,10 @@ export function SelectBar(p: {
   const field = pt.dark ? mix(pt.ink, pt.card, 0.16) : pt.paper2;
   const on = pt.dark ? mix(pt.ink, pt.card, 0.36) : mix(pt.ink, pt.card, 0.12);
   const none = picked.length === 0;
+  // una routine chiusa è una cosa sola, anche se i suoi passaggi sono tanti
+  const count = new Set(
+    picked.map((e) => (e.routineGroup && e.routineCollapsed ? e.routineGroup : e.uid)),
+  ).size;
   const timed = picked.filter((e) => !e.allDay && !e.multiday);
 
   const face = (icon: SheetIcon, label: string, color = pt.ink, lit = false): ReactNode => (
@@ -256,7 +260,7 @@ export function SelectBar(p: {
         >
           {none
             ? t('planner.sel_tocca')
-            : t(picked.length === 1 ? 'planner.sel_uno' : 'planner.sel_n', { n: picked.length })}
+            : t(count === 1 ? 'planner.sel_uno' : 'planner.sel_n', { n: count })}
         </Text>
         <Pressable testID="select-all" accessibilityRole="button" hitSlop={10} onPress={p.onAll}>
           <Text

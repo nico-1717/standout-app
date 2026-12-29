@@ -23,7 +23,7 @@ import {
 } from './PlaceSearch';
 import { sheetTheme, type PlannerTheme } from './plannerTheme';
 import type { PlannerRepo } from './repo';
-import { Field, fieldBox, SheetGlyph } from './sheetUi';
+import { DeleteRow, Field, fieldBox, SheetGlyph } from './sheetUi';
 import { TintSheet } from './TintSheet';
 
 /** Ogni persona ha sempre lo stesso colore, che dipende solo dalla sua email. */
@@ -421,33 +421,6 @@ export function PeopleView(p: {
         />
       ) : null}
     </>
-  );
-}
-
-/** Il tasto per eliminare, in fondo a un foglio colorato. */
-export function DeleteRow(p: { pt: PlannerTheme; testID: string; onPress: () => void }) {
-  const { t } = useTranslation();
-  const color = p.pt.dark ? '#FFB4AB' : '#A33D35';
-  return (
-    <Pressable
-      testID={p.testID}
-      accessibilityRole="button"
-      onPress={p.onPress}
-      style={{
-        height: 50,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 9,
-        borderRadius: 15,
-        backgroundColor: p.pt.fill,
-      }}
-    >
-      <SheetGlyph name="trash" color={color} size={18} />
-      <Text style={{ color, fontSize: 15, fontWeight: '500', fontFamily: p.pt.sans }}>
-        {t('planner.elimina')}
-      </Text>
-    </Pressable>
   );
 }
 

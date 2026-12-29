@@ -1,351 +1,352 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
-import { plannerTheme } from '@/features/planner/plannerTheme';
-import type { Routine, RoutineItem } from '@/features/planner/repo';
+import { dayOfMonth, weekdayOf } from '@/features/planner/dates';
+import { hoursText } from '@/features/planner/dayProjects';
+import {
+  longHex,
+  plannerTheme,
+  sheetTheme,
+  type PlannerTheme,
+} from '@/features/planner/plannerTheme';
+import { RoutineEdit } from '@/features/planner/RoutineEdit';
+import { clockPlus, routineCards, type RoutineCard } from '@/features/planner/routineFacts';
+import { ColorButton, RoutineTimes, StepBar, StepColumn } from '@/features/planner/RoutineParts';
+import {
+  AddButton,
+  IconBtn,
+  ListHead,
+  SheetGlyph,
+  SheetPanel,
+  TxtBtn,
+} from '@/features/planner/sheetUi';
 import { localToday } from '@/features/tasks/groups';
+import { Text } from '@/ui/CappedText';
+import { haptic } from '@/ui/motion';
 
-const SWATCHES = ['#E3D9EE', '#E8B86B', '#A9C3AE', '#D9B7C0', '#C6B6A6', '#9DB4D0', '#E39A8A'];
-
-interface Draft {
-  uuid?: string;
-  name: string;
-  color: string;
-  items: { name: string; minutes: string }[];
-}
-
-const total = (items: RoutineItem[]) => items.reduce((n, i) => n + i.duration_minutes, 0);
-const fmt = (min: number) =>
-  min >= 60
-    ? `${Math.floor(min / 60)} h ${min % 60 ? `${min % 60} min` : ''}`.trim()
-    : `${min} min`;
-
-/** Le routine: si creano e si cambiano qui, e si mettono in un giorno scegliendo l'ora d'inizio. */
+/**
+ * Le routine: l'elenco, dove si mettono nel giorno con un tocco alla loro ora di solito; toccandone una la si vede da sola
+ * (si scorre di lato fra tutte), si sceglie l'ora e la si mette; «Cambia» apre il foglio con il nome e i passaggi.
+ */
 export default function PlannerRoutines() {
   const th = useTheme();
   const { t } = useTranslation();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const { date: dateParam } = useLocalSearchParams<{ date?: string }>();
+  const today = localToday();
   const date =
-    typeof dateParam === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)
-      ? dateParam
-      : localToday();
+    typeof dateParam === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : today;
   const { services, version, changed, uiStyle, plannerSettings } = useApp();
-  const pt = plannerTheme(uiStyle, th, plannerSettings.palette, plannerSettings.contrast_level);
+  const { palette, contrast_level: contrast } = plannerSettings;
+  const page = useMemo(
+    () => plannerTheme(uiStyle, th, palette, contrast),
+    [uiStyle, th, palette, contrast],
+  );
   const repo = services?.planner ?? null;
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [startAt, setStartAt] = useState<{ uuid: string; time: string } | null>(null);
-
-  const data = useMemo(() => {
+  const [look, setLook] = useState<number | null>(null);
+  const [edit, setEdit] = useState<{ card: RoutineCard | null } | null>(null);
+  // le ore scelte qui, routine per routine; quella che non c'è comincia alla sua ora di solito
+  const [times, setTimes] = useState<Record<string, string>>({});
+  const cards = useMemo(() => {
     void version;
-    return repo
-      ? { routines: repo.routines(), items: repo.routineItems() }
-      : { routines: [], items: [] };
+    return repo ? routineCards(repo.routines(), repo.routineItems(), repo.routineStarts()) : [];
   }, [repo, version]);
   if (!repo) return null;
 
-  const card = {
-    backgroundColor: pt.card,
-    borderRadius: 18,
-    borderWidth: 0.5,
-    borderColor: pt.hair,
-    padding: 14,
-    gap: 10,
-  } as const;
-  const input = { color: pt.ink, fontFamily: pt.sans, fontSize: 16, paddingVertical: 8 } as const;
-  const heading = {
-    color: pt.ink,
-    fontSize: 22,
-    fontFamily: pt.serif,
-    fontWeight: pt.style === 'standard' ? '700' : '400',
-  } as const;
-
-  function edit(r: Routine) {
-    setDraft({
-      uuid: r.uuid,
-      name: r.name,
-      color: r.color,
-      items: data.items
-        .filter((i) => i.routine_uuid === r.uuid)
-        .map((i) => ({ name: i.name, minutes: String(i.duration_minutes) })),
-    });
-  }
-
-  function save() {
-    if (!draft || !repo) return;
-    const ok = repo.saveRoutine({
-      uuid: draft.uuid,
-      name: draft.name,
-      color: draft.color,
-      items: draft.items.map((i) => ({ name: i.name, minutes: Number(i.minutes) || 5 })),
-    });
-    if (ok === null) {
-      Alert.alert(t('planner.non_salvata'), t('api.serve_nome_routine'));
-      return;
-    }
-    setDraft(null);
-    changed();
-  }
-
-  function put(uuid: string, time: string) {
-    if (!repo) return;
-    const m = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
-    if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return;
-    const n = repo.insertRoutine(uuid, date, `${m[1]!.padStart(2, '0')}:${m[2]}`);
-    if (n > 0) {
+  const close = () => router.back();
+  const at = (c: RoutineCard) => times[c.routine.uuid] ?? c.start;
+  const put = (c: RoutineCard) => {
+    if (repo.insertRoutine(c.routine.uuid, date, at(c)) > 0) {
+      haptic.tap();
       changed();
-      router.back();
+      close();
     }
-  }
+  };
+  const seen = look === null ? null : (cards[Math.min(look, cards.length - 1)] ?? null);
+  const pt = sheetTheme(page, seen ? longHex(seen.routine.color, page.accent) : null);
+  const day = `${t(`planner.gg_${weekdayOf(date)}`)} ${dayOfMonth(date)}`;
 
   return (
-    <View style={{ flex: 1, backgroundColor: pt.page }}>
-      <View
-        style={{
-          paddingTop: Math.max(insets.top - 20, 12),
-          paddingHorizontal: 16,
-          paddingBottom: 8,
-          flexDirection: 'row',
-          alignItems: 'center',
-        }}
-      >
-        <Text style={{ ...heading, flex: 1 }}>{t('planner.routine')}</Text>
-        <Pressable testID="routines-done" accessibilityRole="button" onPress={() => router.back()}>
-          <Text style={{ color: pt.accentInk, fontSize: 16, fontFamily: pt.sans }}>
-            {t('comune.fine')}
-          </Text>
-        </Pressable>
-      </View>
-      <ScrollView
-        contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 60 }}
-        keyboardShouldPersistTaps="handled"
-      >
-        {draft ? (
-          <View style={card}>
-            <TextInput
-              testID="routine-name"
-              value={draft.name}
-              onChangeText={(v) => setDraft({ ...draft, name: v })}
-              placeholder={t('planner.nome_della_routine')}
-              placeholderTextColor={pt.ink3}
-              maxLength={80}
-              style={{ ...input, fontSize: 18 }}
-            />
-            <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
-              {SWATCHES.map((c) => (
-                <Pressable
-                  hitSlop={8}
-                  key={c}
-                  testID={`routine-color-${c}`}
-                  accessibilityRole="radio"
-                  accessibilityLabel={c}
-                  accessibilityState={{ selected: draft.color === c }}
-                  onPress={() => setDraft({ ...draft, color: c })}
-                  style={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: 14,
-                    backgroundColor: c,
-                    borderWidth: draft.color === c ? 3 : 0,
-                    borderColor: pt.ink,
-                  }}
-                />
-              ))}
-            </View>
-            <Text style={{ color: pt.ink2, fontSize: 13, fontFamily: pt.sans }}>
-              {t('planner.passaggi')}
-            </Text>
-            {draft.items.map((it, i) => (
-              <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <TextInput
-                  testID={`step-name-${i}`}
-                  value={it.name}
-                  onChangeText={(v) =>
-                    setDraft({
-                      ...draft,
-                      items: draft.items.map((x, j) => (j === i ? { ...x, name: v } : x)),
-                    })
-                  }
-                  placeholder={t('planner.passaggio')}
-                  placeholderTextColor={pt.ink3}
-                  maxLength={120}
-                  style={{ ...input, flex: 1 }}
-                />
-                <TextInput
-                  testID={`step-min-${i}`}
-                  value={it.minutes}
-                  keyboardType="number-pad"
-                  onChangeText={(v) =>
-                    setDraft({
-                      ...draft,
-                      items: draft.items.map((x, j) =>
-                        j === i ? { ...x, minutes: v.replace(/\D/g, '') } : x,
-                      ),
-                    })
-                  }
-                  style={{ ...input, width: 56, textAlign: 'right' }}
-                />
-                <Text style={{ color: pt.ink3, fontSize: 12 }}>min</Text>
-                <Pressable
-                  testID={`step-del-${i}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('planner.elimina')}
-                  onPress={() =>
-                    setDraft({ ...draft, items: draft.items.filter((_, j) => j !== i) })
-                  }
-                >
-                  <Text style={{ color: '#B4645F', fontSize: 16 }}>✕</Text>
-                </Pressable>
-              </View>
-            ))}
-            {draft.items.length < 40 ? (
-              <Pressable
-                testID="step-add"
-                accessibilityRole="button"
-                onPress={() =>
-                  setDraft({ ...draft, items: [...draft.items, { name: '', minutes: '5' }] })
-                }
-              >
-                <Text style={{ color: pt.accentInk, fontSize: 15, fontFamily: pt.sans }}>
-                  ＋ {t('planner.aggiungi_passaggio')}
-                </Text>
-              </Pressable>
-            ) : null}
-            <View style={{ flexDirection: 'row', gap: 16, justifyContent: 'flex-end' }}>
-              <Pressable
-                testID="routine-cancel"
-                accessibilityRole="button"
-                onPress={() => setDraft(null)}
-              >
-                <Text style={{ color: pt.ink2, fontSize: 16 }}>{t('comune.annulla')}</Text>
-              </Pressable>
-              <Pressable testID="routine-save" accessibilityRole="button" onPress={save}>
-                <Text style={{ color: pt.accentInk, fontSize: 16, fontWeight: '600' }}>
-                  {t('planner.salva')}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        ) : (
+    <SheetPanel
+      pt={pt}
+      bg={pt.sheet}
+      tall
+      onBackdrop={close}
+      onClose={close}
+      head={
+        seen ? (
           <>
-            {data.routines.length === 0 ? (
-              <Text testID="routines-empty" style={{ color: pt.ink3, fontFamily: pt.sans }}>
-                {t('planner.nessuna_routine_inserita')}
-              </Text>
-            ) : null}
-            {data.routines.map((r) => {
-              const its = data.items.filter((i) => i.routine_uuid === r.uuid);
-              return (
-                <View key={r.uuid} testID={`routine-card-${r.uuid}`} style={card}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                    <View
-                      style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: r.color }}
-                    />
-                    <Text style={{ flex: 1, color: pt.ink, fontSize: 17, fontFamily: pt.sans }}>
-                      {r.name}
-                    </Text>
-                    <Pressable
-                      testID={`routine-edit-${r.uuid}`}
-                      accessibilityRole="button"
-                      onPress={() => edit(r)}
-                    >
-                      <Text style={{ color: pt.accentInk, fontSize: 14 }}>
-                        {t('planner.modifica')}
-                      </Text>
-                    </Pressable>
-                  </View>
-                  <Text style={{ color: pt.ink2, fontSize: 13, fontFamily: pt.sans }}>
-                    {t('planner.routine_quanti_passaggi', {
-                      durata: fmt(total(its)),
-                      n: its.length,
-                    })}
-                  </Text>
-                  {startAt?.uuid === r.uuid ? (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                      <TextInput
-                        testID="routine-start"
-                        value={startAt.time}
-                        onChangeText={(v) => setStartAt({ uuid: r.uuid, time: v })}
-                        keyboardType="numbers-and-punctuation"
-                        maxLength={5}
-                        style={{ ...input, width: 70, borderBottomWidth: 1, borderColor: pt.hair }}
-                      />
-                      <Pressable
-                        testID="routine-put"
-                        accessibilityRole="button"
-                        onPress={() => put(r.uuid, startAt.time)}
-                        style={{
-                          paddingVertical: 6,
-                          paddingHorizontal: 16,
-                          borderRadius: 999,
-                          backgroundColor: pt.accent,
-                        }}
-                      >
-                        <Text style={{ color: pt.onAccent, fontSize: 14 }}>
-                          {t('planner.inserisci')}
-                        </Text>
-                      </Pressable>
-                    </View>
-                  ) : (
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                      <Pressable
-                        testID={`routine-insert-${r.uuid}`}
-                        accessibilityRole="button"
-                        disabled={its.length === 0}
-                        onPress={() => setStartAt({ uuid: r.uuid, time: '07:00' })}
-                        style={{ opacity: its.length === 0 ? 0.4 : 1 }}
-                      >
-                        <Text style={{ color: pt.accentInk, fontSize: 15, fontFamily: pt.sans }}>
-                          {t('planner.inserisci')} ›
-                        </Text>
-                      </Pressable>
-                      <Pressable
-                        testID={`routine-remove-${r.uuid}`}
-                        accessibilityRole="button"
-                        onPress={() =>
-                          Alert.alert(t('planner.elimino_tutta_la_routine'), undefined, [
-                            { text: t('comune.annulla'), style: 'cancel' },
-                            {
-                              text: t('planner.elimina'),
-                              style: 'destructive',
-                              onPress: () => {
-                                repo.removeRoutine(r.uuid);
-                                changed();
-                              },
-                            },
-                          ])
-                        }
-                      >
-                        <Text style={{ color: '#B4645F', fontSize: 14 }}>
-                          {t('planner.elimina')}
-                        </Text>
-                      </Pressable>
-                    </View>
-                  )}
-                </View>
-              );
-            })}
-            <Pressable
-              testID="routine-new"
-              accessibilityRole="button"
-              onPress={() =>
-                setDraft({ name: '', color: SWATCHES[0]!, items: [{ name: '', minutes: '5' }] })
-              }
-              style={{ ...card, alignItems: 'center' }}
-            >
-              <Text style={{ color: pt.accentInk, fontSize: 16, fontFamily: pt.sans }}>
-                ＋ {t('planner.nuova_routine')}
-              </Text>
-            </Pressable>
+            <TxtBtn
+              pt={pt}
+              testID="routine-back"
+              label={t('planner.chiudi')}
+              onPress={() => setLook(null)}
+            />
+            <TxtBtn
+              pt={pt}
+              strong
+              testID="routine-change"
+              label={t('planner.rout_cambia')}
+              onPress={() => setEdit({ card: seen })}
+            />
           </>
-        )}
+        ) : (
+          <ListHead pt={pt} title={t('planner.routine_t')} done={t('comune.fine')} onDone={close} />
+        )
+      }
+    >
+      {seen ? (
+        <One
+          pt={pt}
+          cards={cards}
+          index={cards.indexOf(seen)}
+          at={at}
+          onIndex={setLook}
+          onStart={(c, v) => setTimes((x) => ({ ...x, [c.routine.uuid]: v }))}
+          onNew={() => setEdit({ card: null })}
+          button={t('planner.rout_aggiungi_a', { giorno: day })}
+          onPut={put}
+        />
+      ) : (
+        <ScrollView
+          testID="routines-list"
+          contentContainerStyle={{
+            paddingHorizontal: 16,
+            paddingTop: 6,
+            paddingBottom: 44,
+            gap: 10,
+          }}
+        >
+          {cards.length ? null : (
+            <Text
+              testID="routines-empty"
+              style={{
+                paddingHorizontal: 2,
+                paddingBottom: 4,
+                color: pt.ink2,
+                fontSize: 15,
+                lineHeight: 21,
+                fontFamily: pt.sans,
+              }}
+            >
+              {t('planner.rout_prima')}
+            </Text>
+          )}
+          {cards.map((c, i) => (
+            <Card
+              key={c.routine.uuid}
+              pt={pt}
+              card={c}
+              start={at(c)}
+              onOpen={() => (c.steps.length ? setLook(i) : setEdit({ card: c }))}
+              onPut={() => put(c)}
+            />
+          ))}
+          <View style={{ marginTop: 4 }}>
+            <AddButton
+              pt={pt}
+              testID="routine-new"
+              label={t('planner.nuova_routine')}
+              onPress={() => setEdit({ card: null })}
+            />
+          </View>
+        </ScrollView>
+      )}
+      {edit ? (
+        <RoutineEdit
+          page={page}
+          repo={repo}
+          today={today}
+          card={edit.card}
+          onClose={() => setEdit(null)}
+          onSaved={(uuid) => {
+            setEdit(null);
+            if (uuid === null) setLook(null);
+            changed();
+          }}
+        />
+      ) : null}
+    </SheetPanel>
+  );
+}
+
+function Card(p: {
+  pt: PlannerTheme;
+  card: RoutineCard;
+  start: string;
+  onOpen: () => void;
+  onPut: () => void;
+}) {
+  const { t } = useTranslation();
+  const [w, setW] = useState(0);
+  const { card } = p;
+  const color = longHex(card.routine.color, p.pt.accent);
+  const pt = sheetTheme(p.pt, color);
+  const ready = card.steps.length > 0;
+  return (
+    <Pressable
+      testID={`routine-card-${card.routine.uuid}`}
+      accessibilityRole="button"
+      onPress={p.onOpen}
+      style={({ pressed }) => ({
+        gap: 14,
+        padding: 14,
+        borderRadius: 22,
+        backgroundColor: pt.sheet,
+        borderWidth: 0.5,
+        borderColor: pt.hair2,
+        transform: [{ scale: pressed ? 0.985 : 1 }],
+      })}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text
+            numberOfLines={1}
+            style={{
+              color: pt.ink,
+              fontSize: 19,
+              fontWeight: '700',
+              letterSpacing: -0.6,
+              fontFamily: pt.sans,
+            }}
+          >
+            {card.routine.name}
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={{ marginTop: 2, color: pt.label, fontSize: 13.5, fontFamily: pt.sans }}
+          >
+            {ready
+              ? `${p.start} → ${clockPlus(p.start, card.total)} · ${hoursText(card.total, t)}`
+              : t('planner.rout_senza_passi')}
+          </Text>
+        </View>
+        {ready ? (
+          <ColorButton
+            pt={pt}
+            small
+            color={color}
+            testID={`routine-insert-${card.routine.uuid}`}
+            label={t('planner.rout_aggiungi')}
+            onPress={p.onPut}
+          />
+        ) : null}
+      </View>
+      {ready ? (
+        <View onLayout={(e) => setW(e.nativeEvent.layout.width)}>
+          <StepBar pt={pt} color={color} steps={card.steps} width={w} />
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
+
+/** Una routine alla volta: si passa alle altre scorrendo di lato, e il foglio prende il colore di quella che si vede. */
+function One(p: {
+  pt: PlannerTheme & { label: string };
+  cards: RoutineCard[];
+  index: number;
+  at: (c: RoutineCard) => string;
+  onIndex: (i: number) => void;
+  onStart: (c: RoutineCard, v: string) => void;
+  onNew: () => void;
+  button: string;
+  onPut: (c: RoutineCard) => void;
+}) {
+  const { t } = useTranslation();
+  const { pt, cards } = p;
+  const [w, setW] = useState(0);
+  const card = cards[p.index]!;
+  return (
+    <View style={{ flex: 1 }} onLayout={(e) => setW(e.nativeEvent.layout.width)}>
+      <ScrollView
+        // la larghezza si sa dopo il primo disegno: allora si parte dalla routine toccata
+        key={w}
+        testID="routine-pages"
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        contentOffset={{ x: w * p.index, y: 0 }}
+        onMomentumScrollEnd={(e) => {
+          const i = w ? Math.round(e.nativeEvent.contentOffset.x / w) : 0;
+          if (i !== p.index && cards[i]) p.onIndex(i);
+        }}
+        style={{ flex: 1 }}
+      >
+        {cards.map((c) => (
+          <ScrollView
+            key={c.routine.uuid}
+            style={{ width: w }}
+            contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, gap: 20 }}
+          >
+            <View style={{ gap: 12 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Text
+                  numberOfLines={2}
+                  style={{
+                    flex: 1,
+                    marginHorizontal: 2,
+                    color: pt.ink,
+                    fontSize: 30,
+                    fontWeight: '700',
+                    letterSpacing: -1.1,
+                    fontFamily: pt.sans,
+                  }}
+                >
+                  {c.routine.name}
+                </Text>
+                <IconBtn
+                  pt={pt}
+                  flat
+                  size={40}
+                  testID={`routine-plus-${c.routine.uuid}`}
+                  label={t('planner.nuova_routine')}
+                  onPress={p.onNew}
+                >
+                  <SheetGlyph name="plus" color={pt.ink} size={18} stroke={2} />
+                </IconBtn>
+              </View>
+              <RoutineTimes
+                pt={pt}
+                label={pt.label}
+                start={p.at(c)}
+                minutes={c.total}
+                onStart={(v) => p.onStart(c, v)}
+              />
+            </View>
+            <StepColumn pt={pt} color={c.routine.color} start={p.at(c)} steps={c.steps} />
+          </ScrollView>
+        ))}
       </ScrollView>
+      <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 34, gap: 12 }}>
+        {cards.length > 1 ? (
+          <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 7 }}>
+            {cards.map((c, i) => (
+              <View
+                key={c.routine.uuid}
+                style={{
+                  width: i === p.index ? 20 : 7,
+                  height: 7,
+                  borderRadius: 4,
+                  backgroundColor: i === p.index ? longHex(c.routine.color, pt.accent) : pt.hair2,
+                }}
+              />
+            ))}
+          </View>
+        ) : null}
+        <ColorButton
+          pt={pt}
+          color={card.routine.color}
+          testID="routine-put"
+          label={p.button}
+          disabled={!card.steps.length}
+          onPress={() => p.onPut(card)}
+        />
+      </View>
     </View>
   );
 }

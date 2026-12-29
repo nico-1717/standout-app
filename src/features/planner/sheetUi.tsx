@@ -4,6 +4,7 @@
  */
 import { useState, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import Svg, { Path } from 'react-native-svg';
 
 import { mix } from '@/features/buy/buyTheme';
@@ -878,6 +879,33 @@ export function AddButton(p: {
       <SheetGlyph name="plus" color={pt.accentInk} size={18} stroke={2.2} />
       <Text style={{ color: pt.accentInk, fontSize: 15.5, fontWeight: '600', fontFamily: pt.sans }}>
         {p.label}
+      </Text>
+    </Pressable>
+  );
+}
+
+/** Il tasto per eliminare, in fondo a un foglio colorato. */
+export function DeleteRow(p: { pt: PlannerTheme; testID: string; onPress: () => void }) {
+  const { t } = useTranslation();
+  const color = p.pt.dark ? '#FFB4AB' : '#A33D35';
+  return (
+    <Pressable
+      testID={p.testID}
+      accessibilityRole="button"
+      onPress={p.onPress}
+      style={{
+        height: 50,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 9,
+        borderRadius: 15,
+        backgroundColor: p.pt.fill,
+      }}
+    >
+      <SheetGlyph name="trash" color={color} size={18} />
+      <Text style={{ color, fontSize: 15, fontWeight: '500', fontFamily: p.pt.sans }}>
+        {t('planner.elimina')}
       </Text>
     </Pressable>
   );

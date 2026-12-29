@@ -271,6 +271,8 @@ export function SideFabs(p: {
   onDisarm: () => void;
   onToggle: () => void;
   onRing: () => void;
+  /** il foglio delle routine è aperto sotto la giornata */
+  routineOn: boolean;
   onRoutine: () => void;
   onCategory: () => void;
   onProjects: () => void;
@@ -330,7 +332,9 @@ export function SideFabs(p: {
           onPress={p.onRing}
         />
       </View>
-      {p.armed ? <ArmedChip pt={pt} armed={p.armed} onPress={p.onDisarm} /> : null}
+      {p.armed && p.armed.kind !== 'routine' ? (
+        <ArmedChip pt={pt} armed={p.armed} onPress={p.onDisarm} />
+      ) : null}
       {show ? (
         <Animated.View
           testID="fab-group"
@@ -343,6 +347,7 @@ export function SideFabs(p: {
               testID="fab-routine"
               label={tr('planner.routine')}
               icon="routine"
+              on={p.routineOn}
               onPress={p.onRoutine}
             />
             <Fab
