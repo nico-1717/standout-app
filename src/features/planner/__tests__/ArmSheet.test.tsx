@@ -4,10 +4,9 @@ import '@/core/i18n';
 import { ThemeProvider, useTheme } from '@/core/theme/ThemeProvider';
 import type { Habit } from '@/features/habits/logic';
 
-import { ArmSheet, type ArmMode } from '../ArmSheet';
+import { ArmSheet } from '../ArmSheet';
 import type { Armed } from '../armed';
 import { plannerTheme } from '../plannerTheme';
-import type { Category } from '../repo';
 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -27,63 +26,45 @@ const habit = {
   planner_minutes: 45,
   is_archived: 0,
 } as unknown as Habit;
-const cat = { uuid: 'c1', name: 'Health', color: '#C77D7D' } as unknown as Category;
 
-function Host({
-  mode,
-  habits = [habit],
-  onArm,
-}: {
-  mode: ArmMode;
-  habits?: Habit[];
-  onArm: (a: Armed) => void;
-}) {
+function Host({ habits = [habit], onArm }: { habits?: Habit[]; onArm: (a: Armed) => void }) {
   const th = useTheme();
   return (
     <ArmSheet
-      mode={mode}
+      visible
       pt={plannerTheme(th.style, th)}
       date="2026-11-04"
       habits={habits}
       logs={[]}
-      categories={[cat]}
       onClose={() => {}}
       onArm={onArm}
     />
   );
 }
-const show = (mode: ArmMode, props: Partial<Parameters<typeof Host>[0]> = {}, onArm = jest.fn()) =>
+const show = (props: Partial<Parameters<typeof Host>[0]> = {}, onArm = jest.fn()) =>
   render(
     <ThemeProvider>
-      <Host mode={mode} onArm={onArm} {...props} />
+      <Host onArm={onArm} {...props} />
     </ThemeProvider>,
   );
 
 describe('Arm sheet', () => {
-  test('habits mode lists the habits of the day, not the categories', async () => {
-    await show('habits');
+  test('lists the habits of the day', async () => {
+    await show();
     expect(screen.getByTestId('quick-habit-h1')).toBeOnTheScreen();
-    expect(screen.queryByTestId('arm-cat-c1')).toBeNull();
   });
 
   test('picking a habit arms it with its own length', async () => {
     const onArm = jest.fn();
-    await show('habits', {}, onArm);
+    await show({}, onArm);
     await fireEvent.press(screen.getByTestId('quick-habit-h1'));
     expect(onArm).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'habit', uuid: 'h1', minutes: 45 }),
     );
   });
 
-  test('categories mode arms a category', async () => {
-    const onArm = jest.fn();
-    await show('categories', {}, onArm);
-    await fireEvent.press(screen.getByTestId('arm-cat-c1'));
-    expect(onArm).toHaveBeenCalledWith(expect.objectContaining({ kind: 'category', uuid: 'c1' }));
-  });
-
   test('says so when there is nothing to add', async () => {
-    await show('habits', { habits: [] });
+    await show({ habits: [] });
     expect(screen.getAllByText(/Nessun|No /).length).toBeGreaterThan(0);
   });
 });

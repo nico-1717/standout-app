@@ -5,7 +5,8 @@ import { wxState, type AccountApi, type WxDay } from '@/core/account/accountApi'
 import { ThemeProvider, useTheme } from '@/core/theme/ThemeProvider';
 
 import { plannerTheme } from '../plannerTheme';
-import { WeatherCard, WxPlacePicker, WxPopup, WxTag } from '../WeatherUi';
+import { WxPlacePicker, WxPopup, WxTag } from '../WeatherUi';
+import { WeatherTile } from '../WeatherTile';
 import { hourIcon, WxChart } from '../WxChart';
 import { WX_ICONS, wxSvg, wxTint } from '../weatherIcons';
 import { WeatherStore, wxHourIconName, wxIconName, wxTagText, wxTone, wxUvKey } from '../weather';
@@ -162,7 +163,7 @@ describe('weather UI', () => {
     const onChangePlace = jest.fn();
     const view = await render(
       wrap((pt) => (
-        <WeatherCard
+        <WeatherTile
           pt={pt}
           wx={{ ...wxState(raw), auto: false }}
           today="2026-11-17"
@@ -174,6 +175,7 @@ describe('weather UI', () => {
         />
       )),
     );
+    await fireEvent.press(screen.getByTestId('ps-weather-more'));
     await fireEvent.press(screen.getByTestId('ps-weather-change-place'));
     expect(onChangePlace).toHaveBeenCalled();
     await fireEvent.press(screen.getByTestId('ps-weather-mode-auto'));
@@ -183,7 +185,7 @@ describe('weather UI', () => {
     expect(onMode).toHaveBeenCalledTimes(1);
     await view.rerender(
       wrap((pt) => (
-        <WeatherCard
+        <WeatherTile
           pt={pt}
           wx={{ ...wxState(raw), auto: true }}
           today="2026-11-17"
@@ -203,7 +205,7 @@ describe('weather UI', () => {
     const onOpen = jest.fn();
     await render(
       wrap((pt) => (
-        <WeatherCard
+        <WeatherTile
           pt={pt}
           wx={wxState(raw)}
           today="2026-11-17"
@@ -213,8 +215,9 @@ describe('weather UI', () => {
         />
       )),
     );
-    expect(screen.getByTestId('ps-weather-sub').props.children).toBe('Milano · 12° · 6/14°');
-    await fireEvent(screen.getByTestId('ps-weather-toggle'), 'valueChange', false);
+    expect(screen.getByTestId('ps-weather-sub').props.children).toBe('Milano · Clear · 6/14°');
+    expect(screen.getByText('12°')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('ps-weather-toggle'));
     expect(onToggle).toHaveBeenCalledWith(false);
     await fireEvent.press(screen.getByTestId('ps-weather-open'));
     expect(onOpen).toHaveBeenCalled();
@@ -227,7 +230,7 @@ describe('weather UI', () => {
     });
     await render(
       wrap((pt) => (
-        <WeatherCard
+        <WeatherTile
           pt={pt}
           wx={rainy}
           today="2026-11-18"
@@ -237,14 +240,13 @@ describe('weather UI', () => {
         />
       )),
     );
-    expect(screen.getByText('TODAY IN MILANO')).toBeTruthy();
-    expect(screen.getByText(/Rain · 80% chance of rain/)).toBeTruthy();
-    expect(screen.getByText("See today's forecast →")).toBeTruthy();
+    expect(screen.getByText('6°')).toBeTruthy();
+    expect(screen.getByTestId('ps-weather-sub')).toHaveTextContent(/^Milano · 80% chance of rain/);
   });
   test('a switched-off card shows the hint and no forecast button', async () => {
     await render(
       wrap((pt) => (
-        <WeatherCard
+        <WeatherTile
           pt={pt}
           wx={wxState({ enabled: false })}
           today="2026-11-17"

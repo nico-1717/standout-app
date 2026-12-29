@@ -98,6 +98,8 @@ queste differenze sono **volute**:
 | Routine (`RoutineTray.tsx`, `RoutineBlockSheet.tsx`, `RoutineEdit.tsx`, `planner-routines.tsx`) | mezzo foglio sotto la giornata: si sceglie e si tocca l'ora; la routine chiusa è un blocco nell'orario, toccandolo si sposta, si apre o si toglie; elenco con strisce, una alla volta, foglio per cambiarla | nella finestra di prima, la chiusa è una riga in alto |
 | Nuovo evento per tipo (`kinds.ts`, `KindForms.tsx`) | nel calendario: Evento, Compleanno, Viaggio, Data; anno di nascita e idee regalo stanno nelle note (una riga ognuna), gli avvisi oltre il primo solo sul telefono (`event_reminders:`) | solo l'evento |
 | Avvisi degli eventi (`eventReminders.ts`) | il telefono li mostra, se accesi (di serie spenti) | non li manda |
+| Categoria del prossimo tocco (`CategoryTray.tsx`) | mezzo foglio sotto la giornata con le tessere colorate | l'elenco nel foglio |
+| Impostazioni (`planner-settings.tsx`, `SettingsTiles.tsx`, `WeatherTile.tsx`) | tessere, ognuna col suo disegno: meteo, Google, persone, luoghi, categorie, routine, ore, frase, affermazione, avvisi | la finestra di prima |
 | Progetti del giorno (`dayProjects.ts`) | tastino al posto dei preferiti: ogni progetto con le ore che restano da mettere | preferiti |
 
 La versione del sito è già scritta nel ramo `calendar-planner-split` del repository del sito. Quando si porta: i testi di

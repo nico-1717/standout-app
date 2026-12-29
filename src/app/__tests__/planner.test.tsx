@@ -432,7 +432,13 @@ describe.each(['standard', 'paper'] as const)('Planner day screen (%s)', (style)
     await fireEvent.press(screen.getByTestId('grid-empty'), { nativeEvent: { locationY: 600 } });
     expect(screen.getByTestId('sheet-title')).toBeTruthy();
     expect(screen.getByTestId('cat')).toHaveTextContent(/Health/);
-    expect(screen.getByTestId('armed-chip')).toBeTruthy();
+    expect(screen.getByTestId(`arm-cat-${health}`)).toBeSelected();
+    await fireEvent.press(screen.getByTestId('sheet-cancel'));
+    // «Done» closes the half sheet and the next tap has no category
+    await fireEvent.press(screen.getByTestId('category-tray-done'));
+    expect(screen.queryByTestId('category-tray')).toBeNull();
+    await fireEvent.press(screen.getByTestId('grid-empty'), { nativeEvent: { locationY: 600 } });
+    expect(screen.getByTestId('cat')).toHaveTextContent('None');
   });
 
   test('earlier or later: the clock opens the selection, only the events you tap move, by the chosen time', async () => {

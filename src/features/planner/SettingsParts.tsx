@@ -1,73 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { PanResponder, Pressable, View, type HostInstance } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
-
-import { Text } from '@/ui/CappedText';
+import { useEffect, useRef, useState } from 'react';
+import { PanResponder, View, type HostInstance } from 'react-native';
 
 import type { PlannerTheme } from './plannerTheme';
-
-/**
- * `.pl-fold-head` del sito (sezionePieghevole): una sezione delle impostazioni che si apre e si chiude. Chiusa è una riga
- * con il titolo, quante voci ci sono e la freccina.
- */
-export function Fold({
-  pt,
-  title,
-  count,
-  testID,
-  children,
-}: {
-  pt: PlannerTheme;
-  title: string;
-  count: number;
-  testID: string;
-  children: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <View style={{ marginBottom: 13 }}>
-      <Pressable
-        testID={testID}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        onPress={() => setOpen(!open)}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}
-      >
-        <Text
-          style={{
-            flex: 1,
-            color: pt.ink3,
-            fontSize: 11,
-            letterSpacing: 1.1,
-            textTransform: 'uppercase',
-            fontFamily: pt.sans,
-          }}
-        >
-          {title}
-        </Text>
-        <Text style={{ color: pt.ink3, fontSize: 12, fontFamily: pt.sans }}>
-          {count ? String(count) : ''}
-        </Text>
-        <Svg
-          width={14}
-          height={14}
-          viewBox="0 0 24 24"
-          fill="none"
-          style={{ transform: [{ rotate: open ? '90deg' : '0deg' }] }}
-        >
-          <Path
-            d="M9 5l7 7-7 7"
-            stroke={pt.ink3}
-            strokeWidth={1.9}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </Svg>
-      </Pressable>
-      {open ? <View style={{ marginTop: 4 }}>{children}</View> : null}
-    </View>
-  );
-}
 
 /** Il gesto del cursore, fuori dal componente: tiene le misure e il valore di adesso, e trasforma un dito in un intero. */
 class SliderGesture {

@@ -19,8 +19,18 @@ const mockPlanner = {
     { uuid: 'c2', name: 'Work', color: '#123456' },
     { uuid: 'c1', name: 'Art', color: '#654321' },
   ],
+  keywords: () => [{ uuid: 'k1', category_uuid: 'c1', keyword: 'museum' }],
+  calendars: () => [],
+  eventsInRange: () => [],
   routines: () => [{ uuid: 'r1', name: 'Morning', color: '#abcdef' }],
+  routineItems: () => [{ uuid: 'i1', routine_uuid: 'r1', name: 'Shower', duration_minutes: 10 }],
+  routineStarts: () => new Map(),
 };
+const mockBook = {
+  contacts: () => [{ uuid: 'p1', name: 'Sara', email: 'sara@example.com' }],
+  places: () => [{ uuid: 'l1', label: 'Gym' }],
+};
+const mockReminders = jest.fn(async () => true);
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush, back: mockBack }) }));
 jest.mock('react-native-safe-area-context', () => ({
@@ -42,7 +52,9 @@ const mockAccount = {
 jest.mock('@/core/app/AppProvider', () => ({
   useApp: () => ({
     account: mockAccount,
-    services: { planner: mockPlanner },
+    services: { planner: mockPlanner, book: mockBook },
+    reminders: { pills: false, habits: false, events: false, habitTime: '20:00' },
+    updateReminders: mockReminders,
     version: 0,
     uiStyle: mockStyle,
     plannerSettings: mockSettings,
@@ -83,7 +95,6 @@ describe('planner settings popup (as the website one)', () => {
     );
     await fireEvent.press(screen.getByTestId('ps-palette-sky'));
     expect(mockUpdate).toHaveBeenLastCalledWith({ palette: 'sky' });
-    await fireEvent.press(screen.getByTestId('ps-zoom'));
     await fireEvent.press(screen.getByTestId('ps-zoom-h1'));
     expect(mockUpdate).toHaveBeenLastCalledWith({ zoom: 'h1' });
     await fireEvent.press(screen.getByTestId('ps-motivational'));
@@ -112,21 +123,37 @@ describe('planner settings popup (as the website one)', () => {
     expect(mockUpdate).toHaveBeenNthCalledWith(2, { ambient_opacity: 0 });
   });
 
-  test('categories and routines are folded sections that open on a tap and lead to their pages', async () => {
+  test('every tile says how things are and opens its page', async () => {
     await render(
       <ThemeProvider>
         <PlannerSettingsScreen />
       </ThemeProvider>,
     );
-    expect(screen.queryByTestId('ps-cat-c1')).toBeNull();
-    await fireEvent.press(screen.getByTestId('ps-fold-categories'));
-    expect(screen.getByTestId('ps-cat-c1')).toBeTruthy();
-    expect(screen.getByTestId('ps-cat-c2')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('ps-cat-add'));
+    expect(screen.getByTestId('ps-categories-note')).toHaveTextContent('2, with 1 word');
+    await fireEvent.press(screen.getByTestId('ps-categories'));
     expect(mockPush).toHaveBeenLastCalledWith('/planner-manage?view=categories');
-    await fireEvent.press(screen.getByTestId('ps-fold-routines'));
-    await fireEvent.press(screen.getByTestId('ps-routine-r1'));
+    expect(screen.getByTestId('ps-places-note')).toHaveTextContent('Gym');
+    await fireEvent.press(screen.getByTestId('ps-people'));
+    expect(mockPush).toHaveBeenLastCalledWith('/planner-manage?view=people');
+    expect(screen.getByTestId('ps-routines-note')).toHaveTextContent('Morning');
+    await fireEvent.press(screen.getByTestId('ps-routines'));
     expect(mockPush).toHaveBeenLastCalledWith('/planner-routines');
+  });
+
+  test('the reminder of a new event, and showing them on this phone', async () => {
+    await render(
+      <ThemeProvider>
+        <PlannerSettingsScreen />
+      </ThemeProvider>,
+    );
+    await fireEvent.press(screen.getByTestId('ps-notify-d1'));
+    expect(mockUpdate).toHaveBeenLastCalledWith({ default_notify: 'd1' });
+    // il telefono dice di no: si spiega dove darlo
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    mockReminders.mockResolvedValueOnce(false);
+    await fireEvent.press(screen.getByTestId('ps-reminders'));
+    expect(mockReminders).toHaveBeenCalledWith({ events: true });
+    await waitFor(() => expect(alert).toHaveBeenCalled());
   });
 
   test('the standard look has no page colour or trees; Close closes', async () => {
@@ -150,6 +177,7 @@ describe('Google Calendar card (as the website one)', () => {
         <PlannerSettingsScreen />
       </ThemeProvider>,
     );
+    await fireEvent.press(screen.getByTestId('ps-google-tile'));
   };
 
   test('not connected: it opens by itself and the button goes to the website consent page', async () => {
@@ -163,15 +191,14 @@ describe('Google Calendar card (as the website one)', () => {
     );
   });
 
-  test('connected: the header says who, and the body stays closed until you tap it', async () => {
+  test('connected: the header says who, and tapping the tile shows everything', async () => {
     mockStatus.mockImplementation(async () => parseGcStatus(connected));
     await open();
     await waitFor(() =>
       expect(screen.getByTestId('ps-google-sub')).toHaveTextContent('nico@example.com'),
     );
     expect(screen.getByTestId('ps-google-state')).toHaveTextContent('Connected');
-    expect(screen.queryByTestId('ps-google-body')).toBeNull();
-    await fireEvent.press(screen.getByTestId('ps-google-head'));
+    expect(screen.getByTestId('ps-google-tile-note')).toHaveTextContent('nico@example.com');
     expect(screen.getByTestId('gc-when')).toHaveTextContent(/last sync: november 18, 14:03/);
     expect(screen.getByTestId('gc-bridge')).toBeTruthy();
   });
@@ -180,8 +207,7 @@ describe('Google Calendar card (as the website one)', () => {
     mockStatus.mockImplementation(async () => parseGcStatus(connected));
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     await open();
-    await waitFor(() => expect(screen.getByTestId('ps-google-head')).toBeTruthy());
-    await fireEvent.press(screen.getByTestId('ps-google-head'));
+    await waitFor(() => expect(screen.getByTestId('gc-sync')).toBeTruthy());
     await fireEvent.press(screen.getByTestId('gc-sync'));
     expect(mockAccount.gcSync).toHaveBeenCalled();
 
@@ -203,8 +229,7 @@ describe('Google Calendar card (as the website one)', () => {
     mockStatus.mockImplementation(async () => parseGcStatus(connected));
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     await open();
-    await waitFor(() => expect(screen.getByTestId('ps-google-head')).toBeTruthy());
-    await fireEvent.press(screen.getByTestId('ps-google-head'));
+    await waitFor(() => expect(screen.getByTestId('gc-sync')).toBeTruthy());
     await fireEvent.press(screen.getByTestId('gc-disconnect'));
     expect(mockAccount.gcDisconnect).not.toHaveBeenCalled();
     await alert.mock.calls.at(-1)![2]!.find((b) => b.style === 'destructive')!.onPress!();
@@ -214,7 +239,6 @@ describe('Google Calendar card (as the website one)', () => {
   test('a server that cannot answer says so', async () => {
     mockStatus.mockImplementation(async () => Promise.reject(new Error('net')));
     await open();
-    await fireEvent.press(screen.getByTestId('ps-google-head'));
     await waitFor(() => expect(screen.getByText('Status not available.')).toBeTruthy());
   });
 });

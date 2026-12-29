@@ -53,12 +53,19 @@ import { LineIcon } from '@/features/planner/PlannerIcons';
 
 import { addDays, dayProgress, isoWeekday } from '@/features/habits/logic';
 import { SearchSheet } from '@/features/planner/SearchSheet';
-import { ArmSheet, type ArmMode } from '@/features/planner/ArmSheet';
-import { armedFromRoutine, armedMinutes, type Armed } from '@/features/planner/armed';
+import { ArmSheet } from '@/features/planner/ArmSheet';
+import {
+  armedFromCategory,
+  armedFromRoutine,
+  armedMinutes,
+  type Armed,
+} from '@/features/planner/armed';
+import { CategoryTray } from '@/features/planner/CategoryTray';
 import { askRemove, RoutineBlockSheet } from '@/features/planner/RoutineBlockSheet';
 import { RoutineEdit } from '@/features/planner/RoutineEdit';
 import { routineCards, type RoutineCard } from '@/features/planner/routineFacts';
-import { RoutineTray, TRAY_H } from '@/features/planner/RoutineTray';
+import { RoutineTray } from '@/features/planner/RoutineTray';
+import { TRAY_H } from '@/features/planner/Tray';
 import type { Habit, HabitLog } from '@/features/habits/logic';
 import { PillNotices } from '@/features/planner/PillNotices';
 import { EventSheet, type SheetTarget } from '@/features/planner/EventSheet';
@@ -76,7 +83,7 @@ import { MonthScene } from '@/features/planner/ambient/MonthScene';
 import { WeatherScene } from '@/features/planner/ambient/WeatherScene';
 import { wxSceneInput } from '@/features/planner/ambient/wxScene';
 import { ambientOpacity } from '@/features/planner/ambient/scene';
-import { plannerTheme } from '@/features/planner/plannerTheme';
+import { longHex, plannerTheme } from '@/features/planner/plannerTheme';
 import { MonthAgenda } from '@/features/planner/Views';
 import { MonthRoll, MonthsSwitch } from '@/features/planner/MonthRoll';
 import {
@@ -231,7 +238,6 @@ export default function PlannerScreen() {
   const [barH, setBarH] = useState(0);
   // cosa mettere in agenda: i dati si leggono solo all'apertura del foglio; poi la voce scelta resta «armata»
   const [arming, setArming] = useState<{
-    mode: ArmMode;
     habits: Habit[];
     logs: HabitLog[];
   } | null>(null);
@@ -239,7 +245,9 @@ export default function PlannerScreen() {
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [armed, setArmed] = useState<Armed | null>(null);
   // le routine: il mezzo foglio sotto la giornata, quella che si cambia, e quella toccata in un giorno
-  const [tray, setTray] = useState<{ placed: { name: string; time: string } | null } | null>(null);
+  const [tray, setTray] = useState<
+    { kind: 'routine'; placed: { name: string; time: string } | null } | { kind: 'category' } | null
+  >(null);
   const [routineEdit, setRoutineEdit] = useState<{ card: RoutineCard | null } | null>(null);
   const [routineBlock, setRoutineBlock] = useState<{ group: string; day: string } | null>(null);
   // dopo una scelta il foglio sparisce subito (senza la discesa), alla riapertura torna a salire
@@ -567,20 +575,20 @@ export default function PlannerScreen() {
   const shown = events.filter((e) => !(e.routineGroup && closed.has(e.routineGroup)));
   const bands = shown.filter(isBand);
   const grid = shown.filter((e) => !isBand(e));
-  const openArm = (armMode: ArmMode) => {
+  const openArm = () => {
     if (!services) return;
     const monday = addDays(date, -(isoWeekday(date) - 1));
     setArmPicked(false);
     setArming({
-      mode: armMode,
       habits: services.habits.list(),
       logs: services.habits.logsBetween(monday, addDays(monday, 6)),
     });
   };
   // un tastino già armato si ritocca per posarlo; altrimenti apre l'elenco da cui scegliere
-  const armTap = (kind: Armed['kind'], armMode: ArmMode) => {
-    if (armed?.kind === kind) setArmed(null);
-    else openArm(armMode);
+  const armTap = () => {
+    setTray(null);
+    if (armed?.kind === 'habit') setArmed(null);
+    else openArm();
   };
   // si disarma uscendo dalla vista giorno (o entrando nella lista): non c'è più una griglia dove appoggiarlo
   if (armed && (mode !== 'day' || agendaView)) setArmed(null);
@@ -590,10 +598,10 @@ export default function PlannerScreen() {
     routineCards(repo.routines(), repo.routineItems(), repo.routineStarts()).find(
       (c) => c.routine.uuid === uuid,
     ) ?? null;
-  const toggleTray = () => {
+  const toggleTray = (kind: 'routine' | 'category') => {
     setArmed(null);
     setProjectsOpen(false);
-    setTray(tray ? null : { placed: null });
+    setTray(tray?.kind === kind ? null : kind === 'routine' ? { kind, placed: null } : { kind });
   };
   /** posa quello che è scelto; una routine lascia aperto il suo foglio, per metterne un'altra */
   const placeArmed = (
@@ -604,7 +612,7 @@ export default function PlannerScreen() {
   ) => {
     if (a.kind === 'routine') {
       repo.insertRoutine(a.uuid, d, at);
-      setTray({ placed: { name: a.name, time: at } });
+      setTray({ kind: 'routine', placed: { name: a.name, time: at } });
     } else repo.placeLinked(a, d, at, min);
     setArmed(null);
     haptic.tap();
@@ -1406,16 +1414,10 @@ export default function PlannerScreen() {
             onToggle={() => updatePlannerSettings?.({ fabs_open: !plannerSettings.fabs_open })}
             armed={armed}
             onDisarm={() => setArmed(null)}
-            onRing={() => {
-              setTray(null);
-              armTap('habit', 'habits');
-            }}
-            routineOn={!!tray}
-            onRoutine={toggleTray}
-            onCategory={() => {
-              setTray(null);
-              armTap('category', 'categories');
-            }}
+            onRing={armTap}
+            tray={tray?.kind ?? null}
+            onRoutine={() => toggleTray('routine')}
+            onCategory={() => toggleTray('category')}
             onProjects={() => {
               setTray(null);
               if (armed?.kind === 'project') setArmed(null);
@@ -1617,7 +1619,24 @@ export default function PlannerScreen() {
           />
         ) : null}
 
-        {tray ? (
+        {tray?.kind === 'category' ? (
+          <CategoryTray
+            page={pt}
+            categories={[...categories].sort((a, b) =>
+              a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+            )}
+            chosen={armed?.kind === 'category' ? armed.uuid : null}
+            short={screenH < 740}
+            onChoose={(c) =>
+              setArmed(
+                armed?.uuid === c.uuid ? null : armedFromCategory(c, longHex(c.color, pt.accent)),
+              )
+            }
+            onManage={() => router.push('/planner-manage?view=categories')}
+            onClose={() => toggleTray('category')}
+          />
+        ) : null}
+        {tray?.kind === 'routine' ? (
           <RoutineTray
             page={pt}
             cards={routineCards(routines, repo.routineItems(), repo.routineStarts())}
@@ -1626,7 +1645,7 @@ export default function PlannerScreen() {
             short={screenH < 740}
             onChoose={(c) => setArmed(armedFromRoutine(c))}
             onEdit={(card) => setRoutineEdit({ card })}
-            onClose={toggleTray}
+            onClose={() => toggleTray('routine')}
           />
         ) : null}
         {blockPieces.length ? (
@@ -1673,19 +1692,18 @@ export default function PlannerScreen() {
               setRoutineEdit(null);
               changed();
               // dal mezzo foglio: quella salvata è già scelta, si tocca l'ora
-              const card = tray ? cardOf(uuid) : null;
+              const card = tray?.kind === 'routine' ? cardOf(uuid) : null;
               setArmed(card?.steps.length ? armedFromRoutine(card) : null);
             }}
           />
         ) : null}
 
         <ArmSheet
-          mode={arming?.mode ?? null}
+          visible={arming !== null}
           pt={pt}
           date={date}
           habits={arming?.habits ?? []}
           logs={arming?.logs ?? []}
-          categories={categories}
           onClose={() => setArming(null)}
           instantClose={armPicked}
           onArm={(a) => {

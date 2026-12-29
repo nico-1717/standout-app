@@ -235,15 +235,18 @@ export function GoogleCard({
   pt,
   account,
   language,
+  startOpen = false,
 }: {
   pt: PlannerTheme;
   account: AccountApi;
   language: string;
+  /** già aperta: ci si arriva toccando la sua tessera */
+  startOpen?: boolean;
 }) {
   const { t } = useTranslation();
   const [st, setSt] = useState<GcStatus | null>(null);
   const [failed, setFailed] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const first = useRef(true);
@@ -257,11 +260,11 @@ export function GoogleCard({
         // non collegato: si apre da sola, perché il tasto per collegarlo è la cosa da vedere
         if (first.current) {
           first.current = false;
-          setOpen(s.configured && !s.connected);
+          setOpen(startOpen || (s.configured && !s.connected));
         }
       })
       .catch(() => setFailed(true));
-  }, [account]);
+  }, [account, startOpen]);
   useEffect(load, [load]);
   // tornando dal browser, dopo il consenso di Google, lo stato si rilegge da solo
   useEffect(() => {

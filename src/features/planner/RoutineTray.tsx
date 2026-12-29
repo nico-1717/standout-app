@@ -1,5 +1,4 @@
 import { Pressable, ScrollView, View } from 'react-native';
-import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 
 import { mix } from '@/features/buy/buyTheme';
@@ -10,10 +9,8 @@ import { hoursText } from './dayProjects';
 import { longHex, sheetTheme, type PlannerTheme } from './plannerTheme';
 import type { RoutineCard } from './routineFacts';
 import { StepBar, stepTones } from './RoutineParts';
-import { R_XL, SheetGlyph, TxtBtn, type SheetIcon } from './sheetUi';
-
-/** Quanto è alto il foglio: la giornata ci scorre sopra e deve poter salire fino a lì. */
-export const TRAY_H = 252;
+import { SheetGlyph, type SheetIcon } from './sheetUi';
+import { Tray } from './Tray';
 
 /**
  * Il mezzo foglio delle routine: sta sotto la giornata, che resta viva. Si sceglie una routine, poi si tocca (o si tiene
@@ -49,61 +46,7 @@ export function RoutineTray(p: {
         ? [t('planner.rout_scegli'), t('planner.rout_scegli_nota')]
         : [t('planner.routine_t'), t('planner.rout_prima')];
   return (
-    <Animated.View
-      testID="routine-tray"
-      entering={FadeInDown.duration(220)}
-      exiting={FadeOutDown.duration(140)}
-      style={{
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        bottom: 0,
-        paddingBottom: 16,
-        backgroundColor: pt.sheet,
-        borderTopLeftRadius: R_XL,
-        borderTopRightRadius: R_XL,
-        boxShadow: '0 -14px 40px -14px rgba(0,0,0,.45)',
-      }}
-    >
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 12,
-          paddingTop: 16,
-          paddingHorizontal: 18,
-          paddingBottom: 13,
-        }}
-      >
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text
-            testID="routine-tray-title"
-            numberOfLines={1}
-            style={{
-              color: pt.ink,
-              fontSize: 21,
-              fontWeight: '700',
-              letterSpacing: -0.7,
-              fontFamily: pt.serif,
-            }}
-          >
-            {title}
-          </Text>
-          <Text
-            numberOfLines={2}
-            style={{ marginTop: 2, color: pt.ink3, fontSize: 13, fontFamily: pt.sans }}
-          >
-            {note}
-          </Text>
-        </View>
-        <TxtBtn
-          pt={pt}
-          strong
-          testID="routine-tray-done"
-          label={t('comune.fine')}
-          onPress={p.onClose}
-        />
-      </View>
+    <Tray pt={pt} id="routine-tray" title={title!} note={note!} onClose={p.onClose}>
       {p.cards.length ? (
         <ScrollView
           horizontal
@@ -150,7 +93,7 @@ export function RoutineTray(p: {
           ) : null}
         </View>
       )}
-    </Animated.View>
+    </Tray>
   );
 }
 
@@ -221,7 +164,8 @@ function Card(p: { pt: PlannerTheme; card: RoutineCard; on: boolean; onPress: ()
   );
 }
 
-function Foot(p: {
+/** Un tasto in fondo al mezzo foglio. */
+export function Foot(p: {
   pt: PlannerTheme;
   id: string;
   icon: SheetIcon;

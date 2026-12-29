@@ -8,38 +8,31 @@ import { habitsTheme } from '@/features/habits/habitsTheme';
 import { Sheet } from '@/features/habits/Sheet';
 import { haptic } from '@/ui/motion';
 
-import { armedFromCategory, armedFromItem, type Armed } from './armed';
-import { longHex, type PlannerTheme } from './plannerTheme';
+import { armedFromItem, type Armed } from './armed';
+import type { PlannerTheme } from './plannerTheme';
 import { quickLists, type QuickItem } from './quickAdd';
-import type { Category } from './repo';
-
-export type ArmMode = 'habits' | 'categories';
 
 /**
- * Cosa mettere in agenda: le abitudini previste nel giorno (o le categorie; i progetti hanno le loro pastiglie), a seconda del
- * tastino toccato. Scegliere una voce la «arma»: poi si tocca la griglia nel punto voluto (come sul sito, dove la voce
- * scelta resta sul tastino finché non la si posa).
+ * Quale abitudine mettere in agenda, fra quelle previste nel giorno (routine, categorie e progetti hanno i loro tastini).
+ * Sceglierne una la «arma»: poi si tocca la griglia nel punto voluto.
  */
 export function ArmSheet({
-  mode,
+  visible,
   pt,
   date,
   habits,
   logs,
-  categories,
   onClose,
   onArm,
   instantClose,
 }: {
   /** la scelta di una voce chiude il foglio di colpo, senza farlo scendere: si vuole subito la griglia */
   instantClose?: boolean;
-  /** null = chiuso */
-  mode: ArmMode | null;
+  visible: boolean;
   pt: PlannerTheme;
   date: string;
   habits: Habit[];
   logs: HabitLog[];
-  categories: Category[];
   onClose: () => void;
   onArm: (armed: Armed) => void;
 }) {
@@ -122,15 +115,10 @@ export function ArmSheet({
     );
   };
 
-  const title = mode === 'categories' ? t('planner.categoria_predefinita') : t('planner.abitudini');
-  const sorted = [...categories].sort((a, b) =>
-    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
-  );
-
   return (
     <Sheet
-      visible={mode !== null}
-      title={title}
+      visible={visible}
+      title={t('planner.abitudini')}
       th={ht}
       onClose={onClose}
       testID="quick-sheet"
@@ -144,31 +132,12 @@ export function ArmSheet({
         <Text style={{ color: pt.ink3, fontSize: 13, fontFamily: pt.sans }}>
           {t('planner.tocca_il_calendario_dove_metterlo')}
         </Text>
-        {mode === 'habits' ? (
-          <>
-            {items(
-              null,
-              lists.habits,
-              lists.weekly.length ? null : t('planner.nessuna_abitudine_per_oggi'),
-            )}
-            {items(t('planner.questa_settimana'), lists.weekly, null)}
-          </>
-        ) : null}
-        {mode === 'categories' ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {sorted.map((c) =>
-              chip(
-                c.uuid,
-                `arm-cat-${c.uuid}`,
-                c.name,
-                longHex(c.color, pt.accent),
-                null,
-                null,
-                () => onArm(armedFromCategory(c, longHex(c.color, pt.accent))),
-              ),
-            )}
-          </View>
-        ) : null}
+        {items(
+          null,
+          lists.habits,
+          lists.weekly.length ? null : t('planner.nessuna_abitudine_per_oggi'),
+        )}
+        {items(t('planner.questa_settimana'), lists.weekly, null)}
       </ScrollView>
     </Sheet>
   );

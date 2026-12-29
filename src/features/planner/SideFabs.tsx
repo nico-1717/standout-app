@@ -271,8 +271,8 @@ export function SideFabs(p: {
   onDisarm: () => void;
   onToggle: () => void;
   onRing: () => void;
-  /** il foglio delle routine è aperto sotto la giornata */
-  routineOn: boolean;
+  /** quale mezzo foglio è aperto sotto la giornata */
+  tray: 'routine' | 'category' | null;
   onRoutine: () => void;
   onCategory: () => void;
   onProjects: () => void;
@@ -332,7 +332,7 @@ export function SideFabs(p: {
           onPress={p.onRing}
         />
       </View>
-      {p.armed && p.armed.kind !== 'routine' ? (
+      {p.armed && p.armed.kind !== 'routine' && !p.tray ? (
         <ArmedChip pt={pt} armed={p.armed} onPress={p.onDisarm} />
       ) : null}
       {show ? (
@@ -347,7 +347,7 @@ export function SideFabs(p: {
               testID="fab-routine"
               label={tr('planner.routine')}
               icon="routine"
-              on={p.routineOn}
+              on={p.tray === 'routine'}
               onPress={p.onRoutine}
             />
             <Fab
@@ -355,7 +355,7 @@ export function SideFabs(p: {
               testID="fab-category"
               label={tr('planner.categoria_predefinita')}
               icon="tag"
-              on={p.armed?.kind === 'category'}
+              on={p.tray === 'category'}
               onPress={p.onCategory}
             />
             <View>

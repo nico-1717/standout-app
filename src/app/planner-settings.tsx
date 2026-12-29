@@ -1,55 +1,59 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { Alert, AppState, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
-import { Fold, PlSlider } from '@/features/planner/SettingsParts';
+import { addDaysIso, dayOfMonth, mondayOf } from '@/features/planner/dates';
 import { GoogleCard } from '@/features/planner/GoogleUi';
-import { WeatherCard, WxPlacePicker, WxPopup } from '@/features/planner/WeatherUi';
-import { useWeather } from '@/features/planner/useWeather';
-import { localToday } from '@/features/tasks/groups';
+import { eventLook, shortBirthday } from '@/features/planner/looks';
+import { minutesByCategory, whenShort } from '@/features/planner/manageFacts';
+import { personColor } from '@/features/planner/PeopleView';
+import { weekPhraseId } from '@/features/planner/phrases';
 import { dayTitle } from '@/features/planner/PlannerParts';
-import { PALETTES, plannerTheme, type PaletteKey } from '@/features/planner/plannerTheme';
 import {
-  DEFAULT_NOTIFIES,
-  ZOOMS,
-  type DefaultNotify,
-  type Zoom,
-} from '@/features/planner/settings';
+  longHex,
+  PALETTES,
+  plannerTheme,
+  sheetTheme,
+  type PaletteKey,
+} from '@/features/planner/plannerTheme';
+import { routineCards } from '@/features/planner/routineFacts';
+import { DEFAULT_NOTIFIES, type DefaultNotify } from '@/features/planner/settings';
+import { PlSlider } from '@/features/planner/SettingsParts';
 import {
-  Field,
-  RowSB,
-  SelectField,
-  SheetGlyph,
-  SheetPanel,
-  Swatch,
-  Toggle,
-  TxtBtn,
-} from '@/features/planner/sheetUi';
+  BellArt,
+  DotsArt,
+  FacesArt,
+  GoogleArt,
+  HoursPicker,
+  MapArt,
+  PhraseTile,
+  RoutinesTile,
+  Tile,
+} from '@/features/planner/SettingsTiles';
+import { Field, RowSB, Seg, SheetPanel, Swatch, Toggle, TxtBtn } from '@/features/planner/sheetUi';
+import { useWeather } from '@/features/planner/useWeather';
+import { TILE_R, WeatherTile } from '@/features/planner/WeatherTile';
+import { WxPlacePicker, WxPopup } from '@/features/planner/WeatherUi';
+import { localToday } from '@/features/tasks/groups';
 import { Text } from '@/ui/CappedText';
 
+/** Gli avvisi di serie, corti: stanno tutti su una riga. */
 const NOTIFY_LABEL: Record<DefaultNotify, string> = {
-  none: 'planner.nessuna',
-  at_time: 'planner.nel_momento',
-  m30: 'planner.30_minuti_prima',
-  h1: 'planner.un_ora_prima',
-  d1: 'planner.un_giorno_prima',
+  none: 'planner.avv_no',
+  at_time: 'planner.avv_ora',
+  m30: 'planner.avv_30',
+  h1: 'planner.avv_1h',
+  d1: 'planner.avv_1g',
 };
-const ZOOM_LABEL: Record<Zoom, string> = {
-  agenda: 'planner.solo_eventi',
-  h3: 'planner.3_ore',
-  h1: 'planner.1_ora',
-  m30: 'planner.30_minuti',
-  m15: 'planner.15_minuti',
-  m5: 'planner.5_minuti',
-};
+/** quanto avanti si cerca il prossimo compleanno */
+const SOON = 120;
 
 /**
- * Il popup «Impostazioni» del planner, com'è sul sito (plSheetOv + openSettings): il foglio dal basso con la maniglia, il
- * titolo con «Chiudi», il colore della pagina, le sezioni che si aprono (categorie, routine) e «Sulla pagina» con le righe
- * etichetta a sinistra e controllo a destra (interruttori, cursori, menu degli scatti).
+ * Le impostazioni del planner: ogni cosa ha il suo disegno. Il cielo di adesso, Google, le persone, i luoghi, le categorie,
+ * le routine; poi ogni quanto si vedono le ore, le due frasi della settimana, gli avvisi e l'aspetto della pagina.
  */
 export default function PlannerSettingsScreen() {
   const th = useTheme();
@@ -59,31 +63,58 @@ export default function PlannerSettingsScreen() {
   const {
     services,
     account,
+    authState,
     version,
     uiStyle,
     plannerSettings: s,
     updatePlannerSettings: update,
+    reminders,
+    updateReminders,
   } = useApp();
-  const pt = plannerTheme(uiStyle, th, s.palette, s.contrast_level);
+  const page = useMemo(
+    () => plannerTheme(uiStyle, th, s.palette, s.contrast_level),
+    [uiStyle, th, s.palette, s.contrast_level],
+  );
+  const pt = useMemo(() => sheetTheme(page, null), [page]);
+  const today = localToday();
   const repo = services?.planner ?? null;
-  const lists = useMemo(() => {
+  const book = services?.book ?? null;
+  const facts = useMemo(() => {
     void version;
-    const byName = <T extends { name: string }>(xs: T[]) =>
-      [...xs].sort((a, b) => a.name.localeCompare(b.name));
-    return repo
-      ? { cats: byName(repo.categories()), routines: byName(repo.routines()) }
-      : { cats: [], routines: [] };
-  }, [repo, version]);
+    if (!repo) return null;
+    const monday = addDaysIso(today, -30);
+    const used = minutesByCategory(repo.eventsInRange(monday, today));
+    const cats = repo
+      .categories()
+      .filter((c) => c.role !== 'study')
+      .sort((a, b) => (used.get(b.uuid) ?? 0) - (used.get(a.uuid) ?? 0));
+    const calendars = repo.calendars();
+    const birthday = repo
+      .eventsInRange(today, addDaysIso(today, SOON))
+      .filter((e) => (e.allDay || e.multiday) && e.date >= today)
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .find((e) => eventLook(e, { pt: page, categories: [], calendars }).look === 'birthday');
+    return {
+      cats,
+      words: repo.keywords().length,
+      cards: routineCards(repo.routines(), repo.routineItems(), repo.routineStarts()),
+      people: book?.contacts() ?? [],
+      places: book?.places() ?? [],
+      birthday: birthday
+        ? `${shortBirthday(birthday.title)} ${whenShort(birthday.date, today, (k, o) => t(k, o))}`
+        : null,
+    };
+  }, [repo, book, version, today, page, t]);
 
   const close = () => router.back();
+  const manage = (view: 'categories' | 'people') => router.push(`/planner-manage?view=${view}`);
 
-  // il meteo: la scheda in cima (come sul sito), il popup delle previsioni e la scelta del luogo la prima volta
+  // il meteo: il cielo in cima, il popup delle previsioni e la scelta del luogo la prima volta
   const weather = useWeather();
   const loadWeather = weather.load;
   useEffect(() => {
     void loadWeather(true);
   }, [loadWeather]);
-  const today = localToday();
   const [picking, setPicking] = useState(false);
   const [wxBusy, setWxBusy] = useState(false);
   const [wxDate, setWxDate] = useState<string | null>(null);
@@ -98,69 +129,60 @@ export default function PlannerSettingsScreen() {
       void weather.enable(known.lat, known.lon, known.auto).finally(() => setWxBusy(false));
     } else setPicking(true);
   };
-  const row = (label: string, onPress: () => void, color: string, testID: string) => (
-    <Pressable
-      key={testID}
-      testID={testID}
-      accessibilityRole="button"
-      onPress={onPress}
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        paddingVertical: 10,
-        paddingHorizontal: 4,
-        borderBottomWidth: 0.5,
-        borderBottomColor: pt.hair,
-      }}
-    >
-      <View style={{ width: 11, height: 11, borderRadius: 6, backgroundColor: color }} />
-      <Text style={{ flex: 1, color: pt.ink, fontSize: 14.5, fontFamily: pt.sans }}>{label}</Text>
-      <SheetGlyph name="chevron" color={pt.ink3} size={14} />
-    </Pressable>
-  );
-  const add = (label: string, onPress: () => void, testID: string) => (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      onPress={onPress}
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        marginTop: 8,
-        padding: 11,
-        borderRadius: 14,
-        borderWidth: 1,
-        borderStyle: 'dashed',
-        borderColor: pt.hair2,
-      }}
-    >
-      <Text style={{ color: pt.accentInk, fontSize: 16, fontFamily: pt.sans }}>+</Text>
-      <Text style={{ color: pt.accentInk, fontSize: 14, fontFamily: pt.sans }}>{label}</Text>
-    </Pressable>
-  );
+
+  // Google: la tessera dice se è collegato; toccandola si apre la sua scheda con tutte le scelte
+  const [google, setGoogle] = useState<{ on: boolean; email: string | null } | null>(null);
+  const [googleOpen, setGoogleOpen] = useState(false);
+  useEffect(() => {
+    const read = () =>
+      void account
+        .gcStatus()
+        .then((g) => setGoogle({ on: g.connected, email: g.email ?? null }))
+        .catch(() => setGoogle(null));
+    read();
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') read();
+    });
+    return () => sub.remove();
+  }, [account, googleOpen]);
+
+  const userId = authState?.status === 'signedIn' ? authState.user.id : 0;
+  const phrase = (kind: 'quotes' | 'affirmations') =>
+    t(`planner.fr_${weekPhraseId(kind, mondayOf(today), userId)}`);
+  const ringing = !!reminders?.events;
+  const paper = uiStyle === 'paper';
+  const pair = { flexDirection: 'row', gap: 10 } as const;
 
   return (
     <SheetPanel
       pt={pt}
+      bg={pt.sheet}
       tall
       onBackdrop={close}
       onClose={close}
       head={
         <>
-          <Text style={{ color: pt.ink, fontSize: 20, fontFamily: pt.serif }}>
+          <Text
+            style={{
+              marginLeft: 4,
+              color: pt.ink,
+              fontSize: 26,
+              fontWeight: '800',
+              letterSpacing: -1.2,
+              fontFamily: pt.serif,
+            }}
+          >
             {t('planner.impostazioni')}
           </Text>
-          <TxtBtn pt={pt} testID="ps-done" label={t('comune.chiudi')} onPress={close} />
+          <TxtBtn pt={pt} strong testID="ps-done" label={t('comune.fine')} onPress={close} />
         </>
       }
     >
       <ScrollView
-        contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 6, paddingBottom: 40 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 44, gap: 10 }}
         keyboardShouldPersistTaps="handled"
       >
-        <WeatherCard
+        <WeatherTile
           pt={pt}
           wx={weather.wx}
           today={today}
@@ -174,166 +196,260 @@ export default function PlannerSettingsScreen() {
           onChangePlace={() => setPicking(true)}
         />
         {picking ? (
-          <View style={{ marginBottom: 12 }}>
-            <WxPlacePicker
+          <WxPlacePicker
+            pt={pt}
+            autoFocus
+            search={weather.places}
+            onCancel={() => setPicking(false)}
+            onPick={(pl) => {
+              setPicking(false);
+              setWxBusy(true);
+              void weather.setPlace(pl.lat, pl.lon, pl.nome).finally(() => setWxBusy(false));
+            }}
+          />
+        ) : null}
+
+        <View style={pair}>
+          <Tile
+            pt={pt}
+            testID="ps-google-tile"
+            color="#1D4F9E"
+            name="Google"
+            note={
+              google?.on
+                ? (google.email ?? t('planner.account_collegato'))
+                : google
+                  ? t('planner.gc_non_collegato')
+                  : t('planner.google_calendar')
+            }
+            onPress={() => setGoogleOpen(!googleOpen)}
+          >
+            <GoogleArt
               pt={pt}
-              autoFocus
-              search={weather.places}
-              onCancel={() => setPicking(false)}
-              onPick={(pl) => {
-                setPicking(false);
-                setWxBusy(true);
-                void weather.setPlace(pl.lat, pl.lon, pl.nome).finally(() => setWxBusy(false));
-              }}
+              day={dayOfMonth(today)}
+              on={!!google?.on}
+              state={google ? t(google.on ? 'planner.tile_acceso' : 'planner.tile_spento') : ''}
+            />
+          </Tile>
+          <Tile
+            pt={pt}
+            testID="ps-people"
+            color="#7A3E5E"
+            name={t('planner.tile_persone')}
+            note={
+              [facts?.people.length ? String(facts.people.length) : '', facts?.birthday ?? '']
+                .filter(Boolean)
+                .join(' · ') || t('planner.pers_nuova')
+            }
+            onPress={() => manage('people')}
+          >
+            <FacesArt
+              edge="#7A3E5E"
+              people={(facts?.people ?? []).map((c) => ({
+                letter: (c.name || c.email).slice(0, 1).toUpperCase(),
+                color: personColor(c.email),
+              }))}
+            />
+          </Tile>
+        </View>
+        {googleOpen ? (
+          <GoogleCard pt={pt} account={account} language={i18n.language} startOpen />
+        ) : null}
+        <View style={pair}>
+          <Tile
+            pt={pt}
+            testID="ps-places"
+            color="#24513F"
+            name={t('planner.luoghi')}
+            note={facts?.places.map((x) => x.label).join(', ') || t('planner.luogo_nuovo')}
+            onPress={() => manage('people')}
+          >
+            <MapArt />
+          </Tile>
+          <Tile
+            pt={pt}
+            testID="ps-categories"
+            color="#3B3566"
+            name={t('planner.categorie')}
+            note={t(facts?.words === 1 ? 'planner.tile_categorie_una' : 'planner.tile_categorie', {
+              n: facts?.cats.length ?? 0,
+              parole: facts?.words ?? 0,
+            })}
+            onPress={() => manage('categories')}
+          >
+            <DotsArt
+              colors={(facts?.cats ?? []).slice(0, 6).map((c) => longHex(c.color, pt.accent))}
+            />
+          </Tile>
+        </View>
+        <RoutinesTile
+          pt={pt}
+          cards={facts?.cards ?? []}
+          onPress={() => router.push('/planner-routines')}
+        />
+
+        <View style={{ marginTop: 10 }}>
+          <Field pt={pt} gap={0} label={t('planner.le_ore')} labelColor={pt.label}>
+            <HoursPicker pt={pt} value={s.zoom} onChange={(z) => update({ zoom: z })} />
+          </Field>
+        </View>
+
+        <View style={{ ...pair, marginTop: 8 }}>
+          <PhraseTile
+            pt={pt}
+            testID="ps-motivational"
+            color="#8A4B2A"
+            mark="quote"
+            name={t('planner.tile_frase')}
+            phrase={phrase('quotes')}
+            on={s.show_motivational}
+            onChange={(v) => update({ show_motivational: v })}
+          />
+          <PhraseTile
+            pt={pt}
+            testID="ps-affirmations"
+            color="#8C3F63"
+            mark="heart"
+            name={t('planner.tile_affermazione')}
+            phrase={phrase('affirmations')}
+            on={s.show_affirmations}
+            onChange={(v) => update({ show_affirmations: v })}
+          />
+        </View>
+
+        <View
+          style={{
+            gap: 13,
+            padding: 15,
+            borderRadius: TILE_R,
+            backgroundColor: pt.fill,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 13 }}>
+            <BellArt />
+            <View style={{ flex: 1 }}>
+              <Text
+                style={{
+                  color: pt.ink,
+                  fontSize: 17,
+                  fontWeight: '700',
+                  letterSpacing: -0.5,
+                  fontFamily: pt.sans,
+                }}
+              >
+                {t('planner.tile_avvisi')}
+              </Text>
+              <Text style={{ color: pt.ink3, fontSize: 12.5, fontFamily: pt.sans }}>
+                {t(ringing ? 'planner.avv_qui_si' : 'planner.avv_qui_no')}
+              </Text>
+            </View>
+            <Toggle
+              pt={pt}
+              testID="ps-reminders"
+              label={t('planner.tile_avvisi')}
+              on={ringing}
+              onChange={(on) =>
+                void updateReminders?.({ events: on }).then((ok) => {
+                  if (on && !ok) Alert.alert(t('app.promemoria_t'), t('app.promemoria_negato'));
+                })
+              }
             />
           </View>
-        ) : null}
+          <View style={{ gap: 7 }}>
+            <Text style={{ color: pt.ink2, fontSize: 13, fontFamily: pt.sans }}>
+              {t('planner.avv_evento_nuovo')}
+            </Text>
+            <Seg
+              pt={{ ...pt, fill: pt.sheet }}
+              wide
+              testID="ps-notify"
+              value={s.default_notify}
+              onChange={(n) => update({ default_notify: n })}
+              options={DEFAULT_NOTIFIES.map((n) => ({
+                id: n,
+                label: t(NOTIFY_LABEL[n]),
+                testID: `ps-notify-${n}`,
+              }))}
+            />
+          </View>
+        </View>
 
-        <GoogleCard pt={pt} account={account} language={i18n.language} />
-
-        {uiStyle === 'paper' ? (
-          <Field pt={pt} label={t('planner.colore_della_pagina')}>
-            <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap', paddingTop: 4 }}>
-              {(Object.keys(PALETTES) as PaletteKey[]).map((k) => (
-                <Swatch
-                  key={k}
+        <View style={{ marginTop: 10 }}>
+          <Field pt={pt} gap={0} label={t('planner.la_pagina')} labelColor={pt.label}>
+            <View style={{ borderRadius: TILE_R, paddingHorizontal: 15, backgroundColor: pt.fill }}>
+              {paper ? (
+                <View style={{ paddingTop: 13, paddingBottom: 6, gap: 11 }}>
+                  <Text style={{ color: pt.ink, fontSize: 14.5, fontFamily: pt.sans }}>
+                    {t('planner.colore_della_pagina')}
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
+                    {(Object.keys(PALETTES) as PaletteKey[]).map((k) => (
+                      <Swatch
+                        key={k}
+                        pt={{ ...pt, card: pt.fill }}
+                        testID={`ps-palette-${k}`}
+                        color={PALETTES[k][0]}
+                        on={s.palette === k}
+                        onPress={() => update({ palette: k })}
+                      />
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+              {paper ? (
+                <RowSB pt={pt} label={t('planner.alberi_e_animali')}>
+                  <Toggle
+                    pt={pt}
+                    testID="ps-ambient"
+                    on={s.ambient_enabled}
+                    onChange={(v) => update({ ambient_enabled: v })}
+                  />
+                </RowSB>
+              ) : null}
+              {paper && s.ambient_enabled ? (
+                <RowSB pt={pt} label={t('planner.quanto_si_vedono')}>
+                  <PlSlider
+                    pt={pt}
+                    testID="ps-ambient-opacity"
+                    label={t('planner.quanto_si_vedono')}
+                    min={0}
+                    max={10}
+                    value={s.ambient_opacity}
+                    onChange={(v) => update({ ambient_opacity: v })}
+                  />
+                </RowSB>
+              ) : null}
+              {width >= 760 ? (
+                <RowSB pt={pt} label={t('planner.giorni_affiancati')}>
+                  <PlSlider
+                    pt={pt}
+                    testID="ps-days"
+                    label={t('planner.giorni_affiancati')}
+                    min={1}
+                    max={7}
+                    value={s.days_visible}
+                    onChange={(v) => update({ days_visible: v })}
+                  />
+                </RowSB>
+              ) : null}
+              <RowSB pt={pt} label={t('planner.quanto_marcato')} last>
+                <PlSlider
                   pt={pt}
-                  testID={`ps-palette-${k}`}
-                  color={PALETTES[k][0]}
-                  on={s.palette === k}
-                  onPress={() => update({ palette: k })}
+                  testID="ps-contrast"
+                  label={t('planner.quanto_marcato')}
+                  min={1}
+                  max={5}
+                  value={s.contrast_level}
+                  onChange={(v) => update({ contrast_level: v })}
                 />
-              ))}
+              </RowSB>
             </View>
           </Field>
-        ) : null}
-
-        <Fold
-          pt={pt}
-          testID="ps-fold-categories"
-          title={t('planner.categorie')}
-          count={lists.cats.length}
-        >
-          {lists.cats.map((c) =>
-            row(
-              c.name,
-              () => router.push('/planner-manage?view=categories'),
-              c.color,
-              `ps-cat-${c.uuid}`,
-            ),
-          )}
-          {add(
-            t('planner.nuova_categoria'),
-            () => router.push('/planner-manage?view=categories'),
-            'ps-cat-add',
-          )}
-        </Fold>
-
-        <Fold
-          pt={pt}
-          testID="ps-fold-routines"
-          title={t('planner.routine_t')}
-          count={lists.routines.length}
-        >
-          {lists.routines.map((r) =>
-            row(r.name, () => router.push('/planner-routines'), r.color, `ps-routine-${r.uuid}`),
-          )}
-          {add(
-            t('planner.nuova_routine'),
-            () => router.push('/planner-routines'),
-            'ps-routine-add',
-          )}
-        </Fold>
-
-        <Field pt={pt} label={t('planner.sulla_pagina')}>
-          <RowSB pt={pt} label={t('planner.frasi_motivazionali')}>
-            <Toggle
-              pt={pt}
-              testID="ps-motivational"
-              on={s.show_motivational}
-              onChange={(v) => update({ show_motivational: v })}
-            />
-          </RowSB>
-          <RowSB pt={pt} label={t('planner.affermazioni_positive')}>
-            <Toggle
-              pt={pt}
-              testID="ps-affirmations"
-              on={s.show_affirmations}
-              onChange={(v) => update({ show_affirmations: v })}
-            />
-          </RowSB>
-          {uiStyle === 'paper' ? (
-            <RowSB pt={pt} label={t('planner.alberi_e_animali')}>
-              <Toggle
-                pt={pt}
-                testID="ps-ambient"
-                on={s.ambient_enabled}
-                onChange={(v) => update({ ambient_enabled: v })}
-              />
-            </RowSB>
-          ) : null}
-          {uiStyle === 'paper' && s.ambient_enabled ? (
-            <RowSB pt={pt} label={t('planner.quanto_si_vedono')}>
-              <PlSlider
-                pt={pt}
-                testID="ps-ambient-opacity"
-                label={t('planner.quanto_si_vedono')}
-                min={0}
-                max={10}
-                value={s.ambient_opacity}
-                onChange={(v) => update({ ambient_opacity: v })}
-              />
-            </RowSB>
-          ) : null}
-          <RowSB pt={pt} label={t('planner.scatti_degli_orari')}>
-            <SelectField
-              pt={pt}
-              testID="ps-zoom"
-              title={t('planner.scatti_degli_orari')}
-              value={s.zoom}
-              options={ZOOMS.map((z) => ({ id: z, label: t(ZOOM_LABEL[z]) }))}
-              onChange={(z) => update({ zoom: z })}
-            />
-          </RowSB>
-          <RowSB pt={pt} label={t('planner.quanto_marcato')}>
-            <PlSlider
-              pt={pt}
-              testID="ps-contrast"
-              label={t('planner.quanto_marcato')}
-              min={1}
-              max={5}
-              value={s.contrast_level}
-              onChange={(v) => update({ contrast_level: v })}
-            />
-          </RowSB>
-          {width >= 760 ? (
-            <RowSB pt={pt} label={t('planner.giorni_affiancati')}>
-              <PlSlider
-                pt={pt}
-                testID="ps-days"
-                label={t('planner.giorni_affiancati')}
-                min={1}
-                max={7}
-                value={s.days_visible}
-                onChange={(v) => update({ days_visible: v })}
-              />
-            </RowSB>
-          ) : null}
-          <RowSB pt={pt} label={t('planner.avviso_predefinito')} last>
-            <SelectField
-              pt={pt}
-              testID="ps-notify"
-              title={t('planner.avviso_predefinito')}
-              value={s.default_notify}
-              options={DEFAULT_NOTIFIES.map((n) => ({ id: n, label: t(NOTIFY_LABEL[n]) }))}
-              onChange={(n) => update({ default_notify: n })}
-            />
-          </RowSB>
-        </Field>
+        </View>
       </ScrollView>
       {wxDate && weather.wx?.enabled ? (
         <WxPopup
-          pt={pt}
+          pt={page}
           wx={weather.wx}
           date={wxDate}
           today={today}

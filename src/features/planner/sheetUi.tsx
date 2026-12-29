@@ -217,8 +217,13 @@ export function Toggle({
   onChange,
   testID,
   color,
+  disabled,
+  label,
 }: {
   pt: PlannerTheme;
+  disabled?: boolean;
+  /** come si chiama per chi ascolta lo schermo, quando la scritta non è accanto */
+  label?: string;
   on: boolean;
   onChange: (v: boolean) => void;
   testID: string;
@@ -231,7 +236,10 @@ export function Toggle({
     <Pressable
       testID={testID}
       accessibilityRole="switch"
-      accessibilityState={{ checked: on }}
+      accessibilityLabel={label}
+      accessibilityState={{ checked: on, disabled }}
+      disabled={disabled}
+      hitSlop={8}
       onPress={() => onChange(!on)}
       style={{
         width: 44,
