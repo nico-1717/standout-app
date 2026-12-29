@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { alpha } from '@/features/buy/buyTheme';
+import { WritingScroll } from '@/ui/keyboard';
 
 import { Field } from './formParts';
 import type { HabitsTheme } from './habitsTheme';
@@ -55,7 +56,7 @@ function NoteBody(
   const h = target.habit;
   return (
     <View style={{ flexShrink: 1 }}>
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+      <WritingScroll contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <View style={styles.dayRow}>
           <View style={[styles.dayIcon, { backgroundColor: alpha(h.color, 0.18) }]}>
             <Text style={{ fontSize: 22 }}>{h.icon}</Text>
@@ -108,7 +109,7 @@ function NoteBody(
             })}
           </Text>
         </Field>
-      </ScrollView>
+      </WritingScroll>
       <View style={[styles.foot, { borderTopColor: th.hairline, backgroundColor: th.surface }]}>
         <Pressable
           testID="note-clear"

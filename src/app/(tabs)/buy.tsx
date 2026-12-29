@@ -36,6 +36,7 @@ import { cardShadow } from '@/ui/kit';
 import { PjIcon } from '@/features/projects/PjIcons';
 import { TodoIcon } from '@/features/tasks/TodoParts';
 import { PageTop } from '@/ui/PageTop';
+import { WritingScroll } from '@/ui/keyboard';
 
 export default function BuyScreen() {
   const th = useTheme();
@@ -285,11 +286,10 @@ export default function BuyScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: bt.page }}>
-      <ScrollView
+      <WritingScroll
         ref={scrollRef}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 150 }}
         keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
       >
         <View style={{ marginHorizontal: -16 }}>
           <PageTop back="todo.planner" testID="buy-top" />
@@ -516,7 +516,7 @@ export default function BuyScreen() {
             </>
           )}
         </View>
-      </ScrollView>
+      </WritingScroll>
 
       {!paper && (open.length > 0 || cart.length > 0) ? (
         <View style={[styles.foot, { backgroundColor: bt.footBg }]}>

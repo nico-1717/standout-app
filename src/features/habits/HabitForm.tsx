@@ -1,9 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useMemo, useState } from 'react';
 import {
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
 import { alpha, mix } from '@/features/buy/buyTheme';
+import { KeyboardRoom, WritingScroll } from '@/ui/keyboard';
 
 import {
   applyPreset,
@@ -101,7 +100,7 @@ function HabitFormBody(p: HabitFormProps) {
 
   /* ---------------- pagina: icone ---------------- */
   const iconsPage = (
-    <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+    <WritingScroll contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
       {icons.map((g) => (
         <Field key={g.title} label={g.title} th={th}>
           <View style={styles.iconGrid}>
@@ -125,7 +124,7 @@ function HabitFormBody(p: HabitFormProps) {
           </View>
         </Field>
       ))}
-    </ScrollView>
+    </WritingScroll>
   );
 
   /* ---------------- pagina: abitudini pronte ---------------- */
@@ -145,7 +144,7 @@ function HabitFormBody(p: HabitFormProps) {
           style={input()}
         />
       </View>
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+      <WritingScroll contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         {shown.map((x) => (
           <Pressable
             accessibilityRole="button"
@@ -168,13 +167,13 @@ function HabitFormBody(p: HabitFormProps) {
             </View>
           </Pressable>
         ))}
-      </ScrollView>
+      </WritingScroll>
     </View>
   );
 
   /* ---------------- pagina: modulo ---------------- */
   const formPage = (
-    <ScrollView
+    <WritingScroll
       contentContainerStyle={styles.body}
       keyboardShouldPersistTaps="handled"
       testID="habit-form-scroll"
@@ -533,7 +532,7 @@ function HabitFormBody(p: HabitFormProps) {
           onChange={(d) => set('start_date', d)}
         />
       </Field>
-    </ScrollView>
+    </WritingScroll>
   );
 
   const title =
@@ -555,8 +554,7 @@ function HabitFormBody(p: HabitFormProps) {
           testID="habit-form-backdrop"
           accessibilityLabel={t('comune.annulla')}
         />
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        <KeyboardRoom
           style={[
             styles.sheet,
             { backgroundColor: th.surface, maxHeight: Math.min(height - insets.top - 12, 900) },
@@ -607,7 +605,7 @@ function HabitFormBody(p: HabitFormProps) {
               </Pressable>
             </View>
           )}
-        </KeyboardAvoidingView>
+        </KeyboardRoom>
       </View>
     </>
   );

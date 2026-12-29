@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -26,6 +26,7 @@ import {
 } from '@/features/pomodoro/importSave';
 import { human } from '@/features/pomodoro/logic';
 import { Card, Header, PrimaryButton, TextButton } from '@/ui/kit';
+import { WritingScroll } from '@/ui/keyboard';
 
 const SHOWN = 30;
 
@@ -272,7 +273,7 @@ export default function PomodoroImportScreen() {
           </Pressable>
         }
       />
-      <ScrollView
+      <WritingScroll
         contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: insets.bottom + 40 }}
       >
         {result ? (
@@ -408,7 +409,7 @@ export default function PomodoroImportScreen() {
             />
           </>
         )}
-      </ScrollView>
+      </WritingScroll>
     </View>
   );
 }

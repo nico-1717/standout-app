@@ -111,6 +111,7 @@ import { HoIcon } from '@/features/home/HomeKit';
 import { localToday } from '@/features/tasks/groups';
 import { PrimaryButton, TextButton } from '@/ui/kit';
 import { haptic } from '@/ui/motion';
+import { WritingScroll } from '@/ui/keyboard';
 import { Marked, markWords, SearchMarkContext } from '@/features/flashcards/searchMark';
 
 const preview = (raw: string | null): string => {
@@ -1629,7 +1630,7 @@ export default function DeckScreen() {
           </View>
         </View>
 
-        <ScrollView
+        <WritingScroll
           ref={scroller}
           scrollEnabled={!held}
           scrollEventThrottle={16}
@@ -1706,7 +1707,7 @@ export default function DeckScreen() {
                   ) : null}
                   {/* shortened, the note scrolls inside its box (no need to open it all) */}
                   <View>
-                    <ScrollView
+                    <WritingScroll
                       testID="fcd-note-scroll"
                       style={noteLong && !noteAll ? { maxHeight: NOTE_SHORT_H } : null}
                       scrollEnabled={noteLong && !noteAll}
@@ -1731,7 +1732,7 @@ export default function DeckScreen() {
                       >
                         {rich ? noteText(deck.notes ?? '') : (deck.notes ?? '')}
                       </Text>
-                    </ScrollView>
+                    </WritingScroll>
                     {noteLong && !noteAll && !noteAtEnd ? (
                       <LinearGradient
                         pointerEvents="none"
@@ -2188,7 +2189,7 @@ export default function DeckScreen() {
               </View>
             ) : null}
           </View>
-        </ScrollView>
+        </WritingScroll>
 
         {vocab ? (
           <Sheet

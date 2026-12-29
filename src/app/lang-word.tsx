@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { Image } from 'expo-image';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
@@ -37,6 +37,7 @@ import { ImageCompare } from '@/features/media/ImageCompare';
 import { UploadNote } from '@/features/media/UploadNote';
 import { TextButton } from '@/ui/kit';
 import { SpeakButton } from '@/ui/SpeakButton';
+import { WritingScroll } from '@/ui/keyboard';
 
 type Field = keyof WordText;
 
@@ -484,10 +485,9 @@ function WordPage() {
           onSave={() => saveWord(true)}
         />
 
-        <ScrollView
+        <WritingScroll
           contentContainerStyle={{ padding: 14, paddingBottom: insets.bottom + 40, gap: 14 }}
           keyboardShouldPersistTaps="handled"
-          automaticallyAdjustKeyboardInsets
         >
           {isChild ? <BackToFather testID="lw-father" onPress={toFather} /> : null}
           {isNew && !isChild ? (
@@ -706,7 +706,7 @@ function WordPage() {
           ) : (
             <AddMore prefix="lw" onSibling={() => another({ deck: word.category_uuid })} />
           )}
-        </ScrollView>
+        </WritingScroll>
       </BarDockProvider>
       {picking ? (
         <PickSubCards

@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { Animated, Pressable, useWindowDimensions, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Reanimated, { SlideInDown, useReducedMotion } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
@@ -17,6 +17,7 @@ import { PageMovesContext, useScrollBridge } from '@/features/projects/ScrollBri
 import { Text } from '@/ui/CappedText';
 import { useFloatingDock, useFloatingTop } from '@/ui/floatingDock';
 import { haptic } from '@/ui/motion';
+import { WritingScroll } from '@/ui/keyboard';
 
 import {
   layRoll,
@@ -1240,12 +1241,11 @@ export function Calendar({
                         <Window page={p} top={over} />
                       </View>
                     ) : (
-                      <ScrollView
+                      <WritingScroll
                         // the glasses are filled up and down: the window stays still
                         bounces={p.kind !== 'free'}
                         showsVerticalScrollIndicator={false}
                         keyboardShouldPersistTaps="handled"
-                        automaticallyAdjustKeyboardInsets={false}
                         contentContainerStyle={{
                           paddingTop: 14,
                           paddingHorizontal: EDGE,
@@ -1253,7 +1253,7 @@ export function Calendar({
                         }}
                       >
                         <Window page={p} top={over} />
-                      </ScrollView>
+                      </WritingScroll>
                     )}
                   </View>
                 );

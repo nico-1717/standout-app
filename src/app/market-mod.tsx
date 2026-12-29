@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -18,6 +18,7 @@ import {
   useToast,
   useWhen,
 } from '@/features/market/MarketUi';
+import { WritingScroll } from '@/ui/keyboard';
 
 /**
  * La moderazione del Mercato (public/market/mod.php): le segnalazioni, il ritiro di un annuncio con il motivo,
@@ -84,7 +85,7 @@ export default function MarketModScreen() {
           />
         }
       />
-      <ScrollView
+      <WritingScroll
         contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: insets.bottom + 60 }}
       >
         <View
@@ -254,7 +255,7 @@ export default function MarketModScreen() {
             ))}
           </View>
         ) : null}
-      </ScrollView>
+      </WritingScroll>
       <Sheet
         visible={ask !== null}
         title={t(ask?.kind === 'block' ? 'market.mod_blocca' : 'market.mod_togli')}

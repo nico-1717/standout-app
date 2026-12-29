@@ -5,7 +5,7 @@
  * at once (they are actions, not fields). Mount it only while open: each opening starts from the deck as it is.
  */
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
 
@@ -13,6 +13,7 @@ import { useTheme } from '@/core/theme/ThemeProvider';
 import { Sheet } from '@/features/habits/Sheet';
 import { habitsTheme } from '@/features/habits/habitsTheme';
 import { DateTimeField } from '@/ui/DateTimeField';
+import { WritingScroll } from '@/ui/keyboard';
 
 import { DeckIcon } from './DeckIcon';
 import { DeckPicker } from './DeckPicker';
@@ -210,10 +211,9 @@ export function DeckEditSheet(p: {
         </View>
       }
     >
-      <ScrollView
+      <WritingScroll
         contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 4, paddingBottom: 18, gap: 16 }}
         keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
       >
         {/* name */}
         <View>
@@ -432,7 +432,7 @@ export function DeckEditSheet(p: {
             </Text>
           )}
         </View>
-      </ScrollView>
+      </WritingScroll>
     </Sheet>
   );
 }

@@ -1,17 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
-import {
-  Alert,
-  KeyboardAvoidingView,
-  Linking,
-  Platform,
-  Pressable,
-  ScrollView,
-  TextInput,
-  View,
-} from 'react-native';
+import { Alert, Linking, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Text } from '@/ui/CappedText';
+import { KeyboardRoom, WritingScroll } from '@/ui/keyboard';
 import type { Project } from '@/features/projects/logic';
 
 import { Pick, dayDiff } from './Pick';
@@ -750,11 +742,8 @@ export function EventSheet(p: {
           </>
         }
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={{ flex: 1 }}
-        >
-          <ScrollView
+        <KeyboardRoom style={{ flex: 1 }}>
+          <WritingScroll
             keyboardShouldPersistTaps="handled"
             // scorrendo il foglio la tastiera si chiude da sé
             keyboardDismissMode="on-drag"
@@ -1442,8 +1431,8 @@ export function EventSheet(p: {
                 </Text>
               </Pressable>
             ) : null}
-          </ScrollView>
-        </KeyboardAvoidingView>
+          </WritingScroll>
+        </KeyboardRoom>
 
         {subSheet === 'project' ? (
           <ProjectSheet

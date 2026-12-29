@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import * as WebBrowser from 'expo-web-browser';
 
@@ -8,6 +8,7 @@ import { FieldsError } from '@/core/account/accountApi';
 import { BASE_URL, useApp } from '@/core/app/AppProvider';
 import { useTheme } from '@/core/theme/ThemeProvider';
 import { Field, PrimaryButton, TextButton } from '@/ui/kit';
+import { KeyboardRoom, WritingScroll } from '@/ui/keyboard';
 
 /** Le pagine legali si aprono dal sito, nella lingua dell'utente (sono il testo ufficiale, uno solo). */
 export const legalUrl = (page: 'privacy' | 'termini') => `${BASE_URL}/legal/${page}.php`;
@@ -85,11 +86,8 @@ export default function Register() {
     ) : null;
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView
+    <KeyboardRoom style={{ flex: 1 }}>
+      <WritingScroll
         contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 28 }}
         keyboardShouldPersistTaps="handled"
       >
@@ -189,7 +187,7 @@ export default function Register() {
             onPress={() => router.back()}
           />
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </WritingScroll>
+    </KeyboardRoom>
   );
 }

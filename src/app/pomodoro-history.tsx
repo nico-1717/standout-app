@@ -61,6 +61,7 @@ import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 import { Dot, Ic, IconBtn, TextBtn, useThin, type ThinIcon } from '@/ui/thin';
 import { useAfterClose } from '@/ui/useAfterClose';
+import { WritingScroll } from '@/ui/keyboard';
 
 /** What is open on top of the page: one window whose content changes. */
 type Open =
@@ -815,7 +816,7 @@ export default function PomodoroHistory() {
         )}
       </View>
 
-      <ScrollView
+      <WritingScroll
         key={mode}
         testID="hist-list"
         style={{ flex: 1 }}
@@ -828,7 +829,7 @@ export default function PomodoroHistory() {
         }}
       >
         {body()}
-      </ScrollView>
+      </WritingScroll>
 
       {picked ? (
         <View

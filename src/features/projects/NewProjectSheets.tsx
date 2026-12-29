@@ -9,6 +9,7 @@ import { askMove, CONFLICT_KEY, pickLangs } from '@/features/flashcards/DeckLink
 import { DeckPicker } from '@/features/flashcards/DeckPicker';
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
+import { WritingScroll } from '@/ui/keyboard';
 
 import { CustomColor } from './CustomColor';
 import { minutes, step, type DeckChoice, type Times } from './draft';
@@ -198,11 +199,11 @@ export function TimeSheet({
   );
   return (
     <LowSheet testID="new-time-sheet" label={title} onClose={onClose}>
-      <ScrollView contentContainerStyle={inside} bounces={false}>
+      <WritingScroll contentContainerStyle={inside} bounces={false}>
         <Head title={title} onClose={onClose} />
         {block('day', t('nuovo.ogni_giorno'))}
         {block('all', t('nuovo.tutto'))}
-      </ScrollView>
+      </WritingScroll>
     </LowSheet>
   );
 }
@@ -401,7 +402,7 @@ export function DeckSheet({
   };
   return (
     <LowSheet testID="new-deck-sheet" label={t('nuovo.mazzo')} onClose={onClose}>
-      <ScrollView contentContainerStyle={inside} keyboardShouldPersistTaps="handled">
+      <WritingScroll contentContainerStyle={inside} keyboardShouldPersistTaps="handled">
         <Head title={t(choosing ? 'nuovo.mazzo_scegli' : 'nuovo.mazzo')} onClose={onClose} />
         {choosing ? (
           <View style={{ gap: 12 }}>
@@ -449,7 +450,7 @@ export function DeckSheet({
             />
           </>
         )}
-      </ScrollView>
+      </WritingScroll>
     </LowSheet>
   );
 }

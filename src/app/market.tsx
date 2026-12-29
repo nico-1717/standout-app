@@ -25,6 +25,7 @@ import {
   useUi,
 } from '@/features/market/MarketUi';
 import { Switch } from '@/ui/Switch';
+import { WritingScroll } from '@/ui/keyboard';
 
 /**
  * Il negozio del Mercato (public/market/index.php): ricerca con suggerimenti, le pastiglie (tipo, materie, lingue),
@@ -519,7 +520,7 @@ export default function MarketScreen() {
           </View>
         }
       />
-      <ScrollView
+      <WritingScroll
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 60 }}
       >
@@ -677,7 +678,7 @@ export default function MarketScreen() {
           ))}
         </ScrollView>
         {searching ? results() : vetrina()}
-      </ScrollView>
+      </WritingScroll>
 
       <Sheet
         visible={filtersOpen}
@@ -708,7 +709,7 @@ export default function MarketScreen() {
           </View>
         }
       >
-        <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 6 }}>
+        <WritingScroll contentContainerStyle={{ padding: 20, paddingTop: 6 }}>
           {label(t('market.f_tipo'))}
           <View
             style={{
@@ -829,7 +830,7 @@ export default function MarketScreen() {
             ['rating', t('market.ord_rating')],
             ['cards', t('market.ord_cards')],
           ])}
-        </ScrollView>
+        </WritingScroll>
       </Sheet>
       {toast}
     </View>

@@ -4,7 +4,6 @@ import {
   Modal,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   TextInput,
   View,
@@ -31,6 +30,7 @@ import {
   type PlanDraft,
 } from './pillsLogic';
 import { Text } from '@/ui/CappedText';
+import { WritingScroll } from '@/ui/keyboard';
 
 /* I pezzi della schermata Pastiglie, con l'aspetto di todo_widget.css (.td-pill-*). */
 
@@ -287,9 +287,9 @@ export function PillModal(p: {
           onPress={() => undefined}
         >
           {p.wide ? (
-            <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+            <WritingScroll keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
               {p.children}
-            </ScrollView>
+            </WritingScroll>
           ) : (
             p.children
           )}

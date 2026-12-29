@@ -1,11 +1,12 @@
 import { useRef, useState, type ReactElement } from 'react';
-import { Alert, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Alert, Pressable, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { LowSheet } from '@/features/projects/LowSheet';
 import { PjGlyph } from '@/features/projects/PjLook';
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
+import { WritingScroll } from '@/ui/keyboard';
 
 import { MAX_BLOCKS, checklistData, type Block, type BlockKind } from './blocks';
 import { ConnectionBlock, type AiTableFn } from './ConnectionBlock';
@@ -195,7 +196,7 @@ function Blocks({ repo, project, changed, aiTable }: TrackerProps) {
           </Text>
         </Pressable>
       </View>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 22 }}>
+      <WritingScroll contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 22 }}>
         {SIMPLE.map((k, i) => choice(k, () => add(k), i === SIMPLE.length - 1))}
         <View style={{ marginTop: 14, marginBottom: 4 }}>
           <Lab>{t('tracker.k_advanced')}</Lab>
@@ -204,7 +205,7 @@ function Blocks({ repo, project, changed, aiTable }: TrackerProps) {
         {choice('review', () => add('review'))}
         {choice('blind75', () => addTemplate('blind75'))}
         {choice('streak', () => addTemplate('streak'), true)}
-      </ScrollView>
+      </WritingScroll>
     </LowSheet>
   ) : null;
 

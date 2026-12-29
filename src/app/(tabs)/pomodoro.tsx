@@ -2,7 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Pressable, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -60,6 +60,7 @@ import { Avatar } from '@/ui/Avatar';
 import { Text } from '@/ui/CappedText';
 import { PageFloor } from '@/ui/PageFloor';
 import { ScreenError } from '@/ui/ScreenError';
+import { WritingScroll } from '@/ui/keyboard';
 
 const VIEWS: DisplayStyle[] = ['cerchio', 'clessidra', 'tempo'];
 /** Built-in lengths: they have no row in the database, removing one only hides it. */
@@ -815,7 +816,7 @@ export default function PomodoroScreen() {
         </View>
       </View>
 
-      <ScrollView
+      <WritingScroll
         contentContainerStyle={{
           flexGrow: 1,
           paddingHorizontal: 24,
@@ -1013,7 +1014,7 @@ export default function PomodoroScreen() {
             ) : null}
           </>
         )}
-      </ScrollView>
+      </WritingScroll>
       {quiet ? (
         <Pressable
           testID="pomodoro-wake"

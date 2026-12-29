@@ -1,16 +1,9 @@
 import { useMemo, useState } from 'react';
-import {
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  TextInput,
-  View,
-} from 'react-native';
+import { Alert, Pressable, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Text } from '@/ui/CappedText';
+import { KeyboardRoom, WritingScroll } from '@/ui/keyboard';
 
 import { ColorRow } from './ColorRow';
 import { EVENT_COLORS } from './eventColors';
@@ -141,11 +134,8 @@ export function CategorySheet(p: {
         </>
       }
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
-      >
-        <ScrollView
+      <KeyboardRoom style={{ flex: 1 }}>
+        <WritingScroll
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 40 }}
@@ -345,8 +335,8 @@ export function CategorySheet(p: {
               </Pressable>
             ) : null}
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+        </WritingScroll>
+      </KeyboardRoom>
     </SheetPanel>
   );
 }

@@ -2,10 +2,11 @@
  * I fogli che si aprono da dentro il foglio dell'evento, come sul sito: i luoghi salvati (`apriRubrica`) e la rubrica dei contatti (`openRubrica`).
  */
 import { useState } from 'react';
-import { Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Pressable, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Text } from '@/ui/CappedText';
+import { WritingScroll } from '@/ui/keyboard';
 
 import type { BookRepo, Contact, Place } from './book';
 import type { PlannerTheme } from './plannerTheme';
@@ -105,7 +106,7 @@ export function SavedPlacesSheet({
         />
       }
     >
-      <ScrollView
+      <WritingScroll
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 30, gap: 8 }}
       >
@@ -192,7 +193,7 @@ export function SavedPlacesSheet({
             {t('planner.per_salvarne_uno_nuovo_scegli')}
           </Text>
         )}
-      </ScrollView>
+      </WritingScroll>
     </SheetPanel>
   );
 }
@@ -244,7 +245,7 @@ export function ContactsSheet({
         />
       }
     >
-      <ScrollView
+      <WritingScroll
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 30 }}
       >
@@ -338,7 +339,7 @@ export function ContactsSheet({
             </Text>
           ) : null}
         </View>
-      </ScrollView>
+      </WritingScroll>
     </SheetPanel>
   );
 }

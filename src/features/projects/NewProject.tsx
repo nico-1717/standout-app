@@ -2,13 +2,12 @@ import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Keyboard,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
-  ScrollView,
   useWindowDimensions,
   View,
+  ScrollView,
   type ScrollViewInstance,
   type TextInputInstance,
 } from 'react-native';
@@ -22,6 +21,7 @@ import { useToast } from '@/features/pomodoro/ChoiceSheet';
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 import { useAfterClose } from '@/ui/useAfterClose';
+import { KeyboardRoom } from '@/ui/keyboard';
 
 import { createTree, partsOf, type TreeRepos } from './createTree';
 import {
@@ -628,8 +628,7 @@ export function NewProject({
       animationType={wide ? 'fade' : 'slide'}
       onRequestClose={pane ? back : leave}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      <KeyboardRoom
         style={{
           flex: 1,
           alignItems: 'center',
@@ -658,7 +657,7 @@ export function NewProject({
           {pane ? <View style={{ flex: 1 }}>{inner(pane)}</View> : null}
           {toast.node}
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardRoom>
 
       {sheet?.kind === 'time' ? (
         <TimeSheet

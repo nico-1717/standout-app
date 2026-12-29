@@ -1,19 +1,11 @@
 import { useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import type { BuyCategory } from '@/features/buy/logic';
 import { sansOf, TodoIcon, WhenField } from '@/features/tasks/TodoParts';
 import type { TodoTheme } from '@/features/tasks/todoTheme';
+import { KeyboardRoom, WritingScroll } from '@/ui/keyboard';
 
 import { itemError, toSave, type SortDest, type SortItem } from './sort';
 
@@ -37,10 +29,7 @@ export function SortModal(p: {
 
   return (
     <Modal visible animationType="slide" onRequestClose={p.onCancel}>
-      <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: td.page }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      <KeyboardRoom style={{ flex: 1, backgroundColor: td.page }}>
         <View testID="sort-modal" style={{ flex: 1, paddingTop: Platform.OS === 'ios' ? 54 : 30 }}>
           <View style={{ paddingHorizontal: 20, paddingBottom: 10 }}>
             <Text style={[{ color: td.ink, fontSize: 22, fontWeight: '700' }, sansOf(td)]}>
@@ -51,7 +40,7 @@ export function SortModal(p: {
             </Text>
           </View>
 
-          <ScrollView
+          <WritingScroll
             contentContainerStyle={{ padding: 16, gap: 12 }}
             keyboardShouldPersistTaps="handled"
           >
@@ -234,7 +223,7 @@ export function SortModal(p: {
                 </View>
               ) : null,
             )}
-          </ScrollView>
+          </WritingScroll>
 
           <View
             style={{
@@ -280,7 +269,7 @@ export function SortModal(p: {
             </Pressable>
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardRoom>
     </Modal>
   );
 }

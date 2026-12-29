@@ -1,7 +1,8 @@
-import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { Alert, Pressable, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Text } from '@/ui/CappedText';
+import { WritingScroll } from '@/ui/keyboard';
 
 import type { EventView } from './events';
 import { minutesOf } from './model';
@@ -61,7 +62,7 @@ export function RoutineBlockSheet(p: {
         </>
       }
     >
-      <ScrollView
+      <WritingScroll
         testID="routine-block"
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: 44, gap: 18 }}
       >
@@ -113,7 +114,7 @@ export function RoutineBlockSheet(p: {
             onPress={() => askRemove(t, p.onRemove)}
           />
         </View>
-      </ScrollView>
+      </WritingScroll>
     </SheetPanel>
   );
 }

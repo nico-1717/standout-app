@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 import { Switch } from '@/ui/Switch';
+import { WritingScroll } from '@/ui/keyboard';
 
 import { copied, tick, type CopyRules, type NewPart } from './draft';
 import { nameColor, tint } from './look';
@@ -181,7 +182,7 @@ export function TicksPage({
     : [];
   return (
     <>
-      <ScrollView
+      <WritingScroll
         testID="new-ticks"
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}
@@ -301,7 +302,7 @@ export function TicksPage({
             ))}
           </View>
         ) : null}
-      </ScrollView>
+      </WritingScroll>
       <View style={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: bottom + 16 }}>
         <BigButton
           testID="new-ticks-add"
@@ -463,9 +464,9 @@ export function PhotoPage({
       </>
     );
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 20 }}>
+    <WritingScroll style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 20 }}>
       <Photos uris={uris} />
       <View style={{ alignItems: 'center', gap: 14, paddingVertical: 24 }}>{under}</View>
-    </ScrollView>
+    </WritingScroll>
   );
 }

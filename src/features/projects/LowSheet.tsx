@@ -1,8 +1,6 @@
 import { type ReactNode } from 'react';
 import {
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   StyleSheet,
   useWindowDimensions,
@@ -12,6 +10,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
+import { KeyboardRoom } from '@/ui/keyboard';
 
 import { usePj } from './PjLook';
 
@@ -41,8 +40,7 @@ export function LowSheet({
   const wide = width >= 700;
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose} onDismiss={onDismiss}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      <KeyboardRoom
         style={{
           flex: 1,
           justifyContent: wide ? 'center' : 'flex-end',
@@ -90,7 +88,7 @@ export function LowSheet({
           />
           {children}
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardRoom>
     </Modal>
   );
 }

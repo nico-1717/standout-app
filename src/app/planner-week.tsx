@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Pressable, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -15,6 +15,7 @@ import type { Task } from '@/features/tasks/repo';
 import { diaryFakeText } from '@/features/planner/weekPanel';
 import { studyToday, type StudyBlock } from '@/features/plan/studyToday';
 import { Text } from '@/ui/CappedText';
+import { WritingScroll } from '@/ui/keyboard';
 
 type Tab = 'todo' | 'buy' | 'study' | 'pills';
 const TABS: Tab[] = ['todo', 'buy', 'study', 'pills'];
@@ -224,7 +225,7 @@ export default function PlannerWeek() {
           </Text>
         </Pressable>
       </View>
-      <ScrollView
+      <WritingScroll
         contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 40, gap: 12 }}
         keyboardShouldPersistTaps="handled"
       >
@@ -520,7 +521,7 @@ export default function PlannerWeek() {
             </View>
           )}
         </View>
-      </ScrollView>
+      </WritingScroll>
     </View>
   );
 }

@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Text } from '@/ui/CappedText';
+import { KeyboardRoom } from '@/ui/keyboard';
 
 import { PrioritiesCard } from './DayExtras';
 import { LineIcon } from './PlannerIcons';
@@ -226,7 +227,7 @@ export function PrioritySheet(p: {
           backgroundColor: 'rgba(0,0,0,.35)',
         }}
       />
-      <KeyboardAvoidingView behavior="padding" style={{ flex: 1, justifyContent: 'flex-end' }}>
+      <KeyboardRoom style={{ flex: 1, justifyContent: 'flex-end' }}>
         <View
           style={{
             paddingBottom: 18,
@@ -267,7 +268,7 @@ export function PrioritySheet(p: {
           </View>
           <PrioritiesCard pt={pt} date={p.date} items={p.items} onSave={p.onSave} />
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardRoom>
     </View>
   );
 }

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Linking, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Linking, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
 
 import type { WxDay, WxPlace, WxState } from '@/core/account/accountApi';
 import { Text } from '@/ui/CappedText';
+import { WritingScroll } from '@/ui/keyboard';
 
 import type { PlannerTheme } from './plannerTheme';
 import { wxDuration, wxIconName, wxTagText, wxTone, wxUvKey, type WxTone } from './weather';
@@ -288,7 +289,7 @@ export function WxPopup(p: {
             </Pressable>
           </View>
 
-          <ScrollView
+          <WritingScroll
             contentContainerStyle={{ paddingBottom: 24, gap: 10 }}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
@@ -445,7 +446,7 @@ export function WxPopup(p: {
                 {t('planner.disattiva_il_meteo')}
               </Text>
             </Pressable>
-          </ScrollView>
+          </WritingScroll>
         </View>
       </View>
     </Modal>

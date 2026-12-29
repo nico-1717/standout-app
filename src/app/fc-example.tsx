@@ -7,7 +7,6 @@ import {
   Modal,
   Platform,
   Pressable,
-  ScrollView,
   Text,
   TextInput,
   View,
@@ -38,6 +37,7 @@ import { rgba } from '@/features/grades/ui';
 import { Recorder } from '@/features/media/AudioField';
 import type { StagedFile } from '@/features/media/MediaIcons';
 import { Card, TextButton } from '@/ui/kit';
+import { WritingScroll } from '@/ui/keyboard';
 
 const TABLE = 'fc_study_examples';
 
@@ -334,10 +334,9 @@ export default function ExampleScreen() {
           </View>
         </View>
 
-        <ScrollView
+        <WritingScroll
           contentContainerStyle={{ padding: 14, paddingBottom: insets.bottom + 110, gap: 14 }}
           keyboardShouldPersistTaps="handled"
-          automaticallyAdjustKeyboardInsets
         >
           <View style={{ gap: 8 }}>
             <Label text={t('fc.exm_testo')} />
@@ -559,7 +558,7 @@ export default function ExampleScreen() {
               </Text>
             ) : null}
           </Card>
-        </ScrollView>
+        </WritingScroll>
       </BarDockProvider>
 
       {!keyboardUp ? (
@@ -618,7 +617,7 @@ export default function ExampleScreen() {
                 borderColor: th.hairline,
               }}
             >
-              <ScrollView
+              <WritingScroll
                 contentContainerStyle={{ padding: 18, gap: 12 }}
                 keyboardShouldPersistTaps="handled"
               >
@@ -734,7 +733,7 @@ export default function ExampleScreen() {
                     {ai.busy ? t('fc.gm_generazione') : t('fc.exm_genera_btn')}
                   </Text>
                 </Pressable>
-              </ScrollView>
+              </WritingScroll>
             </Pressable>
           </Pressable>
         </Modal>

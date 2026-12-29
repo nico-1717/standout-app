@@ -1,17 +1,9 @@
 import { useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
+import { KeyboardRoom } from '@/ui/keyboard';
 
 import {
   backspace,
@@ -168,10 +160,7 @@ export function MathEditor({
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onCancel}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1, justifyContent: 'flex-end' }}
-      >
+      <KeyboardRoom style={{ flex: 1, justifyContent: 'flex-end' }}>
         <Pressable
           testID="mfx-backdrop"
           accessibilityLabel={t('fc.fx_fatto')}
@@ -355,7 +344,7 @@ export function MathEditor({
             style={{ position: 'absolute', opacity: 0, width: 1, height: 1 }}
           />
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardRoom>
     </Modal>
   );
 }

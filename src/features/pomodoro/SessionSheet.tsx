@@ -1,11 +1,12 @@
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { useState } from 'react';
-import { Platform, Pressable, ScrollView, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 import { blend, Dot, Ic, IconBtn, TextBtn, useThin } from '@/ui/thin';
+import { WritingScroll } from '@/ui/keyboard';
 
 import { DayLine } from './DayLine';
 import { LineTabs, PickCalendar, SheetHead } from './HistoryKit';
@@ -826,7 +827,7 @@ export function ManySheet({
       >
         {t('pomodoro.st_come_sono')}
       </Text>
-      <ScrollView nestedScrollEnabled style={{ maxHeight: 184 }}>
+      <WritingScroll nestedScrollEnabled style={{ maxHeight: 184 }}>
         {now.slice(0, 30).map((s) => (
           <View
             key={s.uuid}
@@ -859,7 +860,7 @@ export function ManySheet({
             {t('pomodoro.st_e_altre', { n: now.length - 30 })}
           </Text>
         ) : null}
-      </ScrollView>
+      </WritingScroll>
       <TextBtn
         testID="many-delete"
         tone="red"

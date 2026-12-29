@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, AppState, ScrollView, useWindowDimensions, View } from 'react-native';
+import { Alert, AppState, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '@/core/app/AppProvider';
@@ -39,6 +39,7 @@ import { TILE_R, WeatherTile } from '@/features/planner/WeatherTile';
 import { WxPlacePicker, WxPopup } from '@/features/planner/WeatherUi';
 import { localToday } from '@/features/tasks/groups';
 import { Text } from '@/ui/CappedText';
+import { WritingScroll } from '@/ui/keyboard';
 
 /** Gli avvisi di serie, corti: stanno tutti su una riga. */
 const NOTIFY_LABEL: Record<DefaultNotify, string> = {
@@ -178,7 +179,7 @@ export default function PlannerSettingsScreen() {
         </>
       }
     >
-      <ScrollView
+      <WritingScroll
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 44, gap: 10 }}
         keyboardShouldPersistTaps="handled"
       >
@@ -446,7 +447,7 @@ export default function PlannerSettingsScreen() {
             </View>
           </Field>
         </View>
-      </ScrollView>
+      </WritingScroll>
       {wxDate && weather.wx?.enabled ? (
         <WxPopup
           pt={page}

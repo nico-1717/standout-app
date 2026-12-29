@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/core/theme/ThemeProvider';
 
 import { Flag } from '@/features/languages/Flag';
+import { WritingScroll } from '@/ui/keyboard';
 
 import { flattenDecks, type Deck } from './logic';
 
@@ -140,7 +141,7 @@ export function DeckPicker({
           }}
         />
       ) : null}
-      <ScrollView
+      <WritingScroll
         style={{ maxHeight: 280 }}
         nestedScrollEnabled
         keyboardShouldPersistTaps="handled"
@@ -153,7 +154,7 @@ export function DeckPicker({
             {t('fc.cs_nessuna_trovata')}
           </Text>
         ) : null}
-      </ScrollView>
+      </WritingScroll>
       {onCreate ? (
         creating ? (
           <View style={{ gap: 8, paddingTop: 8 }}>

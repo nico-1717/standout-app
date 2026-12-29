@@ -1,12 +1,13 @@
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
 import { Text } from '@/ui/CappedText';
 import { haptic } from '@/ui/motion';
 import { Switch } from '@/ui/Switch';
+import { WritingScroll } from '@/ui/keyboard';
 
 import { CustomColor } from './CustomColor';
 import type { Project } from './logic';
@@ -386,7 +387,7 @@ export function MenuWindow(p: {
       onClose={p.onClose}
     >
       {(room, close) => (
-        <ScrollView
+        <WritingScroll
           showsVerticalScrollIndicator={false}
           alwaysBounceVertical={false}
           style={{ maxHeight: room, marginHorizontal: -16 }}
@@ -404,7 +405,7 @@ export function MenuWindow(p: {
           ) : (
             main
           )}
-        </ScrollView>
+        </WritingScroll>
       )}
     </PopWindow>
   );
