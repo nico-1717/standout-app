@@ -196,12 +196,8 @@ function WeekBars({ week, water, off }: { week: number[]; water: Water; off: str
 
 interface Drag {
   kind: '' | 'level' | 'pick' | 'all';
-  /** the day the finger started from, and where it is now */
+  /** the day the finger started from */
   d: number;
-  cur: number;
-  /** the days it goes over, sideways */
-  a: number;
-  b: number;
   x: number;
   y: number;
   /** the last point, to leave no holes when it is quick */
@@ -222,8 +218,8 @@ interface Drag {
 }
 
 /**
- * The free hours: a month of glasses (foglioOre on the website). A finger up or down in a day changes it, then sideways the days beside
- * it get the same; a tap: back to the usual, a rest day; held, it chooses more days, and they all go up and down together.
+ * The free hours: a month of glasses (foglioOre on the website). A finger up or down in a day changes that day only,
+ * until it is lifted; a tap: back to the usual, a rest day; held, it chooses more days, and they all go up and down together.
  */
 export function FreeWindow({ month: start }: { month: number }) {
   const { model, act, words, back, open } = useCal();
@@ -238,13 +234,7 @@ export function FreeWindow({ month: start }: { month: number }) {
   const [menu, setMenu] = useState<number | null>(null);
   /** what a finger is changing; once it is saved it is in the model */
   const [draft, setDraft] = useState<{ days: Map<number, number>; of: CalModel } | null>(null);
-  const [live, setLive] = useState<{
-    kind: Drag['kind'];
-    a: number;
-    b: number;
-    cur: number;
-    full: number;
-  } | null>(null);
+  const [live, setLive] = useState<{ kind: Drag['kind']; d: number; full: number } | null>(null);
   const drag = useRef<Drag | null>(null);
   useEffect(
     () => () => {
@@ -344,7 +334,7 @@ export function FreeWindow({ month: start }: { month: number }) {
     haptic.select();
     g.days = days;
     setDraft({ days, of: model });
-    setLive({ kind: g.kind, a: g.a, b: g.b, cur: g.cur, full: g.full });
+    setLive({ kind: g.kind, d: g.d, full: g.full });
   };
   const pan = usePanGesture({
     runOnJS: true,
@@ -362,9 +352,6 @@ export function FreeWindow({ month: start }: { month: number }) {
       const g: Drag = {
         kind: '',
         d,
-        cur: d,
-        a: d,
-        b: d,
         x: e.x,
         y: e.y,
         px: e.x,
@@ -429,21 +416,11 @@ export function FreeWindow({ month: start }: { month: number }) {
         show(g, new Map([...g.was].map(([d, m]) => [d, limit(m + by)])));
         return;
       }
-      // up and down in its own day; sideways the value stays, and goes to the days beside it on the same line
-      const monday = g.d - dow(g.d);
-      const col = Math.max(0, Math.min(6, Math.floor(e.x / cell)));
-      const d = Math.min(last, Math.max(monday + col, model.today, first));
-      let v = g.value ?? g.base;
-      if (d === g.d && g.cur === g.d) {
-        if (g.value !== null || Math.abs(dy) >= Math.abs(dx))
-          v = limit(Math.round((g.base + (g.y - e.y) * g.k) / STEP) * STEP);
-      } else g.y = e.y + (v - g.base) / g.k; // coming back it goes on from here
-      if (v === g.value && d === g.cur) return;
+      // up and down: only the day it started from, wherever the finger goes. For more days, they are chosen first
+      const v = limit(Math.round((g.base + (g.y - e.y) * g.k) / STEP) * STEP);
+      if (v === g.value) return;
       g.value = v;
-      g.cur = d;
-      g.a = Math.min(d, g.d);
-      g.b = Math.max(d, g.d);
-      show(g, new Map(Array.from({ length: g.b - g.a + 1 }, (_, i) => [g.a + i, v])));
+      show(g, new Map([[g.d, v]]));
     },
     onFinalize: () => {
       const g = drag.current;
@@ -489,8 +466,8 @@ export function FreeWindow({ month: start }: { month: number }) {
   const own = !!model.times.m[I(first).slice(0, 7)];
   const year = Math.floor(month / 12);
 
-  const at = live && (live.kind === 'level' || live.kind === 'all') ? place(live.cur) : null;
-  const many = !live ? 0 : live.kind === 'all' ? (picked?.size ?? 0) : live.b - live.a + 1;
+  const at = live && (live.kind === 'level' || live.kind === 'all') ? place(live.d) : null;
+  const many = !live ? 0 : live.kind === 'all' ? (picked?.size ?? 0) : 1;
   const tapped = menu === null ? null : { d: menu, ...place(menu) };
   const below = !!tapped && tapped.row < rows - 2;
   const middle = tapped ? (tapped.col + 0.5) * cell : 0;
@@ -741,11 +718,7 @@ export function FreeWindow({ month: start }: { month: number }) {
                   // never lower than the hours written in it
                   level={m ? Math.max(21, Math.round(Math.min(1, m / full) * H)) : 0}
                   own={m !== model.usualOn(d)}
-                  taken={
-                    !!picked?.has(d) ||
-                    menu === d ||
-                    (live?.kind === 'level' && d >= live.a && d <= live.b)
-                  }
+                  taken={!!picked?.has(d) || menu === d || (live?.kind === 'level' && d === live.d)}
                   past={d < model.today}
                   today={d === model.today}
                   flag={flags.get(d) ?? 0}
@@ -794,7 +767,7 @@ export function FreeWindow({ month: start }: { month: number }) {
                 maxFontSizeMultiplier={1.1}
                 style={{ color: '#000', fontSize: 25, fontWeight: '800', letterSpacing: -1.2 }}
               >
-                {minutes(live.cur) ? hm(minutes(live.cur)) : t('cal.giorno_libero')}
+                {minutes(live.d) ? hm(minutes(live.d)) : t('cal.giorno_libero')}
               </Text>
               <Text
                 maxFontSizeMultiplier={1.1}
@@ -802,8 +775,8 @@ export function FreeWindow({ month: start }: { month: number }) {
                 style={{ color: '#5C5C63', fontSize: 12.5, fontWeight: '600' }}
               >
                 {many > 1
-                  ? `${days(many)}, ${hm(live.kind === 'all' && picked ? total(picked) : many * minutes(live.cur))}`
-                  : toDate(live.cur)}
+                  ? `${days(many)}, ${hm(live.kind === 'all' && picked ? total(picked) : minutes(live.d))}`
+                  : toDate(live.d)}
               </Text>
             </View>
           </View>

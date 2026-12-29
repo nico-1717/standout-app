@@ -459,15 +459,21 @@ export class CalModel {
     this.parts.set(id, n);
     return n;
   }
-  /** What is left today of the part of a project: if another one did more than its own, there is less for it. */
+  /**
+   * What is left today of the part of a project: if another one did more than its own, there is less for it; inside
+   * a project the same, with what is left to that project. (parteOggi() on the website)
+   */
   private partToday(id: string): number {
     const d = this.today;
     const left = (x: string) =>
       this.sharesOn(x, d) ? Math.max(0, this.partOn(x, d, x) - this.doneOwn(x, d)) : 0;
     const mine = left(id);
-    if (!mine || this.parent(id)) return mine;
-    const all = this.roots().reduce((n, x) => n + left(x), 0);
-    return mine * Math.min(1, Math.max(0, this.todayLeft() - this.repeatsToday()) / all);
+    const up = this.parent(id);
+    // hours by hand over it: its time is not a part of the days
+    if (!mine || (up && !this.sharesOn(up, d))) return mine;
+    const all = this.children(up).reduce((n, x) => n + left(x), 0);
+    const room = up ? this.partToday(up) : Math.max(0, this.todayLeft() - this.repeatsToday());
+    return mine * Math.min(1, room / all);
   }
   /** What the parts of a project (or all the main ones) take with their days. */
   daysInside(id: string | null): number {

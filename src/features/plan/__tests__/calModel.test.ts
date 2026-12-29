@@ -606,6 +606,21 @@ describe('the hours of the highlighted days', () => {
     expect([x.model().inPen(x.reti), x.model().inPen(other), x.model().spare()]).toEqual([
       80, 20, 0,
     ]);
+    // inside a project the same: 7 minutes of a part, or of the project itself, are taken from what is left to its parts
+    for (const [who, minutes, left] of [
+      ['reti', 7, [153, 73, 80]],
+      ['polimi', 45, [115, 57.5, 57.5]],
+      ['reti', 170, [0, 0, 0]],
+    ] as const) {
+      const y = setup();
+      y.mark(y.reti, [D(4)]);
+      y.mark(y.basi, [D(4)]);
+      y.plan.saveTimes({ ...y.plan.settings().times, a: Array(7).fill(160), until: '2030-03-04' });
+      did(y, y[who], minutes);
+      const m = y.model();
+      expect([m.toGive(y.polimi), m.spare()]).toEqual([0, 0]);
+      expect([y.polimi, y.reti, y.basi].map((id) => m.fromDays(id))).toEqual(left);
+    }
   });
 
   it('counts only the days to come that are not of rest', () => {
