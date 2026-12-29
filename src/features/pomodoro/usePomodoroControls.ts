@@ -118,7 +118,9 @@ export function usePomodoroControls(o: {
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
     const sub = addUserInteractionListener((e) => {
-      const tap = e.source === 'PomodoroActivity' ? parseTarget(e.target) : null;
+      // for a Live Activity `source` is the id iOS gave to that activity, not its name («PomodoroActivity»): only the
+      // text of the button says what was tapped. No home screen widget writes a Pomodoro action there.
+      const tap = parseTarget(e.target);
       if (tap) pushTap(tap);
     });
     return () => sub.remove();
